@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Helion Sheets
+GenericName=Spreadsheet
+GenericName[es]=Hoja de cálculo
+Comment=Edit spreadsheets, formulas and Excel workbooks
+Comment[es]=Edita hojas de cálculo, fórmulas y libros de Excel
+Exec=helion-sheets %F
+Icon=io.github.exo273.HelionSheets
+Terminal=false
+StartupNotify=true
+Categories=Office;Spreadsheet;
+Keywords=Excel;Calc;XLSX;CSV;Helion;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/csv;text/tab-separated-values;
