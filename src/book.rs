@@ -62,3 +62,11 @@ pub fn check(a: &Area) -> Res<()> {
     }
     Ok(())
 }
+pub fn encode(m: &Book) -> Res<Vec<u8>> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        save_xlsx_to_writer(m.get_model(), Cursor::new(Vec::new()))
+            .map(|c| c.into_inner())
+            .map_err(|e| e.to_string())
+    }))
+    .map_err(|_| "No se pudo generar el archivo XLSX")?
+}
