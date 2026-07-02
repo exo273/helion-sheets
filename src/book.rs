@@ -32,3 +32,33 @@ pub fn parse(s: &str) -> Option<(i32, i32)> {
     let r = s[i..].parse().ok()?;
     ((1..=ROWS).contains(&r) && (1..=COLS).contains(&c)).then_some((r, c))
 }
+pub fn empty() -> Book {
+    Book::new_empty("Libro", "es", "UTC", "es").unwrap()
+}
+pub fn value(m: &Book, s: u32, r: i32, c: i32) -> String {
+    m.get_formatted_cell_value(s, r, c).unwrap_or_default()
+}
+pub fn dim(m: &Book, s: u32) -> (i32, i32) {
+    let v = m.get_model().workbook.worksheets[s as usize].dimension();
+    (v.max_row.max(1), v.max_column.max(1))
+}
+pub fn area(s: u32, r: i32, c: i32, h: i32, w: i32) -> Area {
+    Area {
+        sheet: s,
+        row: r,
+        column: c,
+        height: h,
+        width: w,
+    }
+}
+pub fn check(a: &Area) -> Res<()> {
+    if i64::from(a.width) * i64::from(a.height) > LIMIT
+        || a.width <= 0
+        || a.height <= 0
+        || a.width > COLS - a.column + 1
+        || a.height > ROWS - a.row + 1
+    {
+        return Err("Selección demasiado grande o fuera de la hoja".into());
+    }
+    Ok(())
+}
