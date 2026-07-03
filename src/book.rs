@@ -82,3 +82,37 @@ pub fn decode(data: &[u8]) -> Res<Book> {
     })
     .map_err(|_| "No se pudo interpretar este libro")?
 }
+pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> Res<(i32, i32)> {
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(delimiter)
+        .from_reader(src.trim_start_matches('\u{feff}').as_bytes());
+    let mut rows = vec![];
+    let mut width = 0;
+    for record in reader.records() {
+        let v = record.map_err(|e| e.to_string())?;
+        width = width.max(v.len());
+        rows.push(v);
+        check(&area(s, r, c, rows.len() as i32, width as i32))?;
+    }
+    let h = rows.len() as i32;
+    let w = width as i32;
+    if h == 0 {
+        return Err("No hay datos para pegar".into());
+    }
+    let mut writer = csv::WriterBuilder::new()
+        .delimiter(b'\t')
+        .from_writer(vec![]);
+    for row in rows {
+        writer
+            .write_record((0..width).map(|i| row.get(i).unwrap_or("")))
+            .map_err(|e| e.to_string())?;
+    }
+    let data = String::from_utf8(writer.into_inner().map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    m.set_selected_sheet(s)?;
+    m.set_selected_cell(r, c)?;
+    m.paste_csv_string(&area(s, r, c, h, w), &data)?;
+    Ok((r + h - 1, c + w - 1))
+}
