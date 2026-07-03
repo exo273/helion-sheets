@@ -70,3 +70,15 @@ pub fn encode(m: &Book) -> Res<Vec<u8>> {
     }))
     .map_err(|_| "No se pudo generar el archivo XLSX")?
 }
+pub fn decode(data: &[u8]) -> Res<Book> {
+    std::panic::catch_unwind(|| -> Res<Book> {
+        let wb = load_from_xlsx_bytes(data, "Libro", "es", "UTC").map_err(|e| e.to_string())?;
+        if wb.worksheets.is_empty() {
+            return Err("Libro sin hojas".into());
+        }
+        let mut m = Book::from_model(Model::from_workbook(wb, "es")?);
+        m.evaluate();
+        Ok(m)
+    })
+    .map_err(|_| "No se pudo interpretar este libro")?
+}
