@@ -116,3 +116,14 @@ pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> 
     m.paste_csv_string(&area(s, r, c, h, w), &data)?;
     Ok((r + h - 1, c + w - 1))
 }
+pub fn csv_book(data: &[u8]) -> Res<Book> {
+    let src = std::str::from_utf8(data).map_err(|_| "Convierte el CSV a UTF-8")?;
+    let first = src.lines().next().unwrap_or("");
+    let sep = [';', ',', '\t']
+        .into_iter()
+        .max_by_key(|ch| first.matches(*ch).count())
+        .unwrap();
+    let mut m = empty();
+    paste(&mut m, 0, 1, 1, src, sep as u8)?;
+    decode(&encode(&m)?)
+}
