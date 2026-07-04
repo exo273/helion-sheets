@@ -127,3 +127,14 @@ pub fn csv_book(data: &[u8]) -> Res<Book> {
     paste(&mut m, 0, 1, 1, src, sep as u8)?;
     decode(&encode(&m)?)
 }
+pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
+    check(a)?;
+    let mut w = csv::WriterBuilder::new()
+        .delimiter(delimiter)
+        .from_writer(vec![]);
+    for r in a.row..a.row + a.height {
+        w.write_record((a.column..a.column + a.width).map(|c| value(m, a.sheet, r, c)))
+            .map_err(|e| e.to_string())?;
+    }
+    w.into_inner().map_err(|e| e.to_string())
+}
