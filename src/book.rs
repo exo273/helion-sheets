@@ -138,3 +138,32 @@ pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
     }
     w.into_inner().map_err(|e| e.to_string())
 }
+pub fn sample() -> Res<Book> {
+    let mut m = empty();
+    m.rename_sheet(0, "Presupuesto")?;
+    paste(
+        &mut m,
+        0,
+        1,
+        1,
+        "Presupuesto trimestral\t\t\t\t\nConcepto\tEnero\tFebrero\tMarzo\tTotal\nAlquiler\t850\t850\t850\t=SUMA(B3:D3)\nTransporte\t95\t120\t84\t=SUMA(B4:D4)\nMateriales\t165\t130\t230\t=SUMA(B5:D5)\nServicios\t112\t135\t112\t=SUMA(B6:D6)\nTotal\t=SUMA(B3:B6)\t=SUMA(C3:C6)\t=SUMA(D3:D6)\t=SUMA(E3:E6)",
+        b'\t',
+    )?;
+    m.set_columns_width(0, 1, 1, 214.)?;
+    m.set_columns_width(0, 2, 5, 128.)?;
+    m.set_rows_height(0, 1, 1, 42.)?;
+    m.merge_cells(&area(0, 1, 1, 1, 5))?;
+    for (r, h, bg, fg) in [
+        (1, 1, "#123C37", "#FFFFFF"),
+        (2, 1, "#008766", "#FFFFFF"),
+        (7, 1, "#C5F4DE", "#154D40"),
+    ] {
+        let a = area(0, r, 1, h, 5);
+        for (k, v) in [("font.b", "true"), ("fill.color", bg), ("font.color", fg)] {
+            m.update_range_style(&a, k, v)?;
+        }
+    }
+    m.update_range_style(&area(0, 1, 1, 1, 5), "font.size", "16")?;
+    m.update_range_style(&area(0, 3, 2, 5, 4), "num_fmt", "#,##0.00")?;
+    decode(&encode(&m)?)
+}
