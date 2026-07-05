@@ -167,3 +167,50 @@ pub fn sample() -> Res<Book> {
     m.update_range_style(&area(0, 3, 2, 5, 4), "num_fmt", "#,##0.00")?;
     decode(&encode(&m)?)
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn references() {
+        for (r, c) in [(1, 1), (4, 27), (ROWS, COLS)] {
+            assert_eq!(parse(&addr(r, c)), Some((r, c)))
+        }
+        assert!(parse("XFE1").is_none());
+        assert!(parse("A0").is_none())
+    }
+    #[test]
+    fn roundtrip() {
+        let mut m = sample().unwrap();
+        assert_eq!(m.get_cell_content(0, 7, 5).unwrap(), "=SUMA(E3:E6)");
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 7, 5).unwrap(),
+            CellValue::Number(3733.)
+        );
+        assert!(m.get_cell_style(0, 2, 2).unwrap().font.b);
+        m.set_user_input(0, 3, 2, "900").unwrap();
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 7, 5).unwrap(),
+            CellValue::Number(3783.)
+        );
+        m.undo().unwrap();
+        assert_eq!(value(&m, 0, 3, 2), value(&sample().unwrap(), 0, 3, 2));
+    }
+    #[test]
+    fn sheets() {
+        let mut m = empty();
+        m.rename_sheet(0, "Ventas").unwrap();
+        m.set_user_input(0, 1, 1, "25").unwrap();
+        m.new_sheet().unwrap();
+        m.set_user_input(1, 1, 1, "=Ventas!A1*2").unwrap();
+        assert_eq!(value(&decode(&encode(&m).unwrap()).unwrap(), 1, 1, 1), "50");
+    }
+    #[test]
+    fn csv() {
+        let m = csv_book(b"Nombre;Precio\n\"Pan; integral\";1,50\n").unwrap();
+        assert_eq!(value(&m, 0, 2, 1), "Pan; integral");
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 2, 2).unwrap(),
+            CellValue::Number(1.5)
+        );
+    }
+}
