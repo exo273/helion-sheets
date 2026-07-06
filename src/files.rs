@@ -34,3 +34,8 @@ pub fn open(app: &adw::Application, path: PathBuf) {
         }
     }
 }
+impl Ui {
+    pub fn app(&self) -> adw::Application {
+        self.win.application().unwrap().downcast().unwrap()
+    }
+}
