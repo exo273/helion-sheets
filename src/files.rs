@@ -38,4 +38,11 @@ impl Ui {
     pub fn app(&self) -> adw::Application {
         self.win.application().unwrap().downcast().unwrap()
     }
+    pub fn alert(&self, msg: &str) {
+        gtk::AlertDialog::builder()
+            .message("Helion Sheets")
+            .detail(msg)
+            .build()
+            .show(Some(&self.win))
+    }
 }
