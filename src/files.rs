@@ -45,4 +45,23 @@ impl Ui {
             .build()
             .show(Some(&self.win))
     }
+    pub fn open(self: &Rc<Self>) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let f = gtk::FileFilter::new();
+            f.set_name(Some("Excel y archivos delimitados"));
+            for ext in ["xlsx", "csv", "tsv"] {
+                f.add_suffix(ext)
+            }
+            let d = gtk::FileDialog::builder()
+                .title("Abrir libro")
+                .default_filter(&f)
+                .build();
+            if let Ok(file) = d.open_future(Some(&u.win)).await
+                && let Some(p) = file.path()
+            {
+                open(&u.app(), p)
+            }
+        });
+    }
 }
