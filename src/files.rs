@@ -142,4 +142,22 @@ impl Ui {
         });
         Ok(true)
     }
+    pub fn save(self: &Rc<Self>, ask: bool, csv: bool, close: bool) {
+        if self.saving.replace(true) {
+            return;
+        }
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let res = u.save_inner(ask, csv).await;
+            u.saving.set(false);
+            match res {
+                Ok(true) if close => {
+                    u.allow_close.set(true);
+                    u.win.close()
+                }
+                Err(e) => u.alert(&e),
+                _ => {}
+            }
+        });
+    }
 }
