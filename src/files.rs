@@ -64,4 +64,82 @@ impl Ui {
             }
         });
     }
+    async fn save_inner(&self, ask: bool, csv: bool) -> Res<bool> {
+        if !self.commit() {
+            return Ok(false);
+        }
+        let path = self.path.borrow().clone().filter(|_| !ask && !csv);
+        let ext = if csv { "csv" } else { "xlsx" };
+        let path = if let Some(p) = path {
+            p
+        } else {
+            let name = self
+                .original
+                .as_deref()
+                .and_then(|p| p.file_stem()?.to_str())
+                .map(|v| format!("{v} - copia"))
+                .unwrap_or_else(|| "Libro".into());
+            let dialog = gtk::FileDialog::builder()
+                .title(if csv {
+                    "Exportar hoja activa"
+                } else {
+                    "Guardar libro"
+                })
+                .initial_name(format!("{name}.{ext}"))
+                .build();
+            let Ok(file) = dialog.save_future(Some(&self.win)).await else {
+                return Ok(false);
+            };
+            let mut p = file.path().ok_or("Elige una carpeta local")?;
+            if !p.extension().is_some_and(|v| v.eq_ignore_ascii_case(ext)) {
+                p.as_mut_os_string().push(format!(".{ext}"));
+                if p.exists() {
+                    return Err("Ese nombre ya existe. Elige otro.".into());
+                }
+            }
+            p
+        };
+        if self
+            .original
+            .as_ref()
+            .is_some_and(|p| p.canonicalize().ok() == path.canonicalize().ok() && path.exists())
+        {
+            return Err("Guarda con otro nombre. El original puede contener funciones que aún no se conservan.".into());
+        }
+        let file = gio::File::for_path(&path);
+        let expected = if self.path.borrow().as_ref() == Some(&path) {
+            self.stamp.borrow().clone()
+        } else {
+            None
+        };
+        let bytes = if csv {
+            let m = self.book.borrow();
+            let s = self.sheet.get();
+            let (r, c) = dim(&m, s);
+            delimited(&m, &area(s, 1, 1, r, c), b';')?
+        } else {
+            encode(&self.book.borrow())?
+        };
+        let tag = file
+            .replace_contents(
+                &bytes,
+                expected.as_deref(),
+                true,
+                gio::FileCreateFlags::PRIVATE,
+                gio::Cancellable::NONE,
+            )
+            .map_err(|e| e.to_string())?;
+        if !csv {
+            self.path.replace(Some(path));
+            self.stamp.replace(tag.map(|v| v.to_string()));
+            self.dirty.set(false);
+            self.caption();
+        }
+        self.error(if csv {
+            "Hoja exportada a CSV"
+        } else {
+            "Guardado"
+        });
+        Ok(true)
+    }
 }
