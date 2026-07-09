@@ -160,4 +160,31 @@ impl Ui {
             }
         });
     }
+    pub fn closing(self: &Rc<Self>) -> glib::Propagation {
+        if self.saving.get() {
+            return glib::Propagation::Stop;
+        }
+        if self.allow_close.get() || (!self.dirty.get() && !self.editing.get()) {
+            OPEN.with_borrow_mut(|v| v.retain(|u| u.win != self.win));
+            return glib::Propagation::Proceed;
+        }
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let d = gtk::AlertDialog::builder()
+                .message("¿Guardar los cambios del libro?")
+                .buttons(["Cancelar", "Descartar", "Guardar"])
+                .default_button(2)
+                .cancel_button(0)
+                .build();
+            match d.choose_future(Some(&u.win)).await {
+                Ok(1) => {
+                    u.allow_close.set(true);
+                    u.win.close()
+                }
+                Ok(2) => u.save(false, false, true),
+                _ => {}
+            }
+        });
+        glib::Propagation::Stop
+    }
 }
