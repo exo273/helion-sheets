@@ -23,3 +23,11 @@ fn axis(start: i32, limit: i32, offset: f64, size: f64, dim: impl Fn(i32) -> f64
     }
     v
 }
+fn color(cr: &Context, s: &str) {
+    let n = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
+    cr.set_source_rgb(
+        ((n >> 16) & 255) as f64 / 255.,
+        ((n >> 8) & 255) as f64 / 255.,
+        (n & 255) as f64 / 255.,
+    );
+}
