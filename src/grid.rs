@@ -31,3 +31,7 @@ fn color(cr: &Context, s: &str) {
         (n & 255) as f64 / 255.,
     );
 }
+fn rect(cr: &Context, x: f64, y: f64, w: f64, h: f64) {
+    cr.rectangle(x, y, w, h);
+    let _ = cr.fill();
+}
