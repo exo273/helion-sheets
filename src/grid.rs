@@ -63,4 +63,17 @@ impl Ui {
         );
         (cols, rows)
     }
+    pub fn reveal(&self, (r, c): Pos) {
+        let (cols, rows) = self.axes();
+        for (n, v, adj, size) in [
+            (c, cols, &self.h, self.grid.width()),
+            (r, rows, &self.v, self.grid.height()),
+        ] {
+            if n < adj.value() as i32 {
+                adj.set_value(n as f64)
+            } else if !v.iter().any(|(i, x, w)| *i == n && x + w <= size as f64) {
+                adj.set_value((n - v.len() as i32 + 2).clamp(1, n) as f64);
+            }
+        }
+    }
 }
