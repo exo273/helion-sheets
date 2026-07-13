@@ -42,3 +42,25 @@ fn ink(m: &Book, c: &Color, default: &str) -> String {
         m.resolve_color(c)
     }
 }
+impl Ui {
+    fn axes(&self) -> (Axis, Axis) {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let z = self.zoom.get();
+        let cols = axis(
+            self.h.value() as i32,
+            COLS,
+            X,
+            self.grid.width() as f64,
+            |c| (m.get_column_width(s, c).unwrap_or(90.) * z).round(),
+        );
+        let rows = axis(
+            self.v.value() as i32,
+            ROWS,
+            Y,
+            self.grid.height() as f64,
+            |r| (m.get_row_height(s, r).unwrap_or(25.) * z).round(),
+        );
+        (cols, rows)
+    }
+}
