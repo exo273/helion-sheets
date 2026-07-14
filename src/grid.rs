@@ -76,4 +76,14 @@ impl Ui {
             }
         }
     }
+    fn hit(&self, x: f64, y: f64) -> Pos {
+        let (cols, rows) = self.axes();
+        let find = |a: Axis, p: f64| {
+            a.into_iter()
+                .find(|(_, t, w)| p >= *t && p < t + w)
+                .map(|v| v.0)
+                .unwrap_or(0)
+        };
+        (find(rows, y), find(cols, x))
+    }
 }
