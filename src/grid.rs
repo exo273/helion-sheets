@@ -292,4 +292,148 @@ impl Ui {
             let _ = cr.stroke();
         }
     }
+    pub fn wire(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.win.connect_close_request(move |_| {
+            weak.upgrade()
+                .map_or(glib::Propagation::Proceed, |u| u.closing())
+        });
+        let weak = Rc::downgrade(self);
+        self.grid.set_draw_func(move |_, cr, _, _| {
+            if let Some(u) = weak.upgrade() {
+                u.draw(cr)
+            }
+        });
+        for adj in [&self.h, &self.v] {
+            let weak = Rc::downgrade(self);
+            adj.connect_value_changed(move |_| {
+                if let Some(u) = weak.upgrade() {
+                    u.grid.queue_draw()
+                }
+            });
+        }
+        let weak = Rc::downgrade(self);
+        self.name.connect_activate(move |v| {
+            if let Some(u) = weak.upgrade() {
+                if let Some(p) = parse(&v.text()) {
+                    u.select(p, false)
+                } else {
+                    u.error("Referencia no válida")
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.fx.connect_changed(move |v| {
+            if let Some(u) = weak.upgrade()
+                && gtk::prelude::GtkWindowExt::focus(&u.win).is_some_and(|f| f.is_ancestor(v))
+            {
+                u.editing.set(true);
+                u.caption()
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.fx.connect_activate(move |_| {
+            if let Some(u) = weak.upgrade() {
+                u.action("Aceptar")
+            }
+        });
+        let click = gtk::GestureClick::new();
+        click.set_button(0);
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |g, n, x, y| {
+            let Some(u) = weak.upgrade() else { return };
+            let (r, c) = u.hit(x, y);
+            let extend = g
+                .current_event_state()
+                .contains(gdk::ModifierType::SHIFT_MASK);
+            if g.current_button() == 3 {
+                let a = u.area();
+                if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
+                    u.select((r, c), false)
+                }
+                u.context(x, y);
+                return;
+            }
+            if r == 0 || c == 0 {
+                let (rows, cols) = dim(&u.book.borrow(), u.sheet.get());
+                u.select((r.max(1), c.max(1)), false);
+                u.select(
+                    (
+                        if r == 0 { rows.max(1) } else { r },
+                        if c == 0 { cols.max(1) } else { c },
+                    ),
+                    true,
+                );
+            } else {
+                u.select((r, c), extend);
+                if n == 2 {
+                    u.edit(None)
+                }
+            }
+        });
+        self.grid.add_controller(click);
+        let drag = gtk::GestureDrag::new();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_update(move |d, dx, dy| {
+            if let Some(u) = weak.upgrade()
+                && let Some((x, y)) = d.start_point()
+            {
+                let p = u.hit(x + dx, y + dy);
+                if p.0 > 0 && p.1 > 0 && p != u.end.get() {
+                    u.end.set(p);
+                    u.refresh()
+                }
+            }
+        });
+        self.grid.add_controller(drag);
+        let scroll = gtk::EventControllerScroll::new(
+            gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
+        );
+        let weak = Rc::downgrade(self);
+        scroll.connect_scroll(move |e, x, y| {
+            if let Some(u) = weak.upgrade() {
+                if x != 0.
+                    || e.current_event_state()
+                        .contains(gdk::ModifierType::SHIFT_MASK)
+                {
+                    u.h.set_value(u.h.value() + x + y)
+                } else {
+                    u.v.set_value(u.v.value() + y * 3.)
+                }
+            }
+            glib::Propagation::Stop
+        });
+        self.grid.add_controller(scroll);
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, k, _, mods| {
+            let Some(u) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            u.key(k, mods)
+        });
+        self.grid.add_controller(keys);
+        for e in [&self.fx, &self.name] {
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let weak = Rc::downgrade(self);
+            keys.connect_key_pressed(move |_, k, _, mods| {
+                if let Some(u) = weak.upgrade() {
+                    if k == gdk::Key::Escape {
+                        u.action("Cancelar");
+                        return glib::Propagation::Stop;
+                    }
+                    if k == gdk::Key::Tab
+                        || k == gdk::Key::ISO_Left_Tab
+                        || mods.contains(gdk::ModifierType::CONTROL_MASK)
+                            && matches!(k, gdk::Key::s | gdk::Key::S)
+                    {
+                        return u.key(k, mods);
+                    }
+                }
+                glib::Propagation::Proceed
+            });
+            e.add_controller(keys);
+        }
+    }
 }
