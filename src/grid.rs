@@ -436,4 +436,77 @@ impl Ui {
             e.add_controller(keys);
         }
     }
+    fn key(self: &Rc<Self>, k: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+        use gdk::{Key as K, ModifierType as M};
+        use glib::Propagation::*;
+        let shift = mods.contains(M::SHIFT_MASK);
+        let ctrl = mods.contains(M::CONTROL_MASK);
+        if ctrl {
+            let a = match k.to_lower() {
+                K::s if shift => "Guardar como",
+                K::s => "Guardar",
+                K::o => "Abrir",
+                K::n => "Nuevo",
+                K::z if shift => "Rehacer",
+                K::z => "Deshacer",
+                K::y => "Rehacer",
+                K::c => "Copiar",
+                K::x => "Cortar",
+                K::v => "Pegar",
+                K::b => "Negrita",
+                K::i => "Cursiva",
+                K::u => "Subrayado",
+                K::g => "Ir a",
+                K::a => "Seleccionar todo",
+                K::f => "Buscar",
+                K::Home => {
+                    self.select((1, 1), shift);
+                    return Stop;
+                }
+                K::End => {
+                    let p = dim(&self.book.borrow(), self.sheet.get());
+                    self.select(p, shift);
+                    return Stop;
+                }
+                _ => return Proceed,
+            };
+            self.action(a);
+            return Stop;
+        }
+        let (r, c) = self.end.get();
+        let p = match k {
+            K::Up => (r - 1, c),
+            K::Down => (r + 1, c),
+            K::Left => (r, c - 1),
+            K::Right => (r, c + 1),
+            K::Home => (r, 1),
+            K::Page_Down => (r + 20, c),
+            K::Page_Up => (r - 20, c),
+            K::Return | K::KP_Enter => (r + if shift { -1 } else { 1 }, c),
+            K::Tab => (r, c + 1),
+            K::ISO_Left_Tab => (r, c - 1),
+            K::Delete | K::BackSpace => {
+                self.action("Borrar");
+                return Stop;
+            }
+            K::F2 => {
+                self.edit(None);
+                return Stop;
+            }
+            _ => {
+                if let Some(ch) = k.to_unicode().filter(|c| !c.is_control())
+                    && !mods.intersects(M::ALT_MASK | M::SUPER_MASK)
+                {
+                    self.edit(Some(&ch.to_string()));
+                    return Stop;
+                }
+                return Proceed;
+            }
+        };
+        self.select(
+            p,
+            shift && !matches!(k, K::Tab | K::ISO_Left_Tab | K::Return | K::KP_Enter),
+        );
+        Stop
+    }
 }
