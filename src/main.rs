@@ -20,3 +20,30 @@ fn data() -> PathBuf {
     glib::user_data_dir().join("helion-sheets")
 }
 type Pos = (i32, i32);
+struct Ui {
+    win: ApplicationWindow,
+    book: RefCell<Book>,
+    path: RefCell<Option<PathBuf>>,
+    original: Option<PathBuf>,
+    stamp: RefCell<Option<String>>,
+    dirty: Cell<bool>,
+    title: Label,
+    grid: DrawingArea,
+    h: Adjustment,
+    v: Adjustment,
+    zoom: Cell<f64>,
+    anchor: Cell<Pos>,
+    end: Cell<Pos>,
+    fx: Entry,
+    name: Entry,
+    status: Label,
+    stats: Label,
+    sheets: Row,
+    editing: Cell<bool>,
+    sheet: Cell<u32>,
+    active: RefCell<Vec<(&'static str, Button)>>,
+    gridlines: Cell<bool>,
+    clip: RefCell<Option<(String, serde_json::Value)>>,
+    saving: Cell<bool>,
+    allow_close: Cell<bool>,
+}
