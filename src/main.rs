@@ -47,3 +47,4 @@ struct Ui {
     saving: Cell<bool>,
     allow_close: Cell<bool>,
 }
+thread_local! {static OPEN:RefCell<Vec<Rc<Ui>>>=const{RefCell::new(Vec::new())};}
