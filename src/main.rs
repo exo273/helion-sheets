@@ -48,3 +48,14 @@ struct Ui {
     allow_close: Cell<bool>,
 }
 thread_local! {static OPEN:RefCell<Vec<Rc<Ui>>>=const{RefCell::new(Vec::new())};}
+fn button(name: &str, icon: &str) -> Button {
+    let b = if icon.is_empty() {
+        Button::with_label(name)
+    } else {
+        Button::from_icon_name(icon)
+    };
+    b.set_tooltip_text(Some(name));
+    b.set_focus_on_click(false);
+    b.add_css_class("flat");
+    b
+}
