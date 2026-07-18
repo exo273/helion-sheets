@@ -59,3 +59,11 @@ fn button(name: &str, icon: &str) -> Button {
     b.add_css_class("flat");
     b
 }
+fn bind(b: &Button, u: &Rc<Ui>, f: impl Fn(&Rc<Ui>) + 'static) {
+    let weak = Rc::downgrade(u);
+    b.connect_clicked(move |_| {
+        if let Some(u) = weak.upgrade() {
+            f(&u)
+        }
+    });
+}
