@@ -67,3 +67,8 @@ fn bind(b: &Button, u: &Rc<Ui>, f: impl Fn(&Rc<Ui>) + 'static) {
         }
     });
 }
+fn label(s: &str) -> Label {
+    let l = Label::new(Some(s));
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    l
+}
