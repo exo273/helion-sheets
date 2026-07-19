@@ -72,3 +72,16 @@ fn label(s: &str) -> Label {
     l.set_ellipsize(gtk::pango::EllipsizeMode::End);
     l
 }
+impl Ui {
+    fn area(&self) -> Area {
+        let (r, c) = self.anchor.get();
+        let (x, y) = self.end.get();
+        area(
+            self.sheet.get(),
+            r.min(x),
+            c.min(y),
+            (r - x).abs() + 1,
+            (c - y).abs() + 1,
+        )
+    }
+}
