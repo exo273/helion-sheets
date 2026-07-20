@@ -84,4 +84,8 @@ impl Ui {
             (c - y).abs() + 1,
         )
     }
+    fn error(&self, e: &str) {
+        self.status.set_text(e);
+        self.status.set_tooltip_text(Some(e))
+    }
 }
