@@ -88,4 +88,22 @@ impl Ui {
         self.status.set_text(e);
         self.status.set_tooltip_text(Some(e))
     }
+    fn caption(&self) {
+        let p = self.path.borrow();
+        let n = p
+            .as_ref()
+            .or(self.original.as_ref())
+            .and_then(|p| p.file_name()?.to_str())
+            .unwrap_or("Sin título");
+        let name = format!(
+            "{}{n}   ·   Helion Sheets",
+            if self.dirty.get() || self.editing.get() {
+                "•  "
+            } else {
+                ""
+            }
+        );
+        self.title.set_text(&name);
+        self.win.set_title(Some(&format!("{n} — Helion Sheets")));
+    }
 }
