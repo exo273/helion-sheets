@@ -106,4 +106,25 @@ impl Ui {
         self.title.set_text(&name);
         self.win.set_title(Some(&format!("{n} — Helion Sheets")));
     }
+    fn commit(&self) -> bool {
+        if !self.editing.replace(false) {
+            return true;
+        }
+        let (r, c) = self.anchor.get();
+        let s = self.sheet.get();
+        let mut m = self.book.borrow_mut();
+        let v = self.fx.text();
+        if m.get_cell_content(s, r, c).unwrap_or_default() != v.as_str() {
+            if let Err(e) = m.set_user_input(s, r, c, v.as_str()) {
+                self.editing.set(true);
+                self.error(&e);
+                return false;
+            }
+            self.dirty.set(true);
+            m.flush_send_queue();
+        }
+        drop(m);
+        self.refresh();
+        true
+    }
 }
