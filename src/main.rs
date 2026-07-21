@@ -127,4 +127,13 @@ impl Ui {
         self.refresh();
         true
     }
+    fn edit(&self, start: Option<&str>) {
+        self.fx.grab_focus();
+        if let Some(v) = start {
+            self.fx.set_text(v);
+            self.editing.set(true)
+        }
+        self.fx.set_position(-1);
+        self.caption()
+    }
 }
