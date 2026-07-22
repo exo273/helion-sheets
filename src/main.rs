@@ -209,4 +209,25 @@ impl Ui {
         }
         self.grid.queue_draw();
     }
+    fn change(&self, f: impl FnOnce(&mut Book, &Area) -> Res<()>) {
+        if !self.commit() {
+            return;
+        }
+        let a = self.area();
+        if let Err(e) = check(&a) {
+            self.error(&e);
+            return;
+        }
+        let mut m = self.book.borrow_mut();
+        let result = f(&mut m, &a);
+        m.flush_send_queue();
+        drop(m);
+        if result.is_ok() {
+            self.dirty.set(true)
+        }
+        self.refresh();
+        if let Err(e) = result {
+            self.error(&e)
+        }
+    }
 }
