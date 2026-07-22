@@ -136,4 +136,77 @@ impl Ui {
         self.fx.set_position(-1);
         self.caption()
     }
+    fn refresh(&self) {
+        let a = self.area();
+        let m = self.book.borrow();
+        let (r, c) = self.anchor.get();
+        self.name.set_text(&addr(r, c));
+        if !self.editing.get() {
+            self.fx
+                .set_text(&m.get_cell_content(a.sheet, r, c).unwrap_or_default());
+            self.editing.set(false)
+        }
+        self.caption();
+        let mut sum = 0.;
+        let mut nums = 0;
+        let mut count = 0;
+        if i64::from(a.width) * i64::from(a.height) <= 50_000 {
+            for i in a.row..a.row + a.height {
+                for j in a.column..a.column + a.width {
+                    match m.get_model().get_cell_value_by_index(a.sheet, i, j) {
+                        Ok(CellValue::Number(v)) => {
+                            sum += v;
+                            nums += 1;
+                            count += 1
+                        }
+                        Ok(CellValue::None) | Err(_) => {}
+                        _ => count += 1,
+                    }
+                }
+            }
+        }
+        self.stats.set_text(&if nums > 0 {
+            format!(
+                "Promedio   {:.2}      Recuento   {count}      Suma   {sum:.2}",
+                sum / nums as f64
+            )
+            .replace('.', ",")
+        } else if count > 1 {
+            format!("Recuento   {count}")
+        } else {
+            String::new()
+        });
+        self.error(&if a.width == 1 && a.height == 1 {
+            "Listo".into()
+        } else {
+            format!(
+                "{}:{}     ·     {} × {}",
+                addr(a.row, a.column),
+                addr(a.row + a.height - 1, a.column + a.width - 1),
+                a.height,
+                a.width
+            )
+        });
+        if let Ok(st) = m.get_cell_style(a.sheet, r, c) {
+            for (key, b) in self.active.borrow().iter() {
+                let on = match *key {
+                    "Negrita" => st.font.b,
+                    "Cursiva" => st.font.i,
+                    "Subrayado" => st.font.u,
+                    "Cuadrícula" => self.gridlines.get(),
+                    "Tamaño" => {
+                        b.set_label(&format!("{}  ▾", st.font.sz));
+                        false
+                    }
+                    _ => false,
+                };
+                if on {
+                    b.add_css_class("chosen")
+                } else {
+                    b.remove_css_class("chosen")
+                }
+            }
+        }
+        self.grid.queue_draw();
+    }
 }
