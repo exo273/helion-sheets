@@ -243,4 +243,17 @@ impl Ui {
         self.reveal(p);
         self.refresh()
     }
+    fn switch(self: &Rc<Self>, s: u32) {
+        if !self.commit() {
+            return;
+        }
+        if self.book.borrow_mut().set_selected_sheet(s).is_err() {
+            return;
+        }
+        self.sheet.set(s);
+        self.v.set_value(1.);
+        self.h.set_value(1.);
+        self.tabs();
+        self.select((1, 1), false);
+    }
 }
