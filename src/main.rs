@@ -230,4 +230,17 @@ impl Ui {
             self.error(&e)
         }
     }
+    fn select(&self, pos: Pos, extend: bool) {
+        if !self.commit() {
+            return;
+        }
+        let p = (pos.0.clamp(1, ROWS), pos.1.clamp(1, COLS));
+        if !extend {
+            self.anchor.set(p)
+        }
+        self.end.set(p);
+        self.grid.grab_focus();
+        self.reveal(p);
+        self.refresh()
+    }
 }
