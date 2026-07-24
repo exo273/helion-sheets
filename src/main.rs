@@ -278,4 +278,12 @@ impl Ui {
             self.sheets.append(&b);
         }
     }
+    fn paste(&self, t: &str) {
+        let (r, c) = self.anchor.get();
+        self.change(|m, a| {
+            let end = paste(m, a.sheet, r, c, t, b'\t')?;
+            self.end.set(end);
+            Ok(())
+        });
+    }
 }
