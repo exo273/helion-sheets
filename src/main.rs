@@ -256,4 +256,26 @@ impl Ui {
         self.tabs();
         self.select((1, 1), false);
     }
+    fn tabs(self: &Rc<Self>) {
+        while let Some(w) = self.sheets.first_child() {
+            self.sheets.remove(&w)
+        }
+        for (i, s) in self
+            .book
+            .borrow()
+            .get_worksheets_properties()
+            .iter()
+            .enumerate()
+        {
+            if !s.state.eq_ignore_ascii_case("visible") {
+                continue;
+            }
+            let b = button(&s.name, "");
+            if self.sheet.get() == i as u32 {
+                b.add_css_class("chosen")
+            }
+            bind(&b, self, move |u| u.switch(i as u32));
+            self.sheets.append(&b);
+        }
+    }
 }
