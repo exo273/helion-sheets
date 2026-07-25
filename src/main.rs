@@ -286,4 +286,22 @@ impl Ui {
             Ok(())
         });
     }
+    fn transcript(&self) -> String {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let (r, c) = dim(&m, s);
+        let mut text = format!("{}\n", m.get_worksheets_properties()[s as usize].name);
+        for row in 1..=r.min(1000) {
+            for column in 1..=c.min(100) {
+                let v = value(&m, s, row, column);
+                if !v.is_empty() {
+                    text.push_str(&format!("{}\t{v}\n", addr(row, column)))
+                }
+                if text.len() > 128000 {
+                    return text;
+                }
+            }
+        }
+        text
+    }
 }
