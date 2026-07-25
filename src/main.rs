@@ -305,3 +305,160 @@ impl Ui {
         text
     }
 }
+fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<Ui> {
+    let win = ApplicationWindow::builder()
+        .application(app)
+        .icon_name(ID)
+        .default_width(1320)
+        .default_height(850)
+        .title("Helion Sheets")
+        .build();
+    let root = Row::new(Vertical, 0);
+    win.set_child(Some(&root));
+    let bar = gtk::HeaderBar::new();
+    bar.add_css_class("flat");
+    win.set_titlebar(Some(&bar));
+    let logo = gtk::Image::from_gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(
+        include_bytes!("../helion-sheets-sticker.svg"),
+    )));
+    logo.set_pixel_size(30);
+    bar.pack_start(&logo);
+    let first = book
+        .get_worksheets_properties()
+        .iter()
+        .position(|s| s.state.eq_ignore_ascii_case("visible"))
+        .unwrap_or(0) as u32;
+    let _ = book.set_selected_sheet(first);
+    let u = Rc::new(Ui {
+        win: win.clone(),
+        book: RefCell::new(book),
+        path: Default::default(),
+        original: source,
+        stamp: Default::default(),
+        dirty: Default::default(),
+        title: label(""),
+        grid: DrawingArea::builder()
+            .focusable(true)
+            .hexpand(true)
+            .vexpand(true)
+            .build(),
+        h: Adjustment::new(1., 1., COLS as f64 + 1., 1., 8., 1.),
+        v: Adjustment::new(1., 1., ROWS as f64 + 1., 1., 20., 1.),
+        zoom: Cell::new(1.),
+        anchor: Cell::new((1, 1)),
+        end: Cell::new((1, 1)),
+        fx: Entry::new(),
+        name: Entry::new(),
+        status: label(""),
+        stats: label(""),
+        sheets: Row::new(Horizontal, 2),
+        editing: Default::default(),
+        sheet: Cell::new(first),
+        active: Default::default(),
+        gridlines: Cell::new(true),
+        clip: Default::default(),
+        saving: Default::default(),
+        allow_close: Default::default(),
+    });
+    u.title.set_max_width_chars(42);
+    u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    u.title.add_css_class("heading");
+    bar.set_title_widget(Some(&u.title));
+    u.ribbon(&bar, &root);
+    let line = Row::new(Horizontal, 6);
+    line.add_css_class("formula");
+    u.name.set_width_chars(8);
+    u.name.set_max_width_chars(10);
+    u.name.set_tooltip_text(Some("Ir a una celda · Ctrl+G"));
+    line.append(&u.name);
+    for (t, i) in [
+        ("Cancelar", "window-close-symbolic"),
+        ("Aceptar", "object-select-symbolic"),
+        ("Funciones", ""),
+    ] {
+        let b = button(t, i);
+        if i.is_empty() {
+            b.set_label("ƒx");
+            b.add_css_class("heading")
+        }
+        bind(&b, &u, move |u| u.action(t));
+        line.append(&b)
+    }
+    u.fx.set_hexpand(true);
+    u.fx.set_placeholder_text(Some("Escribe un valor o una fórmula"));
+    line.append(&u.fx);
+    root.append(&line);
+    let body = Row::new(Horizontal, 0);
+    root.append(&body);
+    let center = Row::new(Vertical, 0);
+    body.append(&center);
+    let cells = Row::new(Horizontal, 0);
+    cells.append(&u.grid);
+    cells.append(&gtk::Scrollbar::new(Vertical, Some(&u.v)));
+    center.append(&cells);
+    let sheets = Row::new(Horizontal, 5);
+    sheets.add_css_class("sheets");
+    center.append(&sheets);
+    let add = button("Nueva hoja", "list-add-symbolic");
+    bind(&add, &u, |u| u.action("Nueva hoja"));
+    sheets.append(&add);
+    let strip = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .hexpand(true)
+        .child(&u.sheets)
+        .build();
+    sheets.append(&strip);
+    let scroll = gtk::Scrollbar::new(Horizontal, Some(&u.h));
+    scroll.set_width_request(300);
+    sheets.append(&scroll);
+    let footer = Row::new(Horizontal, 14);
+    footer.add_css_class("foot");
+    u.status.set_hexpand(true);
+    u.status.set_xalign(0.);
+    footer.append(&u.status);
+    footer.append(&u.stats);
+    let percent = label("100 %");
+    footer.append(&percent);
+    let scale = gtk::Scale::with_range(Horizontal, 60., 200., 5.);
+    scale.set_width_request(140);
+    scale.set_value(100.);
+    footer.append(&scale);
+    root.append(&footer);
+    let weak = Rc::downgrade(&u);
+    scale.connect_value_changed(move |s| {
+        if let Some(u) = weak.upgrade() {
+            percent.set_text(&format!("{:.0} %", s.value()));
+            u.zoom.set(s.value() / 100.);
+            u.grid.queue_draw()
+        }
+    });
+    let p = Rc::downgrade(&u);
+    let r = p.clone();
+    let e = p.clone();
+    let _reset = helion_core::panel::attach(
+        &win,
+        &bar,
+        &body,
+        helion_core::panel::Document {
+            path: Box::new(move || p.upgrade().and_then(|u| u.path.borrow().clone())),
+            text: Box::new(move || r.upgrade().map(|u| u.transcript()).unwrap_or_default()),
+            insert: Box::new(move |s| {
+                if let Some(u) = e.upgrade() {
+                    u.paste(s)
+                }
+            }),
+            insert_label: "Pegar desde la celda activa",
+        },
+    );
+    u.wire();
+    u.tabs();
+    u.refresh();
+    if u.original.is_some() {
+        u.error("Importado   ·   Guarda una copia para conservar el original")
+    }
+    OPEN.with_borrow_mut(|o| o.push(u.clone()));
+    win.present();
+    u.grid.grab_focus();
+    u
+}
