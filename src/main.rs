@@ -494,3 +494,73 @@ fn main() {
     });
     app.run();
 }
+
+#[test]
+#[ignore = "Necesita una pantalla GTK aislada"]
+fn editor_smoke() {
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.SheetsVisualTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let u = build(
+        &app,
+        decode(include_bytes!("../Presupuesto.xlsx")).unwrap(),
+        None,
+    );
+    fn settle() {
+        for _ in 0..24 {
+            let ctx = glib::MainContext::default();
+            while ctx.pending() {
+                ctx.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    settle();
+    u.select((7, 5), false);
+    settle();
+    if std::env::var_os("SHEETS_SHOT").is_some() {
+        let shot = gtk::WidgetPaintable::new(Some(&u.win));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
+        u.win
+            .renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("editor.png")
+            .unwrap();
+    }
+    let cell = |r, c| u.book.borrow().get_cell_content(0, r, c).unwrap();
+    u.select((3, 2), false);
+    u.edit(Some("900"));
+    u.action("Aceptar");
+    assert_eq!(cell(3, 2), "900");
+    u.action("Deshacer");
+    assert_eq!(cell(3, 2), "850");
+    u.action("Rehacer");
+    assert_eq!(cell(3, 2), "900");
+    u.select((3, 5), false);
+    u.action("Copiar");
+    u.select((9, 5), false);
+    u.action("Pegar");
+    settle();
+    assert_eq!(cell(9, 5), "=SUMA(B9:D9)");
+    u.action("Nueva hoja");
+    assert_eq!(u.sheet.get(), 1);
+    u.action("Deshacer");
+    settle();
+    assert_eq!(u.sheet.get(), 0);
+    u.allow_close.set(true);
+    u.win.close();
+    assert!(OPEN.with_borrow(|v| v.is_empty()));
+}
