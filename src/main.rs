@@ -462,3 +462,35 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
     u.grid.grab_focus();
     u
 }
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version") => return println!("Helion Sheets {}", env!("CARGO_PKG_VERSION")),
+        Some("--mcp") => return helion_core::mcp::desktop("sheets", ID, env!("CARGO_PKG_VERSION")),
+        Some("--install") => return install::run().unwrap(),
+        _ => {}
+    }
+    let app = adw::Application::builder()
+        .application_id(ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    app.connect_startup(|_| {
+        let css = gtk::CssProvider::new();
+        css.load_from_string(include_str!("style.css"));
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    });
+    app.connect_activate(|a| {
+        build(a, empty(), None);
+    });
+    app.connect_open(|a, files, _| {
+        for f in files {
+            if let Some(p) = f.path() {
+                files::open(a, p)
+            }
+        }
+    });
+    app.run();
+}
