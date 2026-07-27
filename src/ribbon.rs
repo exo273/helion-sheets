@@ -118,3 +118,24 @@ const TABS: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+fn icon(t: &str) -> &'static str {
+    match t {
+        "Nuevo" => "document-new-symbolic",
+        "Guardar" => "document-save-symbolic",
+        "Abrir" => "document-open-symbolic",
+        "Deshacer" => "edit-undo-symbolic",
+        "Rehacer" => "edit-redo-symbolic",
+        "Buscar" => "system-search-symbolic",
+        "Copiar" => "edit-copy-symbolic",
+        "Cortar" => "edit-cut-symbolic",
+        "Pegar" => "edit-paste-symbolic",
+        "Negrita" => "format-text-bold-symbolic",
+        "Cursiva" => "format-text-italic-symbolic",
+        "Subrayado" => "format-text-underline-symbolic",
+        "Izquierda" => "format-justify-left-symbolic",
+        "Centrar" => "format-justify-center-symbolic",
+        "Derecha" => "format-justify-right-symbolic",
+        "Borrar" => "edit-delete-symbolic",
+        _ => "",
+    }
+}
