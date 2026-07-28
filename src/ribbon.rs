@@ -139,3 +139,29 @@ fn icon(t: &str) -> &'static str {
         _ => "",
     }
 }
+impl Ui {
+    fn tool(self: &Rc<Self>, key: &'static str) -> Button {
+        let b = button(key, icon(key));
+        match key {
+            "Color de texto" | "Relleno" => {
+                let t = if key == "Relleno" { "▰" } else { "A" };
+                let col = if key == "Relleno" {
+                    "#ffca47"
+                } else {
+                    "#ef5350"
+                };
+                let l = Label::new(None);
+                l.set_markup(&format!(
+                    "<b><span underline=\"double\" underline_color=\"{col}\">{t}</span></b>  ▾"
+                ));
+                b.set_child(Some(&l))
+            }
+            "Funciones" => b.set_label("ƒx"),
+            "Autosuma" => b.set_label("Σ  Autosuma"),
+            "Moneda" => b.set_label("$"),
+            _ => {}
+        }
+        bind(&b, self, move |u| u.action(key));
+        b
+    }
+}
