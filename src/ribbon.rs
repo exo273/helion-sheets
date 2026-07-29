@@ -222,4 +222,47 @@ impl Ui {
             }
         }
     }
+    pub fn context(self: &Rc<Self>, x: f64, y: f64) {
+        let p = gtk::Popover::new();
+        let list = Row::new(Vertical, 2);
+        for k in [
+            "Copiar",
+            "Cortar",
+            "Pegar",
+            "Insertar fila",
+            "Insertar columna",
+            "Eliminar fila",
+            "Eliminar columna",
+            "Borrar",
+            "Relleno",
+        ] {
+            let b = button(k, "");
+            let row = Row::new(Horizontal, 10);
+            let i = if k.starts_with("Insertar") {
+                "list-add-symbolic"
+            } else if k.starts_with("Eliminar") {
+                "list-remove-symbolic"
+            } else if k == "Relleno" {
+                "applications-graphics-symbolic"
+            } else {
+                icon(k)
+            };
+            row.append(&gtk::Image::from_icon_name(i));
+            row.append(&label(k));
+            b.set_child(Some(&row));
+            let pop = p.downgrade();
+            bind(&b, self, move |u| {
+                if let Some(pop) = pop.upgrade() {
+                    pop.popdown()
+                }
+                u.action(k)
+            });
+            list.append(&b);
+        }
+        p.set_child(Some(&list));
+        p.set_parent(&self.grid);
+        p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        p.connect_closed(|p| p.unparent());
+        p.popup()
+    }
 }
