@@ -265,4 +265,40 @@ impl Ui {
         p.connect_closed(|p| p.unparent());
         p.popup()
     }
+    #[allow(deprecated)]
+    fn prompt(
+        self: &Rc<Self>,
+        title: &str,
+        default: &str,
+        apply: impl Fn(&Rc<Ui>, &str) + 'static,
+    ) {
+        let d = gtk::Dialog::builder()
+            .title(title)
+            .modal(true)
+            .transient_for(&self.win)
+            .default_width(350)
+            .build();
+        let e = Entry::builder()
+            .text(default)
+            .activates_default(true)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .build();
+        d.content_area().append(&e);
+        d.add_button("Cancelar", gtk::ResponseType::Cancel);
+        d.add_button("Aceptar", gtk::ResponseType::Accept);
+        d.set_default_response(gtk::ResponseType::Accept);
+        let w = Rc::downgrade(self);
+        d.connect_response(move |d, res| {
+            if res == gtk::ResponseType::Accept
+                && let Some(u) = w.upgrade()
+            {
+                apply(&u, e.text().trim())
+            }
+            d.close()
+        });
+        d.present()
+    }
 }
