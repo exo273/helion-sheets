@@ -304,4 +304,25 @@ impl Ui {
     fn style(&self, k: &str, v: &str) {
         self.change(|m, a| m.update_range_style(a, k, v))
     }
+    fn copy(&self, cut: bool) -> Res<()> {
+        let a = self.area();
+        check(&a)?;
+        let mut m = self.book.borrow_mut();
+        m.set_selected_cell(a.row, a.column)?;
+        m.set_selected_range(
+            a.row,
+            a.column,
+            a.row + a.height - 1,
+            a.column + a.width - 1,
+        )?;
+        let obj = serde_json::to_value(m.copy_to_clipboard()?).map_err(|e| e.to_string())?;
+        let t = obj["csv"].as_str().ok_or("No se pudo copiar")?.to_string();
+        self.grid.clipboard().set_text(&t);
+        self.clip.replace(Some((t, obj)));
+        if cut {
+            drop(m);
+            self.change(|m, a| m.range_clear_contents(a))
+        }
+        Ok(())
+    }
 }
