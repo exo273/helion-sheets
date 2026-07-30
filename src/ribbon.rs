@@ -301,4 +301,7 @@ impl Ui {
         });
         d.present()
     }
+    fn style(&self, k: &str, v: &str) {
+        self.change(|m, a| m.update_range_style(a, k, v))
+    }
 }
