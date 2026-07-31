@@ -325,4 +325,40 @@ impl Ui {
         }
         Ok(())
     }
+    fn clipboard(self: &Rc<Self>) {
+        let u = self.clone();
+        let pos = u.anchor.get();
+        let s = u.sheet.get();
+        glib::spawn_future_local(async move {
+            let Ok(Some(t)) = u.grid.clipboard().read_text_future().await else {
+                u.error("No hay texto en el portapapeles");
+                return;
+            };
+            if pos != u.anchor.get() || s != u.sheet.get() {
+                return;
+            }
+            if let Some((old, v)) = u.clip.borrow().as_ref()
+                && old == &t
+            {
+                u.change(|m, _| {
+                    let from = v["sheet"].as_u64().ok_or("Origen inválido")? as u32;
+                    let range: (i32, i32, i32, i32) =
+                        serde_json::from_value(v["range"].clone()).map_err(|e| e.to_string())?;
+                    let data =
+                        serde_json::from_value(v["data"].clone()).map_err(|e| e.to_string())?;
+                    check(&area(
+                        s,
+                        pos.0,
+                        pos.1,
+                        range.2 - range.0 + 1,
+                        range.3 - range.1 + 1,
+                    ))?;
+                    m.set_selected_cell(pos.0, pos.1)?;
+                    m.paste_from_clipboard(from, range, &data, false)
+                })
+            } else {
+                u.paste(&t)
+            }
+        });
+    }
 }
