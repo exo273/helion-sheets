@@ -361,4 +361,35 @@ impl Ui {
             }
         });
     }
+    fn function(&self, k: &str) {
+        let a = self.area();
+        let last = a.row + a.height - 1;
+        let col = a.column + a.width - 1;
+        let (start, stop, target) = if a.height > 1 {
+            ((a.row, a.column), (last, col), (last + 1, a.column))
+        } else if a.width > 1 {
+            ((a.row, a.column), (last, col), (last, col + 1))
+        } else {
+            let m = self.book.borrow();
+            let mut r = a.row;
+            while r > 1 && !value(&m, a.sheet, r - 1, col).is_empty() {
+                r -= 1
+            }
+            if r == a.row {
+                drop(m);
+                self.edit(Some(&format!("={k}(")));
+                return;
+            }
+            ((r, col), (a.row - 1, col), (a.row, col))
+        };
+        if target.0 > ROWS || target.1 > COLS {
+            return;
+        }
+        self.select(target, false);
+        self.edit(Some(&format!(
+            "={k}({}:{})",
+            addr(start.0, start.1),
+            addr(stop.0, stop.1)
+        )));
+    }
 }
