@@ -19,3 +19,10 @@ pub(crate) enum Gesture {
         initial: f64,
     },
 }
+
+fn bounds(a: &Area) -> (Pos, Pos) {
+    (
+        (a.row, a.column),
+        (a.row + a.height - 1, a.column + a.width - 1),
+    )
+}
