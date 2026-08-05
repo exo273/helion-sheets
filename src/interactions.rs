@@ -29,3 +29,11 @@ fn bounds(a: &Area) -> (Pos, Pos) {
 fn order(a: Pos, b: Pos) -> (Pos, Pos) {
     ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)))
 }
+fn span(a: Pos, b: Pos) -> String {
+    let ((r, c), (y, x)) = order(a, b);
+    if a == b {
+        addr(r, c)
+    } else {
+        format!("{}:{}", addr(r, c), addr(y, x))
+    }
+}
