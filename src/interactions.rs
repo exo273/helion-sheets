@@ -26,3 +26,6 @@ fn bounds(a: &Area) -> (Pos, Pos) {
         (a.row + a.height - 1, a.column + a.width - 1),
     )
 }
+fn order(a: Pos, b: Pos) -> (Pos, Pos) {
+    ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)))
+}
