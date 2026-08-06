@@ -40,3 +40,17 @@ fn span(a: Pos, b: Pos) -> String {
 fn edge(axis: &Axis, n: i32) -> Option<(f64, f64)> {
     axis.iter().find(|v| v.0 == n).map(|v| (v.1, v.1 + v.2))
 }
+fn formula_parts(e: &Entry) -> Option<(String, String)> {
+    let t = e.text();
+    if !t.starts_with('=') {
+        return None;
+    }
+    let (a, b) = e.selection_bounds().unwrap_or((e.position(), e.position()));
+    let left: String = t.chars().take(a.min(b) as usize).collect();
+    let right: String = t.chars().skip(a.max(b) as usize).collect();
+    let prev = left.trim_end().chars().last()?;
+    if left.matches('"').count() % 2 != 0 || (a == b && !"=+-*/^(;:&<>".contains(prev)) {
+        return None;
+    }
+    Some((left, right))
+}
