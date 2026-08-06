@@ -37,3 +37,6 @@ fn span(a: Pos, b: Pos) -> String {
         format!("{}:{}", addr(r, c), addr(y, x))
     }
 }
+fn edge(axis: &Axis, n: i32) -> Option<(f64, f64)> {
+    axis.iter().find(|v| v.0 == n).map(|v| (v.1, v.1 + v.2))
+}
