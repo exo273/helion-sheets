@@ -65,4 +65,23 @@ impl Ui {
             &self.fx
         }
     }
+    pub(crate) fn place_editor(&self) {
+        if !gtk::prelude::WidgetExt::is_visible(&self.inline) {
+            return;
+        }
+        let (cols, rows) = self.axes();
+        let (r, c) = self.anchor.get();
+        let (Some((x, right)), Some((y, bottom))) = (edge(&cols, c), edge(&rows, r)) else {
+            self.fx.grab_focus_without_selecting();
+            self.fx.set_position(self.inline.position());
+            self.inline.set_visible(false);
+            return;
+        };
+        self.inline.set_margin_start(x as i32);
+        self.inline.set_margin_top(y as i32);
+        let w = (right - x)
+            .max(24.)
+            .min((self.grid.width() as f64 - x).max(24.));
+        self.inline.set_size_request(w as i32, (bottom - y) as i32);
+    }
 }
