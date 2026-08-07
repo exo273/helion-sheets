@@ -54,3 +54,15 @@ fn formula_parts(e: &Entry) -> Option<(String, String)> {
     }
     Some((left, right))
 }
+impl Ui {
+    fn editor(&self) -> &Entry {
+        if gtk::prelude::WidgetExt::is_visible(&self.inline)
+            && !gtk::prelude::GtkWindowExt::focus(&self.win)
+                .is_some_and(|w| w.is_ancestor(&self.fx))
+        {
+            &self.inline
+        } else {
+            &self.fx
+        }
+    }
+}
