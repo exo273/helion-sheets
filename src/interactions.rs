@@ -84,4 +84,21 @@ impl Ui {
             .min((self.grid.width() as f64 - x).max(24.));
         self.inline.set_size_request(w as i32, (bottom - y) as i32);
     }
+    fn corner(&self, cols: &Axis, rows: &Axis) -> Option<(f64, f64)> {
+        if self.editing.get() {
+            return None;
+        }
+        let (r, c) = bounds(&self.area()).1;
+        if self
+            .book
+            .borrow()
+            .get_merged_cells(self.sheet.get())
+            .ok()?
+            .iter()
+            .any(|g| r >= g.row && r <= g.last_row() && c >= g.column && c <= g.last_column())
+        {
+            return None;
+        }
+        Some((edge(cols, c)?.1, edge(rows, r)?.1))
+    }
 }
