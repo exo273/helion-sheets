@@ -101,4 +101,40 @@ impl Ui {
         }
         Some((edge(cols, c)?.1, edge(rows, r)?.1))
     }
+    pub(super) fn guides(&self, cr: &Context, cols: &Axis, rows: &Axis, accent: &str) {
+        let gesture = self.gesture.borrow();
+        if let Gesture::Resize { left, width, .. } = *gesture {
+            color(cr, accent);
+            rect(cr, left + width - 1., 0., 2., self.grid.height() as f64);
+            return;
+        }
+        if let Some((x, y)) = self.corner(cols, rows) {
+            color(cr, "#ffffff");
+            rect(cr, x - 5., y - 5., 10., 10.);
+            color(cr, accent);
+            rect(cr, x - 4., y - 4., 8., 8.);
+        }
+        let ((r, c), (y, x)) = match *gesture {
+            Gesture::Reference { start, end, .. } => order(start, end),
+            Gesture::Idle if self.editing.get() => match self.reference.get() {
+                Some(pair) => pair,
+                None => return,
+            },
+            Gesture::Fill(Some(p)) => {
+                let (lo, hi) = bounds(&self.area());
+                (order(lo, p).0, order(hi, p).1)
+            }
+            _ => return,
+        };
+        if let (Some((l, _)), Some((_, right)), Some((t, _)), Some((_, bottom))) =
+            (edge(cols, c), edge(cols, x), edge(rows, r), edge(rows, y))
+        {
+            cr.set_source_rgba(0.19, 0.54, 1., 0.14);
+            rect(cr, l, t, right - l, bottom - t);
+            color(cr, "#459afa");
+            cr.set_dash(&[5., 3.], 0.);
+            cr.rectangle(l + 1., t + 1., right - l - 2., bottom - t - 2.);
+            let _ = cr.stroke();
+        }
+    }
 }
