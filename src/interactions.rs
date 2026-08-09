@@ -137,4 +137,25 @@ impl Ui {
             let _ = cr.stroke();
         }
     }
+    fn grip(&self, x: f64, y: f64) -> Gesture {
+        let (cols, rows) = self.axes();
+        if y < Y {
+            if let Some(&(column, left, width)) =
+                cols.iter().find(|(_, l, w)| (x - l - w).abs() <= 5.)
+            {
+                return Gesture::Resize {
+                    column,
+                    left,
+                    width,
+                    initial: width,
+                };
+            }
+        } else if self
+            .corner(&cols, &rows)
+            .is_some_and(|(a, b)| (x - a).abs() <= 6. && (y - b).abs() <= 6.)
+        {
+            return Gesture::Fill(None);
+        }
+        Gesture::Idle
+    }
 }
