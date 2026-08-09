@@ -158,4 +158,52 @@ impl Ui {
         }
         Gesture::Idle
     }
+    pub(crate) fn press(self: &Rc<Self>, x: f64, y: f64, n: i32, extend: bool) {
+        self.gesture.take();
+        let grip = self.grip(x, y);
+        if !matches!(grip, Gesture::Idle) {
+            if self.commit() {
+                self.gesture.replace(grip);
+            }
+            return;
+        }
+        let (mut r, mut c) = self.hit(x, y);
+        if r == 0 || c == 0 {
+            let (rows, cols) = dim(&self.book.borrow(), self.sheet.get());
+            self.select((r.max(1), c.max(1)), false);
+            self.select(
+                (if r == 0 { rows } else { r }, if c == 0 { cols } else { c }),
+                true,
+            );
+            return;
+        }
+        if let Some(g) = self
+            .book
+            .borrow()
+            .get_merged_cells(self.sheet.get())
+            .unwrap_or_default()
+            .iter()
+            .find(|g| r >= g.row && r <= g.last_row() && c >= g.column && c <= g.last_column())
+        {
+            (r, c) = (g.row, g.column)
+        }
+        if self.editing.get()
+            && let Some((before, after)) = formula_parts(self.editor())
+        {
+            self.gesture.replace(Gesture::Reference {
+                start: (r, c),
+                end: (r, c),
+                before,
+                after,
+            });
+            self.motion(x, y, 0., 0.);
+            return;
+        }
+        self.select((r, c), extend);
+        if n == 2 {
+            self.edit(None)
+        } else {
+            self.gesture.replace(Gesture::Select);
+        }
+    }
 }
