@@ -258,4 +258,39 @@ impl Ui {
         }
         self.grid.queue_draw()
     }
+    pub(crate) fn finish(&self) {
+        match self.gesture.take() {
+            Gesture::Resize {
+                column,
+                width,
+                initial,
+                ..
+            } => {
+                if (initial - width).abs() < 0.5 {
+                    self.error("Listo");
+                    self.grid.queue_draw();
+                    return;
+                }
+                let w = width / self.zoom.get();
+                self.change(|m, a| m.set_columns_width(a.sheet, column, column, w))
+            }
+            Gesture::Fill(Some(p)) => self.change(|m, a| {
+                let (lo, hi) = bounds(a);
+                let (r, c) = order(lo, p).0;
+                let (last, right) = order(hi, p).1;
+                check(&area(a.sheet, r, c, last - r + 1, right - c + 1))?;
+                if p.0 != hi.0 {
+                    m.auto_fill_rows(a, p.0)?
+                } else {
+                    m.auto_fill_columns(a, p.1)?
+                }
+                self.anchor.set((r, c));
+                self.end.set((last, right));
+                Ok(())
+            }),
+            Gesture::Reference { .. } | Gesture::Fill(None) => self.error("Listo"),
+            _ => {}
+        }
+        self.grid.queue_draw()
+    }
 }
