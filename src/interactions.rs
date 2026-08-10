@@ -206,4 +206,56 @@ impl Ui {
             self.gesture.replace(Gesture::Select);
         }
     }
+    pub(crate) fn motion(&self, x: f64, y: f64, dx: f64, dy: f64) {
+        let p = self.hit(x, y);
+        let mut g = self.gesture.borrow_mut();
+        match &mut *g {
+            Gesture::Resize { initial, width, .. } => {
+                let z = self.zoom.get();
+                *width = ((*initial + dx) / z).round().clamp(16., 1000.) * z;
+                self.error(&format!("Ancho   {:.0} px", *width / z))
+            }
+            _ if p.0 == 0 || p.1 == 0 => return,
+            Gesture::Reference {
+                start,
+                end,
+                before,
+                after,
+            } => {
+                *end = p;
+                let range = span(*start, p);
+                let editor = self.editor();
+                editor.set_text(&format!("{before}{range}{after}"));
+                editor.set_position((before.chars().count() + range.len()) as i32);
+                self.reference.set(Some(order(*start, p)));
+                self.error(&format!("Referencia   {range}"))
+            }
+            Gesture::Fill(target) => {
+                let (lo, hi) = bounds(&self.area());
+                let vertical = p.0 < lo.0 || p.0 > hi.0;
+                let horizontal = p.1 < lo.1 || p.1 > hi.1;
+                *target = if dx.abs().max(dy.abs()) < 5. {
+                    None
+                } else if vertical && (!horizontal || dy.abs() >= dx.abs()) {
+                    Some((p.0, hi.1))
+                } else if horizontal {
+                    Some((hi.0, p.1))
+                } else {
+                    None
+                };
+                if let Some(q) = *target {
+                    self.error(&format!(
+                        "Rellenar   {}",
+                        span(order(lo, q).0, order(hi, q).1)
+                    ))
+                }
+            }
+            Gesture::Select if p != self.end.get() => {
+                self.end.set(p);
+                self.refresh()
+            }
+            _ => return,
+        }
+        self.grid.queue_draw()
+    }
 }
