@@ -293,4 +293,59 @@ impl Ui {
         }
         self.grid.queue_draw()
     }
+    pub(super) fn pointer(self: &Rc<Self>) {
+        let click = gtk::GestureClick::new();
+        click.set_button(0);
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |g, n, x, y| {
+            let Some(u) = weak.upgrade() else { return };
+            if g.current_button() == 3 {
+                let (r, c) = u.hit(x, y);
+                let a = u.area();
+                if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
+                    u.select((r, c), false)
+                }
+                u.context(x, y)
+            } else if g.current_button() == 1 {
+                u.press(
+                    x,
+                    y,
+                    n,
+                    g.current_event_state()
+                        .contains(gdk::ModifierType::SHIFT_MASK),
+                )
+            }
+        });
+        self.grid.add_controller(click);
+        let drag = gtk::GestureDrag::new();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_update(move |d, dx, dy| {
+            if let Some(u) = weak.upgrade()
+                && let Some((x, y)) = d.start_point()
+            {
+                u.motion(x + dx, y + dy, dx, dy)
+            }
+        });
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, _, _| {
+            if let Some(u) = weak.upgrade() {
+                u.finish()
+            }
+        });
+        self.grid.add_controller(drag);
+        let hover = gtk::EventControllerMotion::new();
+        let weak = Rc::downgrade(self);
+        hover.connect_motion(move |_, x, y| {
+            if let Some(u) = weak.upgrade()
+                && matches!(*u.gesture.borrow(), Gesture::Idle)
+            {
+                u.grid.set_cursor_from_name(match u.grip(x, y) {
+                    Gesture::Resize { .. } => Some("col-resize"),
+                    Gesture::Fill(_) => Some("crosshair"),
+                    _ => None,
+                });
+            }
+        });
+        self.grid.add_controller(hover)
+    }
 }
