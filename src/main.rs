@@ -35,6 +35,9 @@ struct Ui {
     anchor: Cell<Pos>,
     end: Cell<Pos>,
     fx: Entry,
+    inline: Entry,
+    gesture: RefCell<grid::Gesture>,
+    reference: Cell<Option<(Pos, Pos)>>,
     name: Entry,
     status: Label,
     stats: Label,
@@ -128,12 +131,16 @@ impl Ui {
         true
     }
     fn edit(&self, start: Option<&str>) {
-        self.fx.grab_focus();
+        self.reveal(self.anchor.get());
+        self.editing.set(true);
+        self.inline.set_visible(true);
+        self.place_editor();
+        self.inline.grab_focus_without_selecting();
         if let Some(v) = start {
             self.fx.set_text(v);
             self.editing.set(true)
         }
-        self.fx.set_position(-1);
+        self.inline.set_position(-1);
         self.caption()
     }
     fn refresh(&self) {
@@ -142,6 +149,8 @@ impl Ui {
         let (r, c) = self.anchor.get();
         self.name.set_text(&addr(r, c));
         if !self.editing.get() {
+            self.reference.set(None);
+            self.inline.set_visible(false);
             self.fx
                 .set_text(&m.get_cell_content(a.sheet, r, c).unwrap_or_default());
             self.editing.set(false)
@@ -348,6 +357,15 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
         anchor: Cell::new((1, 1)),
         end: Cell::new((1, 1)),
         fx: Entry::new(),
+        inline: Entry::builder()
+            .visible(false)
+            .halign(gtk::Align::Start)
+            .valign(gtk::Align::Start)
+            .width_chars(1)
+            .max_width_chars(1)
+            .build(),
+        gesture: Default::default(),
+        reference: Default::default(),
         name: Entry::new(),
         status: label(""),
         stats: label(""),
@@ -393,7 +411,13 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
     let center = Row::new(Vertical, 0);
     body.append(&center);
     let cells = Row::new(Horizontal, 0);
-    cells.append(&u.grid);
+    let layer = gtk::Overlay::new();
+    layer.set_child(Some(&u.grid));
+    u.inline.set_buffer(&u.fx.buffer());
+    u.inline.add_css_class("cell-editor");
+    layer.add_overlay(&u.inline);
+    layer.set_clip_overlay(&u.inline, true);
+    cells.append(&layer);
     cells.append(&gtk::Scrollbar::new(Vertical, Some(&u.v)));
     center.append(&cells);
     let sheets = Row::new(Horizontal, 5);
@@ -430,6 +454,7 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
         if let Some(u) = weak.upgrade() {
             percent.set_text(&format!("{:.0} %", s.value()));
             u.zoom.set(s.value() / 100.);
+            u.place_editor();
             u.grid.queue_draw()
         }
     });
@@ -529,6 +554,33 @@ fn editor_smoke() {
     settle();
     u.select((7, 5), false);
     settle();
+    let cell = |r, c| u.book.borrow().get_cell_content(0, r, c).unwrap();
+    let point = |r: i32, c: i32, corner: bool| {
+        let m = u.book.borrow();
+        let x = 52.
+            + (1..=c)
+                .map(|i| m.get_column_width(0, i).unwrap().round())
+                .sum::<f64>();
+        let y = 29.
+            + (1..=r)
+                .map(|i| m.get_row_height(0, i).unwrap().round())
+                .sum::<f64>();
+        if corner { (x, y) } else { (x - 20., y - 10.) }
+    };
+    let drag = |(x, y): (f64, f64), (a, b): (f64, f64)| {
+        u.press(x, y, 1, false);
+        u.motion(a, b, a - x, b - y);
+        u.finish();
+        settle();
+    };
+    u.select((9, 2), false);
+    u.edit(Some("=SUMA()"));
+    u.inline.set_position(6);
+    settle();
+    assert!(gtk::prelude::WidgetExt::is_visible(&u.inline));
+    drag(point(3, 2, false), point(6, 2, false));
+    assert_eq!(u.fx.text(), "=SUMA(B3:B6)");
+    assert_eq!(u.anchor.get(), (9, 2));
     if std::env::var_os("SHEETS_SHOT").is_some() {
         let shot = gtk::WidgetPaintable::new(Some(&u.win));
         let snap = gtk::Snapshot::new();
@@ -540,7 +592,35 @@ fn editor_smoke() {
             .save_to_png("editor.png")
             .unwrap();
     }
-    let cell = |r, c| u.book.borrow().get_cell_content(0, r, c).unwrap();
+    assert_eq!(u.reference.get(), Some(((3, 2), (6, 2))));
+    u.inline.emit_activate();
+    assert!(u.reference.get().is_none());
+    assert_eq!(cell(9, 2), "=SUMA(B3:B6)");
+    u.select((9, 2), false);
+    drag(point(9, 2, true), point(9, 4, false));
+    assert_eq!(cell(9, 4), "=SUMA(D3:D6)");
+    u.action("Deshacer");
+    assert_eq!(cell(9, 4), "");
+    u.select((9, 2), false);
+    drag(point(9, 2, true), point(11, 2, false));
+    assert_eq!(cell(11, 2), "=SUMA(B5:B8)");
+    u.select((11, 2), false);
+    u.edit(Some("cancelar"));
+    u.action("Cancelar");
+    assert_eq!(cell(11, 2), "=SUMA(B5:B8)");
+    let w = || u.book.borrow().get_column_width(0, 2).unwrap();
+    let initial = w();
+    let right = point(2, 2, true).0;
+    drag((right, 12.), (right + 41., 12.));
+    assert!(
+        (w() - initial - 41.).abs() < 1.,
+        "initial {initial} final {}",
+        w()
+    );
+    let reopened = decode(&encode(&u.book.borrow()).unwrap()).unwrap();
+    assert!((reopened.get_column_width(0, 2).unwrap() - w()).abs() < 2.);
+    u.action("Deshacer");
+    assert_eq!(w(), initial);
     u.select((3, 2), false);
     u.edit(Some("900"));
     u.action("Aceptar");
