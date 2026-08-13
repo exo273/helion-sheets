@@ -2,9 +2,20 @@
 
 Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita. Comparte la cinta compacta de [Docs](https://github.com/exo273/helion-docs) y [Slides](https://github.com/exo273/helion-slides). [Helion Core](https://github.com/exo273/helion-core) aporta el panel de agentes, MCP y Nextcloud.
 
-![Presupuesto trimestral con edición de la fórmula en B9](editor.png)
+![Pedidos con filtros, validación y paneles inmovilizados](editor.png)
 
-## Prueba la versión 0.2.0
+## Prueba la versión 0.3.0
+
+Abre **Archivo → Pedidos de ejemplo** o descarga [Pedidos.xlsx](Pedidos.xlsx). Cada pedido tiene zona, cantidad, importe calculado y estado.
+
+1. En **Datos → Ordenar**, elige Zona ascendente e Importe descendente. Puedes combinar hasta tres criterios. Comprueba el rango y la casilla de encabezados antes de aplicar. Las columnas fuera de la selección permanecen en su sitio.
+2. Abre la flecha de **Estado**, pulsa **Ninguno**, marca **Pendiente** y aplica. Puedes combinarlo con el filtro de Zona. En una tabla nueva selecciona el rango con encabezados y usa **Datos → Filtro** o **Ctrl+Mayús+L**. La lista muestra los primeros 250 resultados de la búsqueda. **Quitar filtros** elimina el filtro de la hoja.
+3. Usa la lista de G3 para cambiar el estado. Prueba escribir 0 en D3. La regla permite enteros entre 1 y 500. **Datos → Validación** admite listas separadas por punto y coma y límites para enteros o decimales. Las reglas permiten celdas vacías y comprueban entradas literales. No evalúan fórmulas de validación personalizadas.
+4. En **Vista → Liberar** desbloquea la hoja. Selecciona B2 y pulsa **Inmovilizar** para mantener la primera fila y la columna A visibles. También hay botones independientes para fijar solo una de ellas.
+
+Cada hoja admite un rango de filtro por valores. Ordenar un rango incluye las filas ocultas. Los filtros afectan a la vista y las fórmulas siguen calculando sobre el rango completo. Insertar o eliminar filas y columnas quita el filtro de esa hoja. Sheets conserva en XLSX los paneles, los filtros simples y las reglas compatibles. Verifica los resultados al intercambiar archivos con otras aplicaciones.
+
+## Ejemplo de fórmulas
 
 Abre **Archivo → Presupuesto de ejemplo** o descarga [Presupuesto.xlsx](Presupuesto.xlsx). Cambia B3 de 850 a 900 y pulsa Intro. El total de E7 pasa de 3.733,00 a 3.783,00. Pulsa Ctrl+Z para deshacer.
 
@@ -50,7 +61,7 @@ Al abrir un archivo externo, el primer guardado requiere una copia. Conserva el 
 
 En el panel de la cabecera puedes configurar el chat y vincular un XLSX guardado con Nextcloud. La sincronización trabaja sobre el archivo guardado completo. Guarda los cambios antes de sincronizar. Si habilitas el modo automático, Core comprueba el vínculo cada minuto con la ventana abierta.
 
-El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp`. Ofrece `helion_sheets_list`, `helion_sheets_read` y `helion_sheets_suggest`. Abre la aplicación y autoriza el acceso en el panel. Al compartir texto se envían referencias y valores de la hoja activa, hasta las primeras 1.000 filas y 100 columnas, con un corte aproximado de 128 kB. La hoja expuesta cambia al cambiar de pestaña. Revisa el texto sugerido y la celda de destino antes de pegarlo.
+El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp`. Ofrece `helion_sheets_list`, `helion_sheets_read` y `helion_sheets_suggest`. Abre la aplicación y autoriza el acceso en el panel. Al compartir texto se envían referencias y valores de la hoja activa, hasta las primeras 1.000 filas y 100 columnas, con un corte aproximado de 128 kB. La hoja expuesta cambia al cambiar de pestaña. Los filtros visuales no excluyen filas del texto compartido. Revisa el texto sugerido y la celda de destino antes de pegarlo.
 
 ## Compilar e instalar
 
