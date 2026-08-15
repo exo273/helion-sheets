@@ -7,18 +7,22 @@ use ironcalc::base::types::{Color, HorizontalAlignment as Align};
 const X: f64 = 52.;
 const Y: f64 = 29.;
 type Axis = Vec<(i32, f64, f64)>;
-fn axis(start: i32, limit: i32, offset: f64, size: f64, dim: impl Fn(i32) -> f64) -> Axis {
+fn axis(
+    start: i32,
+    frozen: i32,
+    limit: i32,
+    offset: f64,
+    size: f64,
+    dim: impl Fn(i32) -> f64,
+) -> Axis {
     let mut v = vec![];
     let mut x = offset;
-    for i in start..=limit {
+    for i in (1..=frozen).chain((start + frozen).min(limit)..=limit) {
         if x >= size {
             break;
         }
         let n = dim(i);
         if n <= 0. {
-            if i - start > 10000 {
-                break;
-            }
             continue;
         }
         v.push((i, x, n));
@@ -52,6 +56,7 @@ impl Ui {
         let z = self.zoom.get();
         let cols = axis(
             self.h.value() as i32,
+            m.get_frozen_columns_count(s).unwrap_or(0),
             COLS,
             X,
             self.grid.width() as f64,
@@ -59,27 +64,86 @@ impl Ui {
         );
         let rows = axis(
             self.v.value() as i32,
+            m.get_frozen_rows_count(s).unwrap_or(0),
             ROWS,
             Y,
             self.grid.height() as f64,
-            |r| (m.get_row_height(s, r).unwrap_or(25.) * z).round(),
+            |r| {
+                if m.hidden.contains(&r) {
+                    0.
+                } else {
+                    (m.get_row_height(s, r).unwrap_or(25.) * z).round()
+                }
+            },
         );
         (cols, rows)
     }
     pub fn reveal(&self, (r, c): Pos) {
+        if self.grid.width() == 0 || self.grid.height() == 0 {
+            return;
+        }
         let (cols, rows) = self.axes();
-        for (n, v, adj, size) in [
-            (c, cols, &self.h, self.grid.width()),
-            (r, rows, &self.v, self.grid.height()),
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        for (n, v, adj, size, fixed) in [
+            (
+                c,
+                cols,
+                &self.h,
+                self.grid.width(),
+                m.get_frozen_columns_count(s).unwrap_or(0),
+            ),
+            (
+                r,
+                rows,
+                &self.v,
+                self.grid.height(),
+                m.get_frozen_rows_count(s).unwrap_or(0),
+            ),
         ] {
-            if n < adj.value() as i32 {
-                adj.set_value(n as f64)
-            } else if !v.iter().any(|(i, x, w)| *i == n && x + w <= size as f64) {
-                adj.set_value((n - v.len() as i32 + 2).clamp(1, n) as f64);
+            if n <= fixed || v.iter().any(|(i, x, w)| *i == n && x + w <= size as f64) {
+                continue;
             }
+            let start = adj.value() as i32 + fixed;
+            let top = if n < start {
+                n
+            } else {
+                let last = v.iter().rev().find(|a| a.0 > fixed).map_or(start, |a| a.0);
+                (start + (n - last).max(0) + 1).min(n)
+            };
+            adj.set_value((top - fixed).max(1) as f64);
         }
     }
-    fn hit(&self, x: f64, y: f64) -> Pos {
+    pub(super) fn menu_hit(self: &Rc<Self>, x: f64, y: f64) -> bool {
+        let (r, c) = self.hit(x, y);
+        if r < 1 || c < 1 || self.editing.get() {
+            return false;
+        }
+        let (cols, _) = self.axes();
+        if !cols
+            .iter()
+            .any(|&(i, left, w)| i == c && x > left + w - 20.)
+        {
+            return false;
+        }
+        let s = self.sheet.get();
+        let m = self.book.borrow();
+        let filter = m
+            .settings(s)
+            .and_then(|d| d.filter.as_ref())
+            .is_some_and(|f| r == f.block.top && f.block.contains(r, c));
+        let list = matches!(m.rule(s, r, c), Some(records::Rule::List(_)));
+        drop(m);
+        if filter {
+            self.filter_pop(c, x, y)
+        } else if list {
+            self.choices(r, c, x, y)
+        } else {
+            return false;
+        }
+        true
+    }
+    pub(crate) fn hit(&self, x: f64, y: f64) -> Pos {
         let (cols, rows) = self.axes();
         let find = |a: Axis, p: f64| {
             a.into_iter()
@@ -219,6 +283,32 @@ impl Ui {
                 if self.anchor.get() == (r, c) {
                     selected = Some((x, y, width, height))
                 }
+                let filter = m
+                    .settings(s)
+                    .and_then(|d| d.filter.as_ref())
+                    .filter(|f| r == f.block.top && f.block.contains(r, c));
+                if width >= 24.
+                    && (filter.is_some() || matches!(m.rule(s, r, c), Some(records::Rule::List(_))))
+                {
+                    let active = filter.is_some_and(|f| f.keep.contains_key(&c));
+                    color(cr, if active { "#008460" } else { head });
+                    rect(cr, x + width - 19., y + (height - 18.) / 2., 17., 18.);
+                    color(cr, if active { "#ffffff" } else { accent });
+                    print(
+                        if active { "●" } else { "▾" },
+                        x + width - 19.,
+                        y,
+                        17.,
+                        height,
+                        1,
+                        "Sans",
+                        13.,
+                        true,
+                        false,
+                        false,
+                    );
+                    width -= 20.;
+                }
                 let t = value(&m, s, r, c);
                 if t.is_empty() {
                     continue;
@@ -293,6 +383,19 @@ impl Ui {
                 bottom.1 + bottom.2 - top.1 - 2.,
             );
             let _ = cr.stroke();
+        }
+        color(cr, accent);
+        if let Some((_, x, w)) = cols
+            .iter()
+            .find(|v| v.0 == m.get_frozen_columns_count(s).unwrap_or(0))
+        {
+            rect(cr, x + w - 1., 0., 1., self.grid.height() as f64)
+        }
+        if let Some((_, y, h)) = rows
+            .iter()
+            .find(|v| v.0 == m.get_frozen_rows_count(s).unwrap_or(0))
+        {
+            rect(cr, 0., y + h - 1., self.grid.width() as f64, 1.)
         }
         self.guides(cr, &cols, &rows, accent);
     }
@@ -412,6 +515,7 @@ impl Ui {
         let ctrl = mods.contains(M::CONTROL_MASK);
         if ctrl {
             let a = match k.to_lower() {
+                K::l if shift => "Filtro",
                 K::s if shift => "Guardar como",
                 K::s => "Guardar",
                 K::o => "Abrir",
