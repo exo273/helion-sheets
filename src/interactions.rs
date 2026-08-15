@@ -160,6 +160,9 @@ impl Ui {
     }
     pub(crate) fn press(self: &Rc<Self>, x: f64, y: f64, n: i32, extend: bool) {
         self.gesture.take();
+        if self.menu_hit(x, y) {
+            return;
+        }
         let grip = self.grip(x, y);
         if !matches!(grip, Gesture::Idle) {
             if self.commit() {
