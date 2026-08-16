@@ -2,7 +2,10 @@ mod book;
 mod files;
 mod grid;
 mod install;
+mod records;
 mod ribbon;
+mod tools;
+mod validation;
 use adw::prelude::*;
 use book::*;
 use gtk::{
@@ -118,13 +121,16 @@ impl Ui {
         let mut m = self.book.borrow_mut();
         let v = self.fx.text();
         if m.get_cell_content(s, r, c).unwrap_or_default() != v.as_str() {
-            if let Err(e) = m.set_user_input(s, r, c, v.as_str()) {
+            if let Err(e) = m
+                .validate(s, r, c, &v)
+                .and_then(|_| m.set_user_input(s, r, c, v.as_str()))
+            {
                 self.editing.set(true);
                 self.error(&e);
                 return false;
             }
             self.dirty.set(true);
-            m.flush_send_queue();
+            m.record(1);
         }
         drop(m);
         self.refresh();
@@ -196,6 +202,12 @@ impl Ui {
                 a.width
             )
         });
+        if !m.hidden.is_empty() {
+            self.error(&format!(
+                "Filtro activo  ·  {} filas ocultas",
+                m.hidden.len()
+            ))
+        }
         if let Ok(st) = m.get_cell_style(a.sheet, r, c) {
             for (key, b) in self.active.borrow().iter() {
                 let on = match *key {
@@ -219,6 +231,9 @@ impl Ui {
         self.grid.queue_draw();
     }
     fn change(&self, f: impl FnOnce(&mut Book, &Area) -> Res<()>) {
+        self.modify(1, f)
+    }
+    fn modify(&self, ops: usize, f: impl FnOnce(&mut Book, &Area) -> Res<()>) {
         if !self.commit() {
             return;
         }
@@ -229,7 +244,9 @@ impl Ui {
         }
         let mut m = self.book.borrow_mut();
         let result = f(&mut m, &a);
-        m.flush_send_queue();
+        if result.is_ok() {
+            m.record(ops)
+        }
         drop(m);
         if result.is_ok() {
             self.dirty.set(true)
@@ -243,7 +260,17 @@ impl Ui {
         if !self.commit() {
             return;
         }
-        let p = (pos.0.clamp(1, ROWS), pos.1.clamp(1, COLS));
+        let mut p = (pos.0.clamp(1, ROWS), pos.1.clamp(1, COLS));
+        {
+            let m = self.book.borrow();
+            let step = if p.0 < self.end.get().0 { -1 } else { 1 };
+            while m.hidden.contains(&p.0) {
+                p.0 += step;
+                if !(1..=ROWS).contains(&p.0) {
+                    return;
+                }
+            }
+        }
         if !extend {
             self.anchor.set(p)
         }
@@ -260,6 +287,7 @@ impl Ui {
             return;
         }
         self.sheet.set(s);
+        self.book.borrow_mut().refilter();
         self.v.set_value(1.);
         self.h.set_value(1.);
         self.tabs();
@@ -338,6 +366,7 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
         .position(|s| s.state.eq_ignore_ascii_case("visible"))
         .unwrap_or(0) as u32;
     let _ = book.set_selected_sheet(first);
+    book.refilter();
     let u = Rc::new(Ui {
         win: win.clone(),
         book: RefCell::new(book),
@@ -581,17 +610,6 @@ fn editor_smoke() {
     drag(point(3, 2, false), point(6, 2, false));
     assert_eq!(u.fx.text(), "=SUMA(B3:B6)");
     assert_eq!(u.anchor.get(), (9, 2));
-    if std::env::var_os("SHEETS_SHOT").is_some() {
-        let shot = gtk::WidgetPaintable::new(Some(&u.win));
-        let snap = gtk::Snapshot::new();
-        shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
-        u.win
-            .renderer()
-            .unwrap()
-            .render_texture(snap.to_node().unwrap(), None)
-            .save_to_png("editor.png")
-            .unwrap();
-    }
     assert_eq!(u.reference.get(), Some(((3, 2), (6, 2))));
     u.inline.emit_activate();
     assert!(u.reference.get().is_none());
@@ -640,6 +658,132 @@ fn editor_smoke() {
     u.action("Deshacer");
     settle();
     assert_eq!(u.sheet.get(), 0);
+    u.select((3, 2), false);
+    u.action("Inmovilizar");
+    u.h.set_value(4.);
+    u.v.set_value(8.);
+    settle();
+    assert_eq!(u.book.borrow().get_frozen_rows_count(0).unwrap(), 2);
+    assert_eq!(u.book.borrow().get_frozen_columns_count(0).unwrap(), 1);
+    u.action("Deshacer");
+    assert_eq!(u.book.borrow().get_frozen_rows_count(0).unwrap(), 0);
+    assert_eq!(u.book.borrow().get_frozen_columns_count(0).unwrap(), 0);
+    u.h.set_value(1.);
+    u.v.set_value(1.);
+    fn find_widget<T: glib::object::IsA<gtk::Widget> + Clone>(
+        w: &gtk::Widget,
+        check: fn(&T) -> bool,
+    ) -> Option<T> {
+        if let Some(t) = w.downcast_ref::<T>()
+            && check(t)
+        {
+            return Some(t.clone());
+        }
+        let mut next = w.first_child();
+        while let Some(child) = next {
+            if let Some(t) = find_widget(&child, check) {
+                return Some(t);
+            }
+            next = child.next_sibling()
+        }
+        None
+    }
+    let modal = || {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .find(|w| w.transient_for().as_ref() == Some(u.win.upcast_ref()))
+            .unwrap()
+    };
+    u.select((2, 1), false);
+    u.select((6, 5), true);
+    u.action("Ordenar");
+    settle();
+    find_widget::<Button>(modal().upcast_ref(), |b| {
+        b.label().as_deref() == Some("Ordenar")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(cell(4, 1), "Materiales");
+    assert_eq!(cell(4, 5), "=SUMA(B4:D4)");
+    u.action("Deshacer");
+    u.action("Filtro");
+    settle();
+    let root = u.grid.upcast_ref();
+    find_widget::<gtk::CheckButton>(root, |b| b.label().as_deref() == Some("Transporte"))
+        .unwrap()
+        .set_active(false);
+    find_widget::<Button>(root, |b| b.label().as_deref() == Some("Aplicar filtro"))
+        .unwrap()
+        .emit_clicked();
+    settle();
+    assert!(u.book.borrow().hidden.contains(&4));
+    u.select((3, 1), false);
+    u.select((4, 1), false);
+    assert_eq!(u.anchor.get().0, 5);
+    u.action("Quitar filtros");
+    assert!(u.book.borrow().hidden.is_empty());
+    u.select((3, 6), false);
+    u.select((6, 6), true);
+    u.action("Lista");
+    settle();
+    let d = modal();
+    find_widget::<Entry>(d.upcast_ref(), |e| {
+        e.placeholder_text()
+            .is_some_and(|s| s.contains("Pendiente"))
+    })
+    .unwrap()
+    .set_text("Pendiente; Listo");
+    find_widget::<Button>(d.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Aplicar al rango")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    u.choices(3, 6, 780., 110.);
+    settle();
+    find_widget::<Button>(root, |b| b.label().as_deref() == Some("Listo"))
+        .unwrap()
+        .emit_clicked();
+    settle();
+    assert_eq!(cell(3, 6), "Listo");
+    u.edit(Some("Inválido"));
+    assert!(!u.commit());
+    u.action("Cancelar");
+    assert_eq!(cell(3, 6), "Listo");
+    u.allow_close.set(true);
+    u.win.close();
+    let u = build(&app, orders().unwrap(), None);
+    find_widget::<gtk::ToggleButton>(u.win.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Datos")
+    })
+    .unwrap()
+    .set_active(true);
+    settle();
+    assert_eq!(u.hit(210., 75.), (2, 2));
+    u.select((3, 7), false);
+    settle();
+    assert!(u.book.borrow().validate(0, 3, 4, "0").is_err());
+    assert_eq!(u.book.borrow().get_frozen_columns_count(0).unwrap(), 1);
+    assert!(u.book.borrow().settings(0).unwrap().filter.is_some());
+    if std::env::var_os("SHEETS_SHOT").is_some() {
+        std::fs::write("Pedidos.xlsx", encode(&u.book.borrow()).unwrap()).unwrap();
+        let shot = gtk::WidgetPaintable::new(Some(&u.win));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
+        u.win
+            .renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("editor.png")
+            .unwrap();
+    }
+    u.h.set_value(4.);
+    u.v.set_value(6.);
+    settle();
+    assert_eq!(u.hit(65., 40.), (1, 1));
+    assert_eq!(u.hit(210., 75.), (7, 5));
     u.allow_close.set(true);
     u.win.close();
     assert!(OPEN.with_borrow(|v| v.is_empty()));
