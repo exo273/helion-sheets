@@ -53,4 +53,47 @@ impl Block {
     pub fn contains(self, r: i32, c: i32) -> bool {
         r >= self.top && r <= self.bottom && c >= self.left && c <= self.right
     }
+    pub fn range(self, s: u32) -> Area {
+        area(
+            s,
+            self.top,
+            self.left,
+            self.bottom - self.top + 1,
+            self.right - self.left + 1,
+        )
+    }
+    fn outside(self, b: Self) -> Vec<Self> {
+        let top = self.top.max(b.top);
+        let bottom = self.bottom.min(b.bottom);
+        let left = self.left.max(b.left);
+        let right = self.right.min(b.right);
+        if top > bottom || left > right {
+            return vec![self];
+        }
+        [
+            Self {
+                bottom: top - 1,
+                ..self
+            },
+            Self {
+                top: bottom + 1,
+                ..self
+            },
+            Self {
+                top,
+                bottom,
+                right: left - 1,
+                ..self
+            },
+            Self {
+                top,
+                bottom,
+                left: right + 1,
+                ..self
+            },
+        ]
+        .into_iter()
+        .filter(|v| v.top <= v.bottom && v.left <= v.right)
+        .collect()
+    }
 }
