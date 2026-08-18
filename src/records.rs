@@ -131,3 +131,32 @@ impl DerefMut for Book {
         &mut self.inner
     }
 }
+impl Book {
+    pub fn new(inner: UserModel<'static>) -> Self {
+        let meta = Meta::default();
+        Self {
+            inner,
+            previous: meta.clone(),
+            meta,
+            undo_stack: vec![],
+            redo_stack: vec![],
+            hidden: Default::default(),
+        }
+    }
+    pub fn forget(&mut self, id: u32) {
+        Rc::make_mut(&mut self.meta).remove(&id);
+    }
+    pub fn id(&self, s: u32) -> u32 {
+        self.get_model().workbook.worksheets[s as usize].sheet_id
+    }
+    pub fn settings(&self, s: u32) -> Option<&Settings> {
+        self.meta.get(
+            &self
+                .get_model()
+                .workbook
+                .worksheets
+                .get(s as usize)?
+                .sheet_id,
+        )
+    }
+}
