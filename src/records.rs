@@ -97,3 +97,37 @@ impl Block {
         .collect()
     }
 }
+#[derive(Clone)]
+pub struct Filter {
+    pub block: Block,
+    pub keep: BTreeMap<i32, BTreeSet<String>>,
+}
+#[derive(Default, Clone)]
+pub struct Settings {
+    pub rules: Vec<(Block, Rule)>,
+    pub filter: Option<Filter>,
+}
+type Meta = Rc<BTreeMap<u32, Settings>>;
+struct Step {
+    ops: usize,
+    meta: Meta,
+}
+pub struct Book {
+    inner: UserModel<'static>,
+    meta: Meta,
+    previous: Meta,
+    undo_stack: Vec<Step>,
+    redo_stack: Vec<Step>,
+    pub hidden: BTreeSet<i32>,
+}
+impl Deref for Book {
+    type Target = UserModel<'static>;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+impl DerefMut for Book {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
