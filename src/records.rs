@@ -159,4 +159,8 @@ impl Book {
                 .sheet_id,
         )
     }
+    pub fn settings_mut(&mut self, s: u32) -> &mut Settings {
+        let id = self.id(s);
+        Rc::make_mut(&mut self.meta).entry(id).or_default()
+    }
 }
