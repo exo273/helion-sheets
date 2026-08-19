@@ -163,4 +163,31 @@ impl Book {
         let id = self.id(s);
         Rc::make_mut(&mut self.meta).entry(id).or_default()
     }
+    // Validate the whole destination before starting an undoable fill.
+    fn check_fill(&self, src: &Area, to: i32, vertical: bool) -> Res<()> {
+        let s = src.sheet;
+        if self.settings(s).is_none_or(|d| d.rules.is_empty()) {
+            return Ok(());
+        }
+        let b = Block::from(src);
+        let (r1, r2, c1, c2) = if vertical {
+            (b.top.min(to), b.bottom.max(to), b.left, b.right)
+        } else {
+            (b.top, b.bottom, b.left.min(to), b.right.max(to))
+        };
+        check(&area(s, r1, c1, r2 - r1 + 1, c2 - c1 + 1))?;
+        for r in r1..=r2 {
+            for c in c1..=c2 {
+                if !b.contains(r, c) && self.rule(s, r, c).is_some() {
+                    let source = self.get_cell_content(
+                        s,
+                        b.top + (r - b.top).rem_euclid(src.height),
+                        b.left + (c - b.left).rem_euclid(src.width),
+                    )?;
+                    self.validate(s, r, c, &source)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
