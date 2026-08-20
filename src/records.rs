@@ -194,4 +194,8 @@ impl Book {
         self.check_fill(src, to, true)?;
         self.inner.auto_fill_rows(src, to)
     }
+    pub fn auto_fill_columns(&mut self, src: &Area, to: i32) -> Res<()> {
+        self.check_fill(src, to, false)?;
+        self.inner.auto_fill_columns(src, to)
+    }
 }
