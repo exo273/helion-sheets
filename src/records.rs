@@ -211,4 +211,11 @@ impl Book {
         self.redo_stack.clear();
         self.refilter();
     }
+    pub fn has_step(&self, back: bool) -> bool {
+        if back {
+            !self.undo_stack.is_empty()
+        } else {
+            !self.redo_stack.is_empty()
+        }
+    }
 }
