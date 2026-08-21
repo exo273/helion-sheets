@@ -198,4 +198,17 @@ impl Book {
         self.check_fill(src, to, false)?;
         self.inner.auto_fill_columns(src, to)
     }
+    pub fn loaded(&mut self) {
+        self.previous = self.meta.clone();
+    }
+    pub fn record(&mut self, ops: usize) {
+        self.inner.flush_send_queue();
+        self.undo_stack.push(Step {
+            ops,
+            meta: self.previous.clone(),
+        });
+        self.loaded();
+        self.redo_stack.clear();
+        self.refilter();
+    }
 }
