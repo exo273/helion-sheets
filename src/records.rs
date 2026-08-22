@@ -248,4 +248,19 @@ impl Book {
         self.refilter();
         Ok(())
     }
+    pub fn refilter(&mut self) {
+        let s = self.get_selected_sheet();
+        self.hidden.clear();
+        if let Some(f) = self.settings(s).and_then(|d| d.filter.as_ref())
+            && !f.keep.is_empty()
+        {
+            self.hidden = (f.block.top + 1..=f.block.bottom)
+                .filter(|&r| {
+                    f.keep
+                        .iter()
+                        .any(|(&c, allowed)| !allowed.contains(&value(self, s, r, c)))
+                })
+                .collect()
+        }
+    }
 }
