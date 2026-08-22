@@ -218,4 +218,34 @@ impl Book {
             !self.redo_stack.is_empty()
         }
     }
+    pub fn travel(&mut self, back: bool) -> Res<()> {
+        let from = if back {
+            &mut self.undo_stack
+        } else {
+            &mut self.redo_stack
+        };
+        let Some(step) = from.pop() else {
+            return Ok(());
+        };
+        for _ in 0..step.ops {
+            if back {
+                self.inner.undo()?
+            } else {
+                self.inner.redo()?
+            }
+        }
+        let other = Step {
+            ops: step.ops,
+            meta: self.meta.clone(),
+        };
+        if back {
+            self.redo_stack.push(other)
+        } else {
+            self.undo_stack.push(other)
+        }
+        self.meta = step.meta;
+        self.loaded();
+        self.refilter();
+        Ok(())
+    }
 }
