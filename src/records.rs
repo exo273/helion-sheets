@@ -263,4 +263,11 @@ impl Book {
                 .collect()
         }
     }
+    pub fn rule(&self, s: u32, r: i32, c: i32) -> Option<&Rule> {
+        self.settings(s)?
+            .rules
+            .iter()
+            .find(|(b, _)| b.contains(r, c))
+            .map(|(_, v)| v)
+    }
 }
