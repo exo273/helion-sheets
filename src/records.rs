@@ -270,4 +270,12 @@ impl Book {
             .find(|(b, _)| b.contains(r, c))
             .map(|(_, v)| v)
     }
+    pub fn validate(&self, s: u32, r: i32, c: i32, text: &str) -> Res<()> {
+        if let Some(rule) = self.rule(s, r, c)
+            && !rule.accepts(text)
+        {
+            return Err(format!("{} · {}", addr(r, c), rule.message()));
+        }
+        Ok(())
+    }
 }
