@@ -289,4 +289,44 @@ impl Book {
             rules.push((b, v))
         }
     }
+    pub fn restructure(&mut self, a: &Area, rows: bool, insert: bool) -> Res<()> {
+        let s = a.sheet;
+        let (at, n, limit) = if rows {
+            (a.row, a.height, ROWS)
+        } else {
+            (a.column, a.width, COLS)
+        };
+        match (rows, insert) {
+            (true, true) => self.insert_rows(s, at, n)?,
+            (true, false) => self.delete_rows(s, at, n)?,
+            (false, true) => self.insert_columns(s, at, n)?,
+            (false, false) => self.delete_columns(s, at, n)?,
+        }
+        let d = self.settings_mut(s);
+        d.filter = None;
+        d.rules.retain_mut(|(b, _)| {
+            let (lo, hi) = if rows {
+                (&mut b.top, &mut b.bottom)
+            } else {
+                (&mut b.left, &mut b.right)
+            };
+            if insert {
+                if *lo >= at {
+                    *lo += n
+                }
+                if *hi >= at {
+                    *hi = (*hi + n).min(limit)
+                }
+            } else {
+                if *lo >= at {
+                    *lo = (*lo - n).max(at)
+                }
+                if *hi >= at {
+                    *hi = (*hi - n).max(at - 1)
+                }
+            }
+            *lo <= *hi
+        });
+        Ok(())
+    }
 }
