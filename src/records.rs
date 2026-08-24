@@ -278,4 +278,15 @@ impl Book {
         }
         Ok(())
     }
+    pub fn set_rule(&mut self, a: &Area, rule: Option<Rule>) {
+        let b = Block::from(a);
+        let rules = &mut self.settings_mut(a.sheet).rules;
+        *rules = rules
+            .drain(..)
+            .flat_map(|(old, v)| old.outside(b).into_iter().map(move |p| (p, v.clone())))
+            .collect();
+        if let Some(v) = rule {
+            rules.push((b, v))
+        }
+    }
 }
