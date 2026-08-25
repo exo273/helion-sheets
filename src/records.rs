@@ -330,3 +330,9 @@ impl Book {
         Ok(())
     }
 }
+#[derive(PartialEq)]
+enum Key {
+    Number(f64),
+    Text(String),
+    Blank,
+}
