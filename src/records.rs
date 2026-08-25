@@ -336,3 +336,16 @@ enum Key {
     Text(String),
     Blank,
 }
+fn compare(a: &Key, b: &Key, desc: bool) -> Ordering {
+    use Key::*;
+    let cmp = match (a, b) {
+        (Blank, Blank) => return Ordering::Equal,
+        (Blank, _) => return Ordering::Greater,
+        (_, Blank) => return Ordering::Less,
+        (Number(a), Number(b)) => a.total_cmp(b),
+        (Number(_), _) => Ordering::Less,
+        (_, Number(_)) => Ordering::Greater,
+        (Text(a), Text(b)) => a.cmp(b),
+    };
+    if desc { cmp.reverse() } else { cmp }
+}
