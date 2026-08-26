@@ -434,3 +434,94 @@ pub fn sort(m: &mut Book, a: &Area, levels: &[(i32, bool)]) -> Res<()> {
     let payload = serde_json::from_value(data.into()).map_err(|e| e.to_string())?;
     m.paste_from_clipboard(s, (a.row, a.column, last, right), &payload, false)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stable_sort_and_undo() {
+        let mut m = empty();
+        paste(&mut m,0,1,1,"Equipo\tPuntos\tDoble\tNombre\nB\t4\t=B2*2\tPablo\nA\t2\t=B3*2\tLaura\nA\t10\t=B4*2\tJosé\nA\t10\t=B5*2\tLucía",b'\t').unwrap();
+        m.update_range_style(&area(0, 4, 4, 1, 1), "font.b", "true")
+            .unwrap();
+        sort(&mut m, &area(0, 2, 1, 4, 4), &[(1, false), (2, true)]).unwrap();
+        m.record(1);
+        assert_eq!(value(&m, 0, 2, 4), "José");
+        assert_eq!(value(&m, 0, 3, 4), "Lucía");
+        assert_eq!(m.get_cell_content(0, 2, 3).unwrap(), "=B2*2");
+        assert_eq!(value(&m, 0, 2, 3), "20");
+        assert!(m.get_cell_style(0, 2, 4).unwrap().font.b);
+        m.travel(true).unwrap();
+        assert_eq!(value(&m, 0, 2, 4), "Pablo");
+        m.travel(false).unwrap();
+        assert_eq!(value(&m, 0, 2, 4), "José");
+    }
+    #[test]
+    fn data_roundtrip() {
+        let mut m = sample().unwrap();
+        m.set_frozen_rows_count(0, 2).unwrap();
+        m.set_frozen_columns_count(0, 1).unwrap();
+        m.set_rule(&area(0, 3, 2, 4, 3), Some(Rule::Between(false, 0., 2000.)));
+        m.set_rule(
+            &area(0, 3, 6, 4, 1),
+            Some(Rule::List(vec!["A & B".into(), "En revisión".into()])),
+        );
+        m.settings_mut(0).filter = Some(Filter {
+            block: Block::from(&area(0, 2, 1, 5, 5)),
+            keep: BTreeMap::from([
+                (1, BTreeSet::from(["Alquiler".into(), "Servicios".into()])),
+                (2, BTreeSet::from(["850,00".into()])),
+            ]),
+        });
+        m.record(0);
+        assert_eq!(m.hidden, BTreeSet::from([4, 5, 6]));
+        m.new_sheet().unwrap();
+        m.set_rule(&area(1, 1, 1, 2, 1), Some(Rule::Between(true, -1., 2.)));
+        m.set_selected_sheet(0).unwrap();
+        let bytes = encode(&m).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let xml =
+            std::io::read_to_string(archive.by_name("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        assert_eq!(
+            doc.descendants()
+                .filter(|n| n.has_tag_name("row") && n.attribute("hidden") == Some("1"))
+                .count(),
+            3
+        );
+        let mut n = decode(&bytes).unwrap();
+        n.set_selected_sheet(0).unwrap();
+        n.refilter();
+        assert_eq!(n.hidden, BTreeSet::from([4, 5, 6]));
+        assert_eq!(n.get_frozen_rows_count(0).unwrap(), 2);
+        assert_eq!(n.get_frozen_columns_count(0).unwrap(), 1);
+        assert!(n.validate(0, 3, 6, "A & B").is_ok());
+        assert!(n.validate(0, 3, 6, "X").is_err());
+        assert!(n.validate(1, 1, 1, "1,5").is_err());
+        assert!(n.validate(0, 3, 2, "1,5").is_ok());
+        assert!(n.validate(0, 3, 2, "-1").is_err());
+        n.settings_mut(0).filter = None;
+        n.record(0);
+        assert!(n.hidden.is_empty());
+        assert!(n.get_row_height(0, 4).unwrap() > 0.);
+        n.travel(true).unwrap();
+        assert_eq!(n.hidden.len(), 3);
+    }
+    #[test]
+    fn rules_follow_edits() {
+        let mut m = empty();
+        m.set_rule(&area(0, 1, 1, 10, 2), Some(Rule::Between(true, 1., 5.)));
+        m.record(0);
+        m.set_rule(&area(0, 2, 1, 3, 1), None);
+        m.record(0);
+        assert!(m.rule(0, 2, 1).is_none());
+        assert!(m.rule(0, 2, 2).is_some());
+        m.restructure(&area(0, 1, 1, 2, 1), true, true).unwrap();
+        m.record(1);
+        assert!(m.rule(0, 1, 1).is_none());
+        m.travel(true).unwrap();
+        assert!(m.rule(0, 1, 1).is_some());
+        assert!(paste(&mut m, 0, 1, 1, "1\t10", b'\t').is_err());
+        assert_eq!(value(&m, 0, 1, 1), "");
+    }
+}
