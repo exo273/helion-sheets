@@ -349,3 +349,88 @@ fn compare(a: &Key, b: &Key, desc: bool) -> Ordering {
     };
     if desc { cmp.reverse() } else { cmp }
 }
+pub fn sort(m: &mut Book, a: &Area, levels: &[(i32, bool)]) -> Res<()> {
+    check(a)?;
+    let s = a.sheet;
+    if a.height < 2 || levels.is_empty() {
+        return Err("Selecciona al menos dos filas de datos".into());
+    }
+    if m.get_merged_cells(s)?.iter().any(|g| {
+        g.row < a.row + a.height
+            && g.last_row() >= a.row
+            && g.column < a.column + a.width
+            && g.last_column() >= a.column
+    }) {
+        return Err("Excluye del rango las celdas combinadas".into());
+    }
+    let mut rows = Vec::new();
+    for r in a.row..a.row + a.height {
+        let keys = levels
+            .iter()
+            .map(
+                |&(c, _)| match m.get_model().get_cell_value_by_index(s, r, c) {
+                    Ok(CellValue::Number(n)) => Key::Number(n),
+                    Ok(CellValue::None) => Key::Blank,
+                    _ => Key::Text(value(m, s, r, c).to_lowercase()),
+                },
+            )
+            .collect::<Vec<_>>();
+        rows.push((r, keys))
+    }
+    rows.sort_by(|(_, a), (_, b)| {
+        levels
+            .iter()
+            .enumerate()
+            .map(|(i, &(_, d))| compare(&a[i], &b[i], d))
+            .find(|v| !v.is_eq())
+            .unwrap_or(Ordering::Equal)
+    });
+    let last = a.row + a.height - 1;
+    let right = a.column + a.width - 1;
+    let (maxr, maxc) = dim(m, s);
+    if last > maxr || right > maxc {
+        return Err("Ajusta el rango al área con datos".into());
+    }
+    m.set_selected_cell(a.row, a.column)?;
+    m.set_selected_range(a.row, a.column, last, right)?;
+    // Keep the entire permutation in a single clipboard edit, including cell styles.
+    let mut clip = serde_json::to_value(m.copy_to_clipboard()?).map_err(|e| e.to_string())?;
+    let mut formulas = None;
+    let mut data = serde_json::Map::new();
+    for (i, (src, _)) in rows.into_iter().enumerate() {
+        let dest = a.row + i as i32;
+        let mut row = clip["data"][src.to_string()].take();
+        for c in a.column..=right {
+            let cell = &mut row[c.to_string()];
+            if cell["is_spill"] == true {
+                return Err("El rango contiene una fórmula matricial".into());
+            }
+            let text = cell["text"].as_str().ok_or("Rango incompleto")?;
+            let pos = |row| CellReferenceIndex {
+                sheet: s,
+                row,
+                column: c,
+            };
+            if src == dest || !text.starts_with('=') {
+                m.validate(s, dest, c, text)?;
+                continue;
+            }
+            if formulas.is_none() {
+                formulas = Some(ironcalc::base::Model::from_workbook(
+                    m.get_model().workbook.clone(),
+                    "es",
+                )?);
+            }
+            let moved =
+                formulas
+                    .as_mut()
+                    .unwrap()
+                    .extend_copied_value(text, &pos(src), &pos(dest))?;
+            m.validate(s, dest, c, &moved)?;
+            cell["text"] = moved.into();
+        }
+        data.insert(dest.to_string(), row);
+    }
+    let payload = serde_json::from_value(data.into()).map_err(|e| e.to_string())?;
+    m.paste_from_clipboard(s, (a.row, a.column, last, right), &payload, false)
+}
