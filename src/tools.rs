@@ -10,3 +10,8 @@ fn stack() -> Row {
     b.set_margin_bottom(14);
     b
 }
+fn dropdown(items: &[&str]) -> gtk::DropDown {
+    let d = gtk::DropDown::from_strings(items);
+    d.set_hexpand(true);
+    d
+}
