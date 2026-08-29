@@ -27,3 +27,25 @@ fn dialog(u: &Ui, title: &str) -> (gtk::Window, Row) {
         .build();
     (d, b)
 }
+fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<()> + 'static) {
+    let error = label("");
+    error.add_css_class("error");
+    error.set_visible(false);
+    b.append(&error);
+    let btn = Button::with_label(title);
+    btn.add_css_class("suggested-action");
+    b.append(&btn);
+    let w = d.downgrade();
+    btn.connect_clicked(move |_| match f() {
+        Ok(()) => {
+            if let Some(d) = w.upgrade() {
+                d.close()
+            }
+        }
+        Err(e) => {
+            error.set_text(&e);
+            error.set_visible(true)
+        }
+    });
+    d.present()
+}
