@@ -49,3 +49,12 @@ fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<()> + 'stati
     });
     d.present()
 }
+fn heading(m: &Book, s: u32, r: i32, c: i32) -> String {
+    let t = value(m, s, r, c);
+    let short: String = t.chars().take(20).collect();
+    if short.is_empty() {
+        col(c)
+    } else {
+        format!("{}   ·   {}", col(c), short)
+    }
+}
