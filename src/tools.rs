@@ -66,3 +66,12 @@ fn pop(u: &Ui, b: &Row, x: f64, y: f64) -> gtk::Popover {
     p.connect_closed(|p| p.unparent());
     p
 }
+fn scroll(b: &Row) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .min_content_width(245)
+        .max_content_height(280)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(b)
+        .build()
+}
