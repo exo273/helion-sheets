@@ -58,3 +58,11 @@ fn heading(m: &Book, s: u32, r: i32, c: i32) -> String {
         format!("{}   ·   {}", col(c), short)
     }
 }
+fn pop(u: &Ui, b: &Row, x: f64, y: f64) -> gtk::Popover {
+    let p = gtk::Popover::new();
+    p.set_parent(&u.grid);
+    p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    p.set_child(Some(b));
+    p.connect_closed(|p| p.unparent());
+    p
+}
