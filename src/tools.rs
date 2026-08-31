@@ -111,4 +111,42 @@ impl Ui {
         self.h.set_value(1.);
         self.v.set_value(1.);
     }
+    fn table(&self) -> Option<Block> {
+        let a = self.area();
+        let m = self.book.borrow();
+        let (r, c) = dim(&m, a.sheet);
+        let mut b = Block::from(&a);
+        if a.height == 1 && a.width == 1 {
+            if let Some(f) = m.settings(a.sheet).and_then(|d| d.filter.as_ref())
+                && f.block.contains(a.row, a.column)
+            {
+                return Some(f.block);
+            }
+            b = Block {
+                top: 1,
+                left: 1,
+                bottom: r,
+                right: c,
+            };
+            if matches!(
+                value(&m, a.sheet, r, 1).trim().to_lowercase().as_str(),
+                "total" | "totales" | "total general"
+            ) {
+                b.bottom -= 1
+            }
+            if let Ok(merges) = m.get_merged_cells(a.sheet) {
+                for g in merges {
+                    if g.row == 1 && g.width > 1 {
+                        b.top = g.last_row() + 1;
+                        break;
+                    }
+                }
+            }
+        }
+        if b.bottom <= b.top || check(&b.range(a.sheet)).is_err() {
+            self.error("Selecciona un rango con al menos dos filas");
+            return None;
+        }
+        Some(b)
+    }
 }
