@@ -75,3 +75,40 @@ fn scroll(b: &Row) -> gtk::ScrolledWindow {
         .child(b)
         .build()
 }
+impl Ui {
+    pub fn freeze(&self, k: &str) {
+        let (r, c) = self.anchor.get();
+        let (rows, cols) = match k {
+            "Primera fila" => (1, 0),
+            "Primera columna" => (0, 1),
+            "Inmovilizar" => (r - 1, c - 1),
+            _ => (0, 0),
+        };
+        if k == "Inmovilizar" && rows + cols == 0 {
+            self.error("Selecciona la celda debajo y a la derecha del área que quieres fijar");
+            return;
+        }
+        let s = self.sheet.get();
+        let m = self.book.borrow();
+        let z = self.zoom.get();
+        if (1..=rows)
+            .map(|r| m.get_row_height(s, r).unwrap_or(25.) * z)
+            .sum::<f64>()
+            > self.grid.height() as f64 - 64.
+            || (1..=cols)
+                .map(|c| m.get_column_width(s, c).unwrap_or(90.) * z)
+                .sum::<f64>()
+                > self.grid.width() as f64 - 150.
+        {
+            self.error("Deja espacio para desplazar la hoja");
+            return;
+        }
+        drop(m);
+        self.modify(2, |m, _| {
+            m.set_frozen_rows_count(s, rows)?;
+            m.set_frozen_columns_count(s, cols)
+        });
+        self.h.set_value(1.);
+        self.v.set_value(1.);
+    }
+}
