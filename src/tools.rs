@@ -213,4 +213,25 @@ impl Ui {
             Ok(())
         })
     }
+    pub fn filter_window(self: &Rc<Self>) {
+        let Some(block) = self.table() else { return };
+        let s = self.sheet.get();
+        let c = self.anchor.get().1.clamp(block.left, block.right);
+        if !self
+            .book
+            .borrow()
+            .settings(s)
+            .and_then(|d| d.filter.as_ref())
+            .is_some_and(|f| f.block == block)
+        {
+            self.modify(0, |m, a| {
+                m.settings_mut(a.sheet).filter = Some(Filter {
+                    block,
+                    keep: Default::default(),
+                });
+                Ok(())
+            })
+        }
+        self.filter_pop(c, self.grid.width() as f64 / 2., 24.);
+    }
 }
