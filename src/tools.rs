@@ -149,4 +149,68 @@ impl Ui {
         }
         Some(b)
     }
+    pub fn sort_window(self: &Rc<Self>) {
+        let Some(b) = self.table() else { return };
+        let s = self.sheet.get();
+        let m = self.book.borrow();
+        let names: Vec<_> = (b.left..=b.right)
+            .map(|c| heading(&m, s, b.top, c))
+            .collect();
+        let (window, body) = dialog(self, "Ordenar filas");
+        body.append(&label(&format!(
+            "{} – {}   ·   {} filas",
+            addr(b.top, b.left),
+            addr(b.bottom, b.right),
+            b.bottom - b.top + 1
+        )));
+        let headers = gtk::CheckButton::with_label("La primera fila contiene encabezados");
+        headers.set_active(b.bottom - b.top > 1);
+        body.append(&headers);
+        if !m.hidden.is_empty() {
+            body.append(&label("La ordenación incluye las filas ocultas."));
+        }
+        let mut levels = vec![];
+        for i in 0..names.len().min(3) {
+            let row = Row::new(Horizontal, 6);
+            let mut items: Vec<&str> = names.iter().map(String::as_str).collect();
+            if i > 0 {
+                items.insert(0, "Sin otro criterio")
+            }
+            let key = dropdown(&items);
+            if i == 0 {
+                key.set_selected((self.anchor.get().1.clamp(b.left, b.right) - b.left) as u32)
+            }
+            let order = dropdown(&["↑  Ascendente", "↓  Descendente"]);
+            row.append(&key);
+            row.append(&order);
+            body.append(&row);
+            levels.push((key, order));
+        }
+        let u = self.clone();
+        apply(&window, &body, "Ordenar", move || {
+            let mut keys = vec![];
+            for (i, (key, order)) in levels.iter().enumerate() {
+                let c = key.selected() as i32 - i32::from(i > 0);
+                if c < 0 {
+                    continue;
+                }
+                if keys.iter().any(|&(v, _)| v == b.left + c) {
+                    return Err("Elige columnas diferentes".into());
+                }
+                keys.push((b.left + c, order.selected() == 1))
+            }
+            let mut a = b.range(s);
+            if headers.is_active() {
+                a.row += 1;
+                a.height -= 1
+            }
+            let mut m = u.book.borrow_mut();
+            records::sort(&mut m, &a, &keys)?;
+            m.record(1);
+            drop(m);
+            u.dirty.set(true);
+            u.refresh();
+            Ok(())
+        })
+    }
 }
