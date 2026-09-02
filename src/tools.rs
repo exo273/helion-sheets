@@ -349,4 +349,88 @@ impl Ui {
         });
         p.popup()
     }
+    pub fn validation_window(self: &Rc<Self>, list: bool) {
+        let a = self.area();
+        let (d, b) = dialog(self, "Validación de datos");
+        let kind = dropdown(&[
+            "Lista desplegable",
+            "Número entero",
+            "Decimal",
+            "Quitar validación",
+        ]);
+        let items = Entry::builder()
+            .placeholder_text("Pendiente; En curso; Listo")
+            .build();
+        let low = Entry::builder().placeholder_text("Mínimo").build();
+        let high = Entry::builder().placeholder_text("Máximo").build();
+        let limits = Row::new(Horizontal, 6);
+        limits.append(&low);
+        limits.append(&high);
+        let hint = label("Separa las opciones con punto y coma");
+        b.append(&kind);
+        b.append(&hint);
+        b.append(&items);
+        b.append(&limits);
+        let field = items.clone();
+        let sync = move |k: &gtk::DropDown| {
+            field.set_visible(k.selected() == 0);
+            hint.set_visible(k.selected() == 0);
+            limits.set_visible(matches!(k.selected(), 1 | 2));
+        };
+        sync(&kind);
+        kind.connect_selected_notify(sync);
+        match self.book.borrow().rule(a.sheet, a.row, a.column) {
+            Some(Rule::List(v)) => items.set_text(&v.join("; ")),
+            Some(Rule::Between(whole, l, h)) if !list => {
+                kind.set_selected(if *whole { 1 } else { 2 });
+                low.set_text(&l.to_string());
+                high.set_text(&h.to_string())
+            }
+            _ => {}
+        }
+        let u = self.clone();
+        apply(&d, &b, "Aplicar al rango", move || {
+            let rule = match kind.selected() {
+                0 => {
+                    let v = items
+                        .text()
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect::<Vec<_>>();
+                    if v.is_empty()
+                        || v.join(",").encode_utf16().count() > 255
+                        || v.iter().any(|s| s.contains([',', '"']))
+                    {
+                        return Err("Usa hasta 255 caracteres sin comas ni comillas".into());
+                    }
+                    Some(Rule::List(v))
+                }
+                k @ (1 | 2) => {
+                    let number = |e: &Entry| {
+                        e.text()
+                            .trim()
+                            .replace(',', ".")
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|v| v.is_finite() && (k != 1 || v.fract() == 0.))
+                            .ok_or("Revisa los límites")
+                    };
+                    let l = number(&low)?;
+                    let h = number(&high)?;
+                    if l > h {
+                        return Err("El mínimo supera al máximo".into());
+                    }
+                    Some(Rule::Between(k == 1, l, h))
+                }
+                _ => None,
+            };
+            u.modify(0, |m, a| {
+                m.set_rule(a, rule);
+                Ok(())
+            });
+            Ok(())
+        })
+    }
 }
