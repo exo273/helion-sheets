@@ -234,4 +234,119 @@ impl Ui {
         }
         self.filter_pop(c, self.grid.width() as f64 / 2., 24.);
     }
+    pub fn filter_pop(self: &Rc<Self>, c: i32, x: f64, y: f64) {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let Some(f) = m.settings(s).and_then(|d| d.filter.as_ref()) else {
+            return;
+        };
+        let top = f.block.top;
+        let body = stack();
+        let p = pop(self, &body, x, y);
+        let title = label(&heading(&m, s, f.block.top, c));
+        title.add_css_class("heading");
+        body.append(&title);
+        let search = gtk::SearchEntry::new();
+        search.set_placeholder_text(Some("Buscar valores"));
+        body.append(&search);
+        let all = Row::new(Horizontal, 6);
+        let yes = Button::with_label("Todos");
+        let no = Button::with_label("Ninguno");
+        all.append(&yes);
+        all.append(&no);
+        body.append(&all);
+        let values: BTreeSet<_> = (f.block.top + 1..=f.block.bottom)
+            .map(|r| value(&m, s, r, c))
+            .collect();
+        let choices = Rc::new(RefCell::new(
+            f.keep.get(&c).cloned().unwrap_or_else(|| values.clone()),
+        ));
+        let values = Rc::new(values);
+        let rows = Row::new(Vertical, 3);
+        body.append(&scroll(&rows));
+        let count = label("");
+        body.append(&count);
+        let render = Rc::new({
+            let values = values.clone();
+            let choices = choices.clone();
+            move |q: &str| {
+                while let Some(w) = rows.first_child() {
+                    rows.remove(&w)
+                }
+                let q = q.to_lowercase();
+                let matched = values
+                    .iter()
+                    .filter(|v| v.to_lowercase().contains(&q))
+                    .collect::<Vec<_>>();
+                count.set_text(&format!(
+                    "{} de {} valores",
+                    matched.len().min(250),
+                    matched.len()
+                ));
+                for v in matched.into_iter().take(250) {
+                    let item =
+                        gtk::CheckButton::with_label(if v.is_empty() { "(Vacías)" } else { v });
+                    item.set_active(choices.borrow().contains(v));
+                    let key = v.clone();
+                    let set = choices.clone();
+                    item.connect_toggled(move |b| {
+                        if b.is_active() {
+                            set.borrow_mut().insert(key.clone());
+                        } else {
+                            set.borrow_mut().remove(&key);
+                        }
+                    });
+                    rows.append(&item);
+                }
+            }
+        });
+        render("");
+        let draw = render.clone();
+        search.connect_search_changed(move |e| draw(&e.text()));
+        for (button, on) in [(yes, true), (no, false)] {
+            let choices = choices.clone();
+            let values = values.clone();
+            let render = render.clone();
+            let search = search.clone();
+            button.connect_clicked(move |_| {
+                let q = search.text().to_lowercase();
+                for v in values.iter().filter(|v| v.to_lowercase().contains(&q)) {
+                    if on {
+                        choices.borrow_mut().insert(v.clone());
+                    } else {
+                        choices.borrow_mut().remove(v);
+                    }
+                }
+                render(&q)
+            });
+        }
+        let ok = Button::with_label("Aplicar filtro");
+        ok.add_css_class("suggested-action");
+        body.append(&ok);
+        let weak = p.downgrade();
+        bind(&ok, self, move |u| {
+            if choices.borrow().is_empty() {
+                u.error("Selecciona al menos un valor");
+                return;
+            }
+            if let Some(p) = weak.upgrade() {
+                p.popdown()
+            }
+            u.modify(0, |m, _| {
+                let f = m
+                    .settings_mut(s)
+                    .filter
+                    .as_mut()
+                    .ok_or("Filtro no disponible")?;
+                if *choices.borrow() == *values {
+                    f.keep.remove(&c);
+                } else {
+                    f.keep.insert(c, choices.borrow().clone());
+                }
+                Ok(())
+            });
+            u.select((top, c), false)
+        });
+        p.popup()
+    }
 }
