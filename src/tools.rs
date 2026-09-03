@@ -433,4 +433,30 @@ impl Ui {
             Ok(())
         })
     }
+    pub fn choices(self: &Rc<Self>, r: i32, c: i32, x: f64, y: f64) {
+        self.select((r, c), false);
+        let m = self.book.borrow();
+        let Some(Rule::List(v)) = m.rule(self.sheet.get(), r, c) else {
+            return;
+        };
+        let body = Row::new(Vertical, 2);
+        let container = Row::new(Vertical, 0);
+        container.append(&scroll(&body));
+        let p = pop(self, &container, x, y);
+        for item in v {
+            let btn = Button::with_label(item);
+            btn.add_css_class("flat");
+            body.append(&btn);
+            let w = p.downgrade();
+            let t = item.clone();
+            bind(&btn, self, move |u| {
+                if let Some(p) = w.upgrade() {
+                    p.popdown()
+                }
+                u.edit(Some(&t));
+                u.select((r, c), false)
+            });
+        }
+        p.popup()
+    }
 }
