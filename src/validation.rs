@@ -7,3 +7,9 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
+fn xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
