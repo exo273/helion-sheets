@@ -13,3 +13,6 @@ fn xml(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
+fn span(b: Block) -> String {
+    format!("{}:{}", addr(b.top, b.left), addr(b.bottom, b.right))
+}
