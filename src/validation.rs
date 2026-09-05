@@ -16,3 +16,15 @@ fn xml(s: &str) -> String {
 fn span(b: Block) -> String {
     format!("{}:{}", addr(b.top, b.left), addr(b.bottom, b.right))
 }
+fn block(t: &str) -> Option<Block> {
+    let t = t.replace('$', "");
+    let (a, b) = t.split_once(':').unwrap_or((&t, &t));
+    let (top, left) = parse(a)?;
+    let (bottom, right) = parse(b)?;
+    (top <= bottom && left <= right).then_some(Block {
+        top,
+        left,
+        bottom,
+        right,
+    })
+}
