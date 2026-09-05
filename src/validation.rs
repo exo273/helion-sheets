@@ -28,3 +28,86 @@ fn block(t: &str) -> Option<Block> {
         right,
     })
 }
+fn patch(m: &Book, s: u32, mut text: String) -> String {
+    let Some(d) = m.settings(s) else { return text };
+    if let Some(f) = &d.filter {
+        let mut filter = format!("<autoFilter ref=\"{}\">", span(f.block));
+        for (&c, set) in &f.keep {
+            filter += &format!(
+                "<filterColumn colId=\"{}\"><filters blank=\"{}\">",
+                c - f.block.left,
+                u8::from(set.contains(""))
+            );
+            // Excel stores numbers without the localized currency and decimal formatting.
+            let mut raw = std::collections::BTreeSet::new();
+            for r in f.block.top + 1..=f.block.bottom {
+                let displayed = value(m, s, r, c);
+                if set.contains(&displayed) && !displayed.is_empty() {
+                    raw.insert(match m.get_model().get_cell_value_by_index(s, r, c) {
+                        Ok(CellValue::Number(v)) => v.to_string(),
+                        _ => displayed,
+                    });
+                }
+            }
+            if raw.is_empty() {
+                raw.extend(set.iter().cloned());
+            }
+            for v in raw.iter().filter(|t| !t.is_empty()) {
+                filter += &format!("<filter val=\"{}\"/>", xml(v))
+            }
+            filter += "</filters></filterColumn>";
+        }
+        filter += "</autoFilter>";
+        text = text.replacen("</sheetData>", &format!("</sheetData>{filter}"), 1);
+        if !f.keep.is_empty() {
+            let mut result = String::new();
+            let mut rest = text.as_str();
+            while let Some((before, after)) = rest.split_once("<row r=\"") {
+                result += before;
+                result += "<row r=\"";
+                rest = after;
+                if let Some((n, tail)) = after.split_once('"')
+                    && let Ok(r) = n.parse::<i32>()
+                    && r > f.block.top
+                    && r <= f.block.bottom
+                    && !tail.split('>').next().unwrap_or("").contains("hidden=")
+                    && f.keep.iter().any(|(&c, v)| !v.contains(&value(m, s, r, c)))
+                {
+                    result += n;
+                    result += "\" hidden=\"1\"";
+                    rest = tail;
+                }
+            }
+            result += rest;
+            text = result;
+        }
+    }
+    if !d.rules.is_empty() {
+        let mut rules = format!("<dataValidations count=\"{}\">", d.rules.len());
+        for (b, v) in &d.rules {
+            let (kind, formula) = match v {
+                Rule::List(items) => (
+                    "list",
+                    format!("<formula1>\"{}\"</formula1>", xml(&items.join(","))),
+                ),
+                Rule::Between(whole, a, b) => (
+                    if *whole { "whole" } else { "decimal" },
+                    format!("<formula1>{a}</formula1><formula2>{b}</formula2>"),
+                ),
+            };
+            rules += &format!(
+                "<dataValidation type=\"{kind}\" allowBlank=\"1\" showErrorMessage=\"1\" sqref=\"{}\">{formula}</dataValidation>",
+                span(*b)
+            )
+        }
+        rules += "</dataValidations>";
+        if let Some(pos) = ["<hyperlinks", "<extLst", "</worksheet>"]
+            .iter()
+            .filter_map(|v| text.find(v))
+            .min()
+        {
+            text.insert_str(pos, &rules)
+        }
+    }
+    text
+}
