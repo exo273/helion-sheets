@@ -111,3 +111,31 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
     }
     text
 }
+pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
+    let sheets = m.get_worksheets_properties().len() as u32;
+    if !(0..sheets).any(|s| m.settings(s).is_some()) {
+        return Ok(bytes);
+    }
+    let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
+    let mut dest = ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..src.len() {
+        let mut f = src.by_index(i).map_err(err)?;
+        let name = f.name().map_err(err)?.into_owned();
+        if let Some(s) = name
+            .strip_prefix("xl/worksheets/sheet")
+            .and_then(|s| s.strip_suffix(".xml"))
+            .and_then(|v| v.parse::<u32>().ok())
+            .and_then(|n| n.checked_sub(1))
+            && s < sheets
+        {
+            let mut t = String::new();
+            f.read_to_string(&mut t).map_err(err)?;
+            dest.start_file(name, SimpleFileOptions::default())
+                .map_err(err)?;
+            dest.write_all(patch(m, s, t).as_bytes()).map_err(err)?;
+        } else {
+            dest.raw_copy_file(f).map_err(err)?
+        }
+    }
+    Ok(dest.finish().map_err(err)?.into_inner())
+}
