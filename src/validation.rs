@@ -139,3 +139,95 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     }
     Ok(dest.finish().map_err(err)?.into_inner())
 }
+fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
+    let doc = Document::parse(t).map_err(err)?;
+    for n in doc
+        .descendants()
+        .filter(|n| n.has_tag_name("dataValidation"))
+    {
+        let formula = |name: &str| {
+            n.children()
+                .find(|v| v.has_tag_name(name))
+                .and_then(|v| v.text())
+                .unwrap_or("")
+        };
+        let f = formula("formula1");
+        let rule = match n.attribute("type") {
+            Some("list") if f.len() > 2 && f.starts_with('"') && f.ends_with('"') => {
+                Rule::List(f[1..f.len() - 1].split(',').map(str::to_string).collect())
+            }
+            Some(kind @ ("whole" | "decimal"))
+                if n.attribute("operator").unwrap_or("between") == "between" =>
+            {
+                let (Ok(a), Ok(b)) = (f.parse(), formula("formula2").parse()) else {
+                    continue;
+                };
+                Rule::Between(kind == "whole", a, b)
+            }
+            _ => continue,
+        };
+        for b in n
+            .attribute("sqref")
+            .unwrap_or("")
+            .split_whitespace()
+            .filter_map(block)
+        {
+            m.settings_mut(s).rules.push((b, rule.clone()))
+        }
+    }
+    if let Some(n) = doc
+        .root_element()
+        .children()
+        .find(|n| n.has_tag_name("autoFilter"))
+        && let Some(b) = n.attribute("ref").and_then(block)
+        && check(&b.range(s)).is_ok()
+    {
+        let mut f = Filter {
+            block: b,
+            keep: Default::default(),
+        };
+        for node in n.children().filter(|n| n.has_tag_name("filterColumn")) {
+            if let Some(i) = node
+                .attribute("colId")
+                .and_then(|x| x.parse::<i32>().ok())
+                .filter(|i| *i >= 0 && *i <= b.right - b.left)
+                && let Some(list) = node.children().find(|n| n.has_tag_name("filters"))
+            {
+                let mut set = std::collections::BTreeSet::new();
+                if matches!(list.attribute("blank"), Some("1" | "true")) {
+                    set.insert(String::new());
+                }
+                for item in list.children().filter_map(|n| n.attribute("val")) {
+                    set.insert(item.to_owned());
+                }
+                if !set.is_empty() {
+                    let c = b.left + i;
+                    let mut displayed = std::collections::BTreeSet::new();
+                    for r in b.top + 1..=b.bottom {
+                        let label = value(m, s, r, c);
+                        if set.contains(&label)
+                            || matches!(m.get_model().get_cell_value_by_index(s,r,c),Ok(CellValue::Number(v)) if set.contains(&v.to_string()))
+                        {
+                            displayed.insert(label);
+                        }
+                    }
+                    f.keep
+                        .insert(c, if displayed.is_empty() { set } else { displayed });
+                }
+            }
+        }
+        if !f.keep.is_empty() {
+            for r in b.top + 1..=b.bottom {
+                if m.get_model().is_row_hidden(s, r)?
+                    && f.keep
+                        .iter()
+                        .any(|(&c, set)| !set.contains(&value(m, s, r, c)))
+                {
+                    m.set_rows_hidden(s, r, r, false)?;
+                }
+            }
+        }
+        m.settings_mut(s).filter = Some(f)
+    }
+    Ok(())
+}
