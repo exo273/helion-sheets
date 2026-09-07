@@ -231,3 +231,47 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
     }
     Ok(())
 }
+pub fn read(m: &mut Book, bytes: &[u8]) -> Res<()> {
+    let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
+    let mut read = |name: &str| -> Res<String> {
+        let mut t = String::new();
+        src.by_name(name)
+            .map_err(err)?
+            .read_to_string(&mut t)
+            .map_err(err)?;
+        Ok(t)
+    };
+    let workbook = read("xl/workbook.xml")?;
+    let rels = read("xl/_rels/workbook.xml.rels")?;
+    let rels = Document::parse(&rels).map_err(err)?;
+    let wb = Document::parse(&workbook).map_err(err)?;
+    for (i, sheet) in wb
+        .descendants()
+        .filter(|n| n.has_tag_name("sheet"))
+        .enumerate()
+        .take(m.get_worksheets_properties().len())
+    {
+        let Some(id) = sheet.attributes().find(|a| a.name() == "id") else {
+            continue;
+        };
+        let Some(path) = rels
+            .descendants()
+            .find(|n| n.attribute("Id") == Some(id.value()))
+            .and_then(|r| r.attribute("Target"))
+        else {
+            continue;
+        };
+        let path = if path.starts_with('/') {
+            path.trim_start_matches('/').to_owned()
+        } else {
+            format!("xl/{path}")
+        };
+        let t = read(&path)?;
+        if t.contains("dataValidation") || t.contains("autoFilter") {
+            parse_sheet(m, i as u32, &t)?
+        }
+    }
+    m.loaded();
+    m.refilter();
+    Ok(())
+}
