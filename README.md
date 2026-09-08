@@ -2,9 +2,21 @@
 
 Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita. Comparte la cinta compacta de [Docs](https://github.com/exo273/helion-docs) y [Slides](https://github.com/exo273/helion-slides). [Helion Core](https://github.com/exo273/helion-core) aporta el panel de agentes, MCP y Nextcloud.
 
-![Pedidos con filtros, validación y paneles inmovilizados](editor.png)
+![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Prueba la versión 0.3.0
+## Prueba la versión 0.4.0
+
+Abre **Archivo → Panel de ventas** o descarga [Ventas.xlsx](Ventas.xlsx). Cambia D3 de 6 a 10. El importe de F3 pasa de 450 a 750, la barra de datos se alarga y ambos gráficos se actualizan. Pulsa Ctrl+Z para volver al valor inicial.
+
+- **Insertar → Gráfico.** Selecciona un rango con categorías y valores. Elige las dos columnas y revisa la vista previa mientras cambias el tipo, la paleta, el material, las etiquetas o el relieve. Arrastra el gráfico para moverlo. Haz doble clic para editarlo o eliminarlo.
+- **Formato → Estilos de tabla.** Elige entre nueve estilos y combina encabezado, filas alternas, primera columna y totales. Se aplica formato al rango sin crear una tabla estructurada de Excel ni añadir fórmulas.
+- **Inicio → Condicional.** Usa barras de datos, escalas de color, umbrales o duplicados. Para cambiar o quitar una regla, selecciona su rango exacto.
+
+![Vista previa y materiales del gráfico](grafico.png)
+
+Los gráficos admiten una serie de hasta 1000 filas en la misma hoja. Puedes elegir columnas, barras, línea, circular o anillo. El XLSX lleva gráficos editables con referencias a celdas. El relieve y los materiales son efectos visuales de Helion que pueden cambiar o perderse en otros editores. Los gráficos externos no compatibles pueden perderse al guardar una copia.
+
+## Ordenar, filtrar y validar
 
 Abre **Archivo → Pedidos de ejemplo** o descarga [Pedidos.xlsx](Pedidos.xlsx). Cada pedido tiene zona, cantidad, importe calculado y estado.
 
