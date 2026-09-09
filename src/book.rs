@@ -215,6 +215,32 @@ pub fn orders() -> Res<Book> {
     decode(&encode(&m)?)
 }
 
+pub fn overview() -> Res<Book> {
+    use crate::{charts::Chart, styles};
+    let mut m = orders()?;
+    styles::style_table(&mut m, &area(0, 1, 1, 9, 7), 7, [true, true, false, false])?;
+    styles::conditional_rule(&mut m, &area(0, 2, 4, 8, 1), Some(styles::rule(1, 0, "")?))?;
+    styles::conditional_rule(&mut m, &area(0, 2, 6, 8, 1), Some(styles::rule(0, 0, "")?))?;
+    for (title, kind, palette, finish, values, column) in [
+        ("Importe por pedido", 0, 2, 3, 6, 1),
+        ("Unidades por pedido", 4, 1, 1, 4, 5),
+    ] {
+        m.settings_mut(0).charts.push(Chart {
+            title: title.into(),
+            kind,
+            palette,
+            finish,
+            depth: true,
+            labels: true,
+            category: 1,
+            values,
+            start: 2,
+            end: 9,
+            anchor: (10, column),
+        });
+    }
+    decode(&encode(&m)?)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
