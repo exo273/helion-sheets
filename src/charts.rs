@@ -20,3 +20,4 @@ pub const COLORS: [[&str; 6]; 4] = [
         "#8758c9", "#dc6b9f", "#61569d", "#f9a56d", "#e87061", "#5d9ee2",
     ],
 ];
+const TYPES: [&str; 5] = ["Columnas", "Barras", "Línea", "Circular", "Anillo"];
