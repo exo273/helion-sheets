@@ -30,3 +30,17 @@ const FINISH: [&str; 7] = [
     "Perla",
     "Brillo",
 ];
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Chart {
+    pub title: String,
+    pub kind: usize,
+    pub palette: usize,
+    pub finish: usize,
+    pub depth: bool,
+    pub labels: bool,
+    pub start: i32,
+    pub end: i32,
+    pub category: i32,
+    pub values: i32,
+    pub anchor: Pos,
+}
