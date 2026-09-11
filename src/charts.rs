@@ -21,3 +21,12 @@ pub const COLORS: [[&str; 6]; 4] = [
     ],
 ];
 const TYPES: [&str; 5] = ["Columnas", "Barras", "Línea", "Circular", "Anillo"];
+const FINISH: [&str; 7] = [
+    "Plano",
+    "Mate",
+    "Cristal",
+    "Esmerilado",
+    "Metal",
+    "Perla",
+    "Brillo",
+];
