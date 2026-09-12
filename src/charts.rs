@@ -45,3 +45,4 @@ pub struct Chart {
     pub anchor: Pos,
 }
 pub const W: f64 = 540.;
+pub const H: f64 = 278.;
