@@ -47,3 +47,17 @@ pub struct Chart {
 pub const W: f64 = 540.;
 pub const H: f64 = 278.;
 pub type Point = (String, Option<f64>);
+impl Chart {
+    pub fn valid(&self) -> bool {
+        self.kind < TYPES.len()
+            && self.palette < COLORS.len()
+            && self.finish < FINISH.len()
+            && (1..=ROWS).contains(&self.start)
+            && (self.start..=ROWS).contains(&self.end)
+            && self.end - self.start < 1000
+            && [self.category, self.values, self.anchor.1]
+                .iter()
+                .all(|n| (1..=COLS).contains(n))
+            && (1..=ROWS).contains(&self.anchor.0)
+    }
+}
