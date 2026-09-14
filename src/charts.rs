@@ -60,4 +60,16 @@ impl Chart {
                 .all(|n| (1..=COLS).contains(n))
             && (1..=ROWS).contains(&self.anchor.0)
     }
+    pub fn points(&self, m: &Book, s: u32, visible: bool) -> Vec<Point> {
+        (self.start..=self.end)
+            .filter(|r| !visible || !m.hidden.contains(r))
+            .map(|r| {
+                let v = match m.get_model().get_cell_value_by_index(s, r, self.values) {
+                    Ok(CellValue::Number(n)) if n.is_finite() => Some(n),
+                    _ => None,
+                };
+                (value(m, s, r, self.category), v)
+            })
+            .collect()
+    }
 }
