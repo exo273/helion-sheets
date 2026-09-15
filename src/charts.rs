@@ -72,4 +72,19 @@ impl Chart {
             })
             .collect()
     }
+    pub fn check(&self, p: &[Point]) -> Res<()> {
+        if !self.valid() {
+            return Err("Selecciona entre 1 y 1000 filas".into());
+        }
+        if !p.iter().any(|v| v.1.is_some()) {
+            return Err("Elige una columna con valores numéricos".into());
+        }
+        if self.kind >= 3
+            && (!p.iter().any(|v| v.1.is_some_and(|n| n > 0.))
+                || p.iter().any(|v| v.1.is_some_and(|n| n < 0.)))
+        {
+            return Err("Para sectores usa valores positivos o cero".into());
+        }
+        Ok(())
+    }
 }
