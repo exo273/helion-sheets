@@ -87,4 +87,40 @@ impl Chart {
         }
         Ok(())
     }
+    pub fn adjust(&mut self, rows: bool, insert: bool, at: i32, n: i32) -> bool {
+        let shift = |v: &mut i32| {
+            if *v >= at {
+                if insert {
+                    *v += n
+                } else if *v >= at + n {
+                    *v -= n
+                } else {
+                    return false;
+                }
+            }
+            true
+        };
+        if rows {
+            if !shift(&mut self.anchor.0) {
+                self.anchor.0 = at
+            }
+            if !insert && at <= self.start && at + n > self.end {
+                return false;
+            }
+            if !shift(&mut self.start) {
+                self.start = at
+            }
+            if !shift(&mut self.end) {
+                self.end = at - 1
+            }
+        } else {
+            if !shift(&mut self.anchor.1) {
+                self.anchor.1 = at
+            }
+            if !shift(&mut self.category) || !shift(&mut self.values) {
+                return false;
+            }
+        }
+        self.valid()
+    }
 }
