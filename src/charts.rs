@@ -141,3 +141,63 @@ fn rounded(c: &C, x: f64, y: f64, w: f64, h: f64, r: f64) {
     }
     c.close_path()
 }
+// Diagonal light profiles from Helion Slides, rendered on the same Cairo path as the silhouette.
+fn coat(c: &C, tone: &str, finish: usize, depth: bool) {
+    let (r, g, b) = rgb(tone);
+    let Ok((x, y, a, z)) = c.path_extents() else {
+        return;
+    };
+    let grad = LinearGradient::new(x, y, a.max(x + 0.1), z.max(y + 0.1));
+    let stops: &[(f64, f64)] = match finish {
+        1 => &[(0., 0.35), (0.7, 0.), (1., -0.13)],
+        2 => &[
+            (0., 0.83),
+            (0.26, 0.16),
+            (0.45, 0.34),
+            (0.47, 0.02),
+            (0.77, -0.14),
+            (1., 0.53),
+        ],
+        3 => &[(0., 0.44), (0.52, 0.04), (1., 0.26)],
+        4 => &[
+            (0., -0.42),
+            (0.21, 0.32),
+            (0.39, 0.85),
+            (0.51, -0.22),
+            (0.77, 0.24),
+            (1., -0.36),
+        ],
+        5 => &[(0., 0.25), (0.38, 0.89), (0.72, 0.41), (1., -0.1)],
+        6 => &[(0., 0.61), (0.45, 0.14), (0.46, -0.08), (1., 0.17)],
+        _ => &[(0., 0.), (1., 0.)],
+    };
+    for &(t, v) in stops {
+        let f = |n: f64| n * (1. - v.abs()) + v.max(0.);
+        grad.add_color_stop_rgba(
+            t,
+            f(r),
+            f(g),
+            f(b),
+            if matches!(finish, 2 | 3) { 0.78 } else { 1. },
+        )
+    }
+    if depth && let Ok(path) = c.copy_path() {
+        let _ = c.save();
+        c.set_source_rgba(r * 0.65, g * 0.65, b * 0.65, 0.48);
+        for i in (1..=5).rev() {
+            let _ = c.save();
+            c.translate(i as f64 * 0.55, i as f64);
+            c.new_path();
+            c.append_path(&path);
+            let _ = c.fill();
+            let _ = c.restore();
+        }
+        let _ = c.restore();
+        c.append_path(&path)
+    }
+    let _ = c.set_source(&grad);
+    let _ = c.fill_preserve();
+    c.set_source_rgba(r, g, b, 0.75);
+    c.set_line_width(0.8);
+    let _ = c.stroke();
+}
