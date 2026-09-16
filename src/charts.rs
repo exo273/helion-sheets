@@ -124,3 +124,20 @@ impl Chart {
         self.valid()
     }
 }
+fn rounded(c: &C, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w / 2.).min(h / 2.);
+    c.new_sub_path();
+    for (i, (a, b)) in [
+        (x + w - r, y + r),
+        (x + w - r, y + h - r),
+        (x + r, y + h - r),
+        (x + r, y + r),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let t = i as f64 * FRAC_PI_2;
+        c.arc(*a, *b, r, t - FRAC_PI_2, t)
+    }
+    c.close_path()
+}
