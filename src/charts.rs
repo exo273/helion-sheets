@@ -216,3 +216,13 @@ fn text(c: &C, t: &str, x: f64, y: f64, size: f64, max: f64, center: bool) {
     c.move_to(if center { x - w / 2. } else { x }, y);
     pangocairo::functions::show_layout(c, &l)
 }
+fn number(n: f64) -> String {
+    if n.abs() >= 1e6 {
+        format!("{n:.1e}")
+    } else {
+        format!("{n:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .replace('.', ",")
+    }
+}
