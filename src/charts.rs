@@ -201,3 +201,18 @@ fn coat(c: &C, tone: &str, finish: usize, depth: bool) {
     c.set_line_width(0.8);
     let _ = c.stroke();
 }
+fn text(c: &C, t: &str, x: f64, y: f64, size: f64, max: f64, center: bool) {
+    let l = pangocairo::functions::create_layout(c);
+    l.set_single_paragraph_mode(true);
+    l.set_text(t);
+    let mut f =
+        gtk::pango::FontDescription::from_string(if size >= 16. { "Sans Bold" } else { "Sans" });
+    f.set_absolute_size(size * 1024.);
+    l.set_font_description(Some(&f));
+    l.set_width((max * 1024.) as i32);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let w = l.pixel_size().0 as f64;
+    color(c, if size >= 16. { "#172839" } else { "#435668" });
+    c.move_to(if center { x - w / 2. } else { x }, y);
+    pangocairo::functions::show_layout(c, &l)
+}
