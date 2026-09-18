@@ -236,3 +236,172 @@ fn sector(c: &C, x: f64, y: f64, r: f64, a: f64, b: f64, ring: bool) {
     }
     c.close_path()
 }
+pub fn render(c: &C, ch: &Chart, points: &[Point]) {
+    let _ = c.save();
+    rounded(c, 0., 0., W, H, 13.);
+    color(c, "#ffffff");
+    let _ = c.fill_preserve();
+    color(c, "#d6e0e5");
+    c.set_line_width(1.);
+    let _ = c.stroke();
+    text(c, &ch.title, 22., 14., 18., W - 40., false);
+    if let Err(e) = ch.check(points) {
+        text(c, &e, W / 2., 120., 14., W - 42., true);
+        let _ = c.restore();
+        return;
+    }
+    let colors = COLORS[ch.palette];
+    let count = points.len();
+    let n = count as f64;
+    if ch.kind >= 3 {
+        let total = points.iter().filter_map(|v| v.1).sum::<f64>();
+        let mut a = -FRAC_PI_2;
+        for (i, (name, v)) in points.iter().enumerate() {
+            let part = v.unwrap_or_default() / total;
+            if part > 0. {
+                let b = a + TAU * part;
+                let gap = (part * 0.18).min(0.014);
+                sector(c, 143., 151., 96., a + gap, b - gap, ch.kind == 4);
+                coat(c, colors[i % 6], ch.finish, ch.depth);
+                a = b
+            }
+            if i < 8 {
+                let y = 52. + 25. * i as f64;
+                rounded(c, 282., y + 3., 11., 11., 3.);
+                color(c, colors[i % 6]);
+                let _ = c.fill();
+                text(
+                    c,
+                    name,
+                    302.,
+                    y,
+                    12.,
+                    if ch.labels { 145. } else { 205. },
+                    false,
+                );
+                if ch.labels {
+                    text(
+                        c,
+                        &format!("{:.1} %", 100. * part),
+                        452.,
+                        y,
+                        12.,
+                        68.,
+                        false,
+                    )
+                }
+            }
+        }
+        if count > 8 {
+            text(
+                c,
+                &format!("+ {} categorías", count - 8),
+                301.,
+                251.,
+                11.,
+                160.,
+                false,
+            )
+        }
+    } else {
+        let lo = points.iter().filter_map(|v| v.1).fold(0., f64::min);
+        let mut hi = points.iter().filter_map(|v| v.1).fold(0., f64::max);
+        if hi == lo {
+            hi = 1.
+        }
+        let frac = |v: f64| (v - lo) / (hi - lo);
+        let horizontal = ch.kind == 1;
+        let left = if horizontal { 112. } else { 68. };
+        let span = W - left - 42.;
+        let h = 174.;
+        let base = 233.;
+        let px = |v: f64| left + frac(v) * span;
+        let py = |v: f64| base - h * frac(v);
+        for i in 0..=4 {
+            let v = lo + (hi - lo) * i as f64 / 4.;
+            if horizontal {
+                c.move_to(px(v), 49.);
+                c.line_to(px(v), base)
+            } else {
+                c.move_to(left, py(v));
+                c.line_to(left + span, py(v))
+            }
+            color(c, "#dfe7ee");
+            c.set_line_width(1.);
+            let _ = c.stroke();
+            if horizontal {
+                text(c, &number(v), px(v), 245., 11., 70., true)
+            } else {
+                text(c, &number(v), 34., py(v) - 7., 11., 60., true)
+            }
+        }
+        let step = if horizontal { h / n } else { span / n };
+        let stride = count.div_ceil(if horizontal { 10 } else { 8 });
+        let mut last = None;
+        for (i, (name, v)) in points.iter().enumerate() {
+            let x = left + step * (i as f64 + 0.5);
+            let y = base - h + step * (i as f64 + 0.5);
+            if i % stride == 0 {
+                if horizontal {
+                    text(c, name, 14., y - 8., 11., 92., false)
+                } else {
+                    text(
+                        c,
+                        name,
+                        x,
+                        247.,
+                        11.,
+                        (step * stride as f64 - 4.).max(15.),
+                        true,
+                    )
+                }
+            }
+            let Some(v) = *v else {
+                last = None;
+                continue;
+            };
+            let w = (step * 0.62).clamp(0.3, 62.);
+            if horizontal {
+                rounded(
+                    c,
+                    px(v).min(px(0.)),
+                    y - w / 2.,
+                    (px(v) - px(0.)).abs(),
+                    w,
+                    4.,
+                );
+                coat(c, colors[i % 6], ch.finish, ch.depth);
+                if ch.labels && i % stride == 0 {
+                    text(c, &number(v), px(v) + 5., y - 8., 11., 48., false)
+                }
+            } else {
+                if ch.kind == 2 {
+                    if let Some((a, b)) = last {
+                        c.move_to(a, b);
+                        c.line_to(x, py(v));
+                        color(c, colors[0]);
+                        c.set_line_width(3.);
+                        let _ = c.stroke();
+                    }
+                    last = Some((x, py(v)));
+                    c.arc(x, py(v), 4., 0., TAU);
+                    coat(c, colors[0], ch.finish, false)
+                } else {
+                    rounded(
+                        c,
+                        x - w / 2.,
+                        py(v).min(py(0.)),
+                        w,
+                        (py(v) - py(0.)).abs(),
+                        5.,
+                    );
+                    coat(c, colors[i % 6], ch.finish, ch.depth)
+                }
+                if ch.labels && i % stride == 0 {
+                    text(c, &number(v), x, py(v) - 18., 11., 60., true)
+                }
+            }
+        }
+    }
+    let _ = c.restore();
+}
