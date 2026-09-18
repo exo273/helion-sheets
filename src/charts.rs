@@ -226,3 +226,13 @@ fn number(n: f64) -> String {
             .replace('.', ",")
     }
 }
+fn sector(c: &C, x: f64, y: f64, r: f64, a: f64, b: f64, ring: bool) {
+    c.new_sub_path();
+    c.arc(x, y, r, a, b);
+    if ring {
+        c.arc_negative(x, y, r * 0.58, b, a)
+    } else {
+        c.line_to(x, y)
+    }
+    c.close_path()
+}
