@@ -440,3 +440,264 @@ fn glyph(c: &C, k: usize) {
         let _ = c.stroke();
     }
 }
+impl Ui {
+    pub fn chart_dialog(self: &Rc<Self>, index: Option<usize>) {
+        if !self.commit() {
+            return;
+        }
+        let s = self.sheet.get();
+        let m = self.book.borrow();
+        let current = index.and_then(|i| m.settings(s)?.charts.get(i)).cloned();
+        let b = if let Some(c) = &current {
+            records::Block {
+                top: (c.start - 1).max(1),
+                bottom: c.end,
+                left: c.category.min(c.values),
+                right: c.category.max(c.values),
+            }
+        } else {
+            let Some(b) = self.table() else { return };
+            b
+        };
+        if b.right == b.left || b.bottom - b.top > 1000 || b.right - b.left > 256 {
+            self.error("Selecciona categorías y valores en al menos dos columnas y hasta 1000 filas de datos");
+            return;
+        }
+        let numeric = |r, c| {
+            matches!(
+                m.get_model().get_cell_value_by_index(s, r, c),
+                Ok(CellValue::Number(_))
+            )
+        };
+        let right = (b.left + 1..=b.right)
+            .rev()
+            .find(|&c| (b.top + 1..=b.bottom).any(|r| numeric(r, c)))
+            .unwrap_or(b.right);
+        let with_header = current
+            .as_ref()
+            .map_or(!numeric(b.top, right), |c| c.start > b.top);
+        let names: Vec<_> = (b.left..=b.right)
+            .map(|c| heading(&m, s, b.top, c))
+            .collect();
+        let items: Vec<_> = names.iter().map(String::as_str).collect();
+        let mut anchor = ((b.bottom + 1).min(ROWS), b.left);
+        if let Some(d) = m.settings(s) {
+            while d.charts.iter().any(|c| c.anchor == anchor) && anchor.0 < ROWS {
+                anchor.0 = (anchor.0 + 13).min(ROWS)
+            }
+        }
+        let initial = current.unwrap_or(Chart {
+            title: if with_header {
+                value(&m, s, b.top, right)
+            } else {
+                "Mi gráfico".into()
+            },
+            kind: 0,
+            palette: 0,
+            finish: 1,
+            depth: false,
+            labels: true,
+            start: b.top + i32::from(with_header),
+            end: b.bottom,
+            category: b.left,
+            values: right,
+            anchor,
+        });
+        drop(m);
+        let (window, body) = dialog(
+            self,
+            if index.is_some() {
+                "Editar gráfico"
+            } else {
+                "Insertar gráfico"
+            },
+        );
+        let title = Entry::builder()
+            .text(&initial.title)
+            .placeholder_text("Título del gráfico")
+            .max_length(120)
+            .build();
+        body.append(&title);
+        let source = Row::new(Horizontal, 6);
+        let cat = dropdown(&items);
+        let val = dropdown(&items);
+        cat.set_selected((initial.category - b.left) as u32);
+        val.set_selected((initial.values - b.left) as u32);
+        let head = gtk::CheckButton::with_label("Encabezados");
+        head.set_active(with_header);
+        source.append(&label("Categorías"));
+        source.append(&cat);
+        source.append(&label("Valores"));
+        source.append(&val);
+        source.append(&head);
+        body.append(&source);
+        let row = Row::new(Horizontal, 6);
+        row.set_homogeneous(true);
+        let types: Vec<_> = TYPES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let b = tile(t, 74, 38, move |c, w, _| {
+                    c.translate(w / 2. - 38., 0.);
+                    glyph(c, i)
+                });
+                row.append(&b);
+                b
+            })
+            .collect();
+        group(&types, initial.kind);
+        body.append(&row);
+        let preview = DrawingArea::builder()
+            .content_width(W as i32)
+            .content_height(H as i32)
+            .build();
+        body.append(&preview);
+        let materials = Row::new(Horizontal, 4);
+        materials.set_homogeneous(true);
+        let finishes: Vec<_> = FINISH
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let b = tile(n, 55, 26, move |c, w, _| {
+                    rounded(c, 3., 1., w - 6., 24., 5.);
+                    coat(c, COLORS[0][0], i, false)
+                });
+                materials.append(&b);
+                b
+            })
+            .collect();
+        group(&finishes, initial.finish);
+        body.append(&materials);
+        let options = Row::new(Horizontal, 6);
+        let palettes: Vec<_> = COLORS
+            .iter()
+            .enumerate()
+            .map(|(i, colors)| {
+                let t = gtk::ToggleButton::new();
+                t.add_css_class("sample");
+                let a = DrawingArea::builder()
+                    .content_width(66)
+                    .content_height(16)
+                    .build();
+                let colors = *colors;
+                a.set_draw_func(move |_, c, _, _| {
+                    for (j, k) in colors.iter().take(5).enumerate() {
+                        c.arc(6. + j as f64 * 13., 8., 5.7, 0., TAU);
+                        color(c, k);
+                        let _ = c.fill();
+                    }
+                });
+                t.set_tooltip_text(Some(["Helion", "Coral", "Océano", "Iris"][i]));
+                t.set_child(Some(&a));
+                options.append(&t);
+                t
+            })
+            .collect();
+        group(&palettes, initial.palette);
+        let depth = gtk::CheckButton::with_label("Relieve");
+        let labels = gtk::CheckButton::with_label("Etiquetas");
+        depth.set_active(initial.depth);
+        labels.set_active(initial.labels);
+        options.append(&depth);
+        options.append(&labels);
+        body.append(&options);
+        let weak = preview.downgrade();
+        for t in types.iter().chain(&finishes).chain(&palettes) {
+            let p = weak.clone();
+            t.connect_toggled(move |_| {
+                if let Some(w) = p.upgrade() {
+                    w.queue_draw()
+                }
+            });
+        }
+        for e in [&head, &depth, &labels] {
+            let p = weak.clone();
+            e.connect_toggled(move |_| {
+                if let Some(w) = p.upgrade() {
+                    w.queue_draw()
+                }
+            });
+        }
+        for e in [&cat, &val] {
+            let p = weak.clone();
+            e.connect_selected_notify(move |_| {
+                if let Some(w) = p.upgrade() {
+                    w.queue_draw()
+                }
+            });
+        }
+        title.connect_changed(move |_| {
+            if let Some(w) = weak.upgrade() {
+                w.queue_draw()
+            }
+        });
+        let draft = Rc::new(move || Chart {
+            title: title.text().into(),
+            kind: choice(&types),
+            palette: choice(&palettes),
+            finish: choice(&finishes),
+            labels: labels.is_active(),
+            depth: depth.is_active(),
+            start: b.top + i32::from(head.is_active()),
+            end: b.bottom,
+            category: b.left + cat.selected() as i32,
+            values: b.left + val.selected() as i32,
+            anchor: initial.anchor,
+        });
+        let get = draft.clone();
+        let u = Rc::downgrade(self);
+        preview.set_draw_func(move |_, c, w, _| {
+            if let Some(u) = u.upgrade() {
+                let chart = get();
+                c.translate((w as f64 - W) / 2., 0.);
+                render(c, &chart, &chart.points(&u.book.borrow(), s, true))
+            }
+        });
+        if let Some(i) = index {
+            let del = Button::with_label("Eliminar gráfico");
+            del.add_css_class("destructive-action");
+            let win = window.downgrade();
+            bind(&del, self, move |u| {
+                u.book.borrow_mut().settings_mut(s).charts.remove(i);
+                u.changed(0);
+                if let Some(w) = win.upgrade() {
+                    w.close()
+                }
+            });
+            body.append(&del)
+        }
+        let u = self.clone();
+        apply(
+            &window,
+            &body,
+            if index.is_some() {
+                "Guardar cambios"
+            } else {
+                "Insertar gráfico"
+            },
+            move || {
+                let chart = draft();
+                if chart.category == chart.values {
+                    return Err("Elige dos columnas distintas".into());
+                }
+                chart.check(&chart.points(&u.book.borrow(), s, true))?;
+                let pos = chart.anchor;
+                {
+                    let mut m = u.book.borrow_mut();
+                    let charts = &mut m.settings_mut(s).charts;
+                    if let Some(i) = index {
+                        charts[i] = chart
+                    } else {
+                        charts.push(chart)
+                    }
+                }
+                u.changed(0);
+                if index.is_none() {
+                    u.reveal_chart(pos);
+                    u.error("Doble clic para editar el gráfico · Arrastra para moverlo")
+                }
+                Ok(())
+            },
+        )
+    }
+}
