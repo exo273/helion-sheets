@@ -405,3 +405,38 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
     }
     let _ = c.restore();
 }
+fn glyph(c: &C, k: usize) {
+    let colors = COLORS[0];
+    if k >= 3 {
+        for (i, ink) in colors.iter().take(3).enumerate() {
+            let a = i as f64 * TAU / 3.;
+            sector(c, 38., 19., 17., a, a + TAU / 3. - 0.08, k == 4);
+            color(c, ink);
+            let _ = c.fill();
+        }
+        return;
+    }
+    for (i, h) in [12., 30., 20., 34.].iter().enumerate() {
+        let x = 10. + i as f64 * 15.;
+        if k == 2 {
+            if i == 0 {
+                c.move_to(x, 37. - h)
+            } else {
+                c.line_to(x, 37. - h)
+            }
+            continue;
+        }
+        if k == 1 {
+            rounded(c, 8., 2. + i as f64 * 9., h * 1.6, 6., 2.)
+        } else {
+            rounded(c, x, 37. - h, 11., *h, 2.)
+        }
+        color(c, colors[i]);
+        let _ = c.fill();
+    }
+    if k == 2 {
+        color(c, colors[0]);
+        c.set_line_width(3.);
+        let _ = c.stroke();
+    }
+}
