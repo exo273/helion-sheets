@@ -6,3 +6,4 @@ use roxmltree::Document;
 use std::collections::BTreeMap;
 use validation::xml;
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PKG: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
