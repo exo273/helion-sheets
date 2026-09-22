@@ -81,3 +81,8 @@ fn chart_xml(m: &Book, s: u32, ch: &Chart) -> String {
         r#"<c:chartSpace xmlns:c="{DRAW}/chart" xmlns:a="{DRAW}/main"><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{title}</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:layout/><c:{tag}>{start}<c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>{title}</c:v></c:tx>{styles}<c:cat><c:strRef><c:f>{categories}</c:f><c:strCache><c:ptCount val="{n}"/>{cats}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>{values}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{n}"/>{vals}</c:numCache></c:numRef></c:val></c:ser><c:dLbls><c:showLegendKey val="0"/><c:showVal val="{show}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="{pct}"/></c:dLbls>{end}{axis}</c:{tag}>{axes}</c:plotArea>{legend}<c:plotVisOnly val="1"/></c:chart><c:extLst><c:ext uri="{{0688498C-12D8-4618-AC33-0B1723BF72D3}}"><hs:finish xmlns:hs="{EXTRA}">{extra}</hs:finish></c:ext></c:extLst></c:chartSpace>"#
     )
 }
+#[derive(Default)]
+pub struct Parts {
+    pub files: BTreeMap<String, String>,
+    pub types: String,
+}
