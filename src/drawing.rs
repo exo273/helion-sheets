@@ -9,3 +9,75 @@ const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/rela
 const PKG: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const DRAW: &str = "http://schemas.openxmlformats.org/drawingml/2006";
 const EXTRA: &str = "urn:helion:sheets:chart:v1";
+fn chart_xml(m: &Book, s: u32, ch: &Chart) -> String {
+    let name = xml(&m.get_model().workbook.worksheets[s as usize]
+        .name
+        .replace('\'', "''"));
+    let formula = |c| format!("'{name}'!${0}${1}:${0}${2}", col(c), ch.start, ch.end);
+    let title = xml(&ch.title);
+    let categories = formula(ch.category);
+    let values = formula(ch.values);
+    let set = COLORS[ch.palette];
+    let points = ch.points(m, s, false);
+    let n = points.len();
+    let mut cats = String::new();
+    let mut vals = String::new();
+    let mut styles = String::new();
+    for (i, (label, num)) in points.iter().enumerate() {
+        cats += &format!(r#"<c:pt idx="{i}"><c:v>{}</c:v></c:pt>"#, xml(label));
+        if let Some(v) = num {
+            vals += &format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)
+        }
+        if ch.kind != 2 {
+            styles += &format!(
+                r#"<c:dPt><c:idx val="{i}"/><c:spPr><a:solidFill><a:srgbClr val="{}"/></a:solidFill></c:spPr></c:dPt>"#,
+                &set[i % 6][1..]
+            )
+        }
+    }
+    let (tag, start, end) = match ch.kind {
+        0 => (
+            "barChart",
+            r#"<c:barDir val="col"/><c:grouping val="clustered"/>"#,
+            "",
+        ),
+        1 => (
+            "barChart",
+            r#"<c:barDir val="bar"/><c:grouping val="clustered"/>"#,
+            "",
+        ),
+        2 => ("lineChart", r#"<c:grouping val="standard"/>"#, ""),
+        3 => ("pieChart", "", ""),
+        _ => ("doughnutChart", "", r#"<c:holeSize val="58"/>"#),
+    };
+    if ch.kind == 2 {
+        styles = format!(
+            r#"<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="{}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="circle"/></c:marker>"#,
+            &set[0][1..]
+        )
+    }
+    let axis = if ch.kind < 3 {
+        r#"<c:axId val="1"/><c:axId val="2"/>"#
+    } else {
+        ""
+    };
+    let (cat, val) = if ch.kind == 1 { ("l", "b") } else { ("b", "l") };
+    let axes = if ch.kind < 3 {
+        format!(
+            r#"<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="{cat}"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="{val}"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>"#
+        )
+    } else {
+        String::new()
+    };
+    let legend = if ch.kind >= 3 {
+        r#"<c:legend><c:legendPos val="r"/></c:legend>"#
+    } else {
+        ""
+    };
+    let show = u8::from(ch.labels && ch.kind < 3);
+    let pct = u8::from(ch.labels && ch.kind >= 3);
+    let extra = xml(&serde_json::to_string(ch).unwrap_or_default());
+    format!(
+        r#"<c:chartSpace xmlns:c="{DRAW}/chart" xmlns:a="{DRAW}/main"><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{title}</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:layout/><c:{tag}>{start}<c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>{title}</c:v></c:tx>{styles}<c:cat><c:strRef><c:f>{categories}</c:f><c:strCache><c:ptCount val="{n}"/>{cats}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>{values}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{n}"/>{vals}</c:numCache></c:numRef></c:val></c:ser><c:dLbls><c:showLegendKey val="0"/><c:showVal val="{show}"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="{pct}"/></c:dLbls>{end}{axis}</c:{tag}>{axes}</c:plotArea>{legend}<c:plotVisOnly val="1"/></c:chart><c:extLst><c:ext uri="{{0688498C-12D8-4618-AC33-0B1723BF72D3}}"><hs:finish xmlns:hs="{EXTRA}">{extra}</hs:finish></c:ext></c:extLst></c:chartSpace>"#
+    )
+}
