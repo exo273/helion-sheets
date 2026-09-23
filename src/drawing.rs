@@ -86,3 +86,48 @@ pub struct Parts {
     pub files: BTreeMap<String, String>,
     pub types: String,
 }
+impl Parts {
+    pub fn build(m: &Book) -> Self {
+        let mut out = Self::default();
+        let mut id = 0;
+        for s in 0..m.get_worksheets_properties().len() as u32 {
+            let Some(d) = m.settings(s) else { continue };
+            if d.charts.is_empty() {
+                continue;
+            }
+            let num = s + 1;
+            let mut drawing = format!(
+                r#"<xdr:wsDr xmlns:xdr="{DRAW}/spreadsheetDrawing" xmlns:a="{DRAW}/main" xmlns:c="{DRAW}/chart" xmlns:r="{OFFICE}">"#
+            );
+            let mut links = format!(r#"<Relationships xmlns="{PKG}">"#);
+            for ch in &d.charts {
+                id += 1;
+                let (r, c) = (ch.anchor.0 - 1, ch.anchor.1 - 1);
+                drawing += &format!(
+                    r#"<xdr:oneCellAnchor><xdr:from><xdr:col>{c}</xdr:col><xdr:colOff>57150</xdr:colOff><xdr:row>{r}</xdr:row><xdr:rowOff>57150</xdr:rowOff></xdr:from><xdr:ext cx="5143500" cy="2647950"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{id}" name="Gráfico {id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{DRAW}/chart"><c:chart r:id="rId{id}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>"#
+                );
+                links += &format!(
+                    r#"<Relationship Id="rId{id}" Type="{OFFICE}/chart" Target="../charts/chart{id}.xml"/>"#
+                );
+                out.types += &format!(
+                    r#"<Override PartName="/xl/charts/chart{id}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>"#
+                );
+                out.files
+                    .insert(format!("xl/charts/chart{id}.xml"), chart_xml(m, s, ch));
+            }
+            out.types += &format!(
+                r#"<Override PartName="/xl/drawings/drawing{num}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>"#
+            );
+            out.files.insert(
+                format!("xl/drawings/drawing{num}.xml"),
+                drawing + "</xdr:wsDr>",
+            );
+            out.files.insert(
+                format!("xl/drawings/_rels/drawing{num}.xml.rels"),
+                links + "</Relationships>",
+            );
+            out.files.insert(format!("xl/worksheets/_rels/sheet{num}.xml.rels"),format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rHelionDrawing" Type="{OFFICE}/drawing" Target="../drawings/drawing{num}.xml"/></Relationships>"#));
+        }
+        out
+    }
+}
