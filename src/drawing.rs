@@ -131,3 +131,28 @@ impl Parts {
         out
     }
 }
+fn related(path: &str, id: &str, read: &mut impl FnMut(&str) -> Res<String>) -> Option<String> {
+    let (dir, file) = path.rsplit_once('/')?;
+    let rels = read(&format!("{dir}/_rels/{file}.rels")).ok()?;
+    let doc = Document::parse(&rels).ok()?;
+    let node = doc.descendants().find(|n| n.attribute("Id") == Some(id))?;
+    if node.attribute("TargetMode") == Some("External") {
+        return None;
+    }
+    let target = node.attribute("Target")?;
+    let mut parts: Vec<_> = if target.starts_with('/') {
+        vec![]
+    } else {
+        dir.split('/').collect()
+    };
+    for v in target.split('/') {
+        match v {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(v),
+        }
+    }
+    Some(parts.join("/"))
+}
