@@ -222,3 +222,61 @@ fn parse_chart(t: &str, anchor: Pos, sheet: &str) -> Option<Chart> {
     };
     ch.valid().then_some(ch)
 }
+pub fn read(
+    m: &mut Book,
+    s: u32,
+    sheet_path: &str,
+    t: &str,
+    read: &mut impl FnMut(&str) -> Res<String>,
+) {
+    let Ok(doc) = Document::parse(t) else { return };
+    let Some(id) = doc
+        .descendants()
+        .find(|n| n.has_tag_name("drawing"))
+        .and_then(|n| n.attribute((OFFICE, "id")))
+    else {
+        return;
+    };
+    let Some(path) = related(sheet_path, id, read) else {
+        return;
+    };
+    let Ok(data) = read(&path) else { return };
+    let Ok(drawing) = Document::parse(&data) else {
+        return;
+    };
+    for obj in drawing.root_element().children().filter(|n| n.is_element()) {
+        let Some(from) = obj.children().find(|n| n.has_tag_name("from")) else {
+            continue;
+        };
+        let num = |tag: &str| {
+            from.children()
+                .find(|n| n.has_tag_name(tag))?
+                .text()?
+                .parse::<i32>()
+                .ok()?
+                .checked_add(1)
+        };
+        let (Some(r), Some(c)) = (num("row"), num("col")) else {
+            continue;
+        };
+        let Some(id) = obj
+            .descendants()
+            .find(|n| n.has_tag_name("chart"))
+            .and_then(|n| n.attribute((OFFICE, "id")))
+        else {
+            continue;
+        };
+        let Some(chart) = related(&path, id, read) else {
+            continue;
+        };
+        if let Ok(t) = read(&chart)
+            && let Some(ch) = parse_chart(
+                &t,
+                (r, c),
+                &m.get_model().workbook.worksheets[s as usize].name,
+            )
+        {
+            m.settings_mut(s).charts.push(ch)
+        }
+    }
+}
