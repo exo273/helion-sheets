@@ -156,3 +156,69 @@ fn related(path: &str, id: &str, read: &mut impl FnMut(&str) -> Res<String>) -> 
     }
     Some(parts.join("/"))
 }
+fn parse_chart(t: &str, anchor: Pos, sheet: &str) -> Option<Chart> {
+    let doc = Document::parse(t).ok()?;
+    let tag = |name: &str| doc.descendants().find(|n| n.has_tag_name(name));
+    let kind = if tag("barChart").is_some() {
+        usize::from(tag("barDir")?.attribute("val") == Some("bar"))
+    } else if tag("lineChart").is_some() {
+        2
+    } else if tag("pieChart").is_some() {
+        3
+    } else if tag("doughnutChart").is_some() {
+        4
+    } else {
+        return None;
+    };
+    if doc.descendants().filter(|n| n.has_tag_name("ser")).count() != 1 {
+        return None;
+    }
+    let range = |key: &str| -> Option<(Pos, Pos)> {
+        let f = tag(key)?
+            .descendants()
+            .find(|n| n.has_tag_name("f"))?
+            .text()?;
+        let (name, span) = f.rsplit_once('!')?;
+        if name != sheet && name != format!("'{}'", sheet.replace('\'', "''")) {
+            return None;
+        }
+        let span = span.replace('$', "");
+        let (a, b) = span.split_once(':').unwrap_or((&span, &span));
+        Some((parse(a)?, parse(b)?))
+    };
+    let ((start, category), (end, c)) = range("cat")?;
+    let ((top, values), (bottom, v)) = range("val")?;
+    if c != category || v != values || top != start || bottom != end || category == values {
+        return None;
+    }
+    let extra = doc
+        .descendants()
+        .find(|n| n.has_tag_name((EXTRA, "finish")))
+        .and_then(|n| n.text())
+        .and_then(|t| serde_json::from_str::<Chart>(t).ok())
+        .filter(Chart::valid);
+    let title = tag("title")
+        .map(|n| {
+            n.descendants()
+                .filter(|t| t.has_tag_name("t"))
+                .filter_map(|t| t.text())
+                .collect()
+        })
+        .unwrap_or_default();
+    let ch = Chart {
+        title,
+        kind,
+        anchor,
+        start,
+        end,
+        category,
+        values,
+        finish: extra.as_ref().map_or(0, |c| c.finish),
+        palette: extra.as_ref().map_or(0, |c| c.palette),
+        depth: extra.is_some_and(|c| c.depth),
+        labels: ["showVal", "showPercent"]
+            .iter()
+            .any(|v| tag(v).is_some_and(|n| matches!(n.attribute("val"), Some("1" | "true")))),
+    };
+    ch.valid().then_some(ch)
+}
