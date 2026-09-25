@@ -280,3 +280,47 @@ pub fn read(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn live_charts_xlsx() {
+        let mut m = orders().unwrap();
+        m.rename_sheet(0, "O'Brien & hijos").unwrap();
+        for i in 0..5 {
+            let ch = Chart {
+                title: format!("Ingresos & gastos <{i}>"),
+                kind: i,
+                palette: i % 4,
+                finish: i,
+                depth: true,
+                labels: i % 2 == 0,
+                category: 1,
+                values: 6,
+                start: 2,
+                end: 9,
+                anchor: (10 + 12 * i as i32, 1),
+            };
+            m.settings_mut(0).charts.push(ch);
+        }
+        let bytes = encode(&m).unwrap();
+        let mut n = decode(&bytes).unwrap();
+        let charts = n.settings(0).unwrap().charts.clone();
+        assert_eq!(charts, m.settings(0).unwrap().charts);
+        assert_eq!(charts[0].points(&n, 0, false)[0].1, Some(96.));
+        n.set_user_input(0, 2, 4, "10").unwrap();
+        assert_eq!(charts[0].points(&n, 0, false)[0].1, Some(320.));
+        n.restructure(&area(0, 2, 1, 1, 1), true, true).unwrap();
+        assert_eq!(n.settings(0).unwrap().charts[0].start, 3);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        for i in 0..zip.len() {
+            let f = zip.by_index(i).unwrap();
+            if f.is_dir() {
+                continue;
+            }
+            let t = std::io::read_to_string(f).unwrap();
+            Document::parse(&t).unwrap();
+        }
+    }
+}
