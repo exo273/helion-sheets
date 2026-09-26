@@ -5,6 +5,13 @@ pub(crate) enum Gesture {
     #[default]
     Idle,
     Select,
+    Move {
+        index: usize,
+        x: f64,
+        y: f64,
+        dx: f64,
+        dy: f64,
+    },
     Reference {
         start: Pos,
         end: Pos,
@@ -160,6 +167,25 @@ impl Ui {
     }
     pub(crate) fn press(self: &Rc<Self>, x: f64, y: f64, n: i32, extend: bool) {
         self.gesture.take();
+        if let Some((index, left, top)) = self.chart_at(x, y) {
+            if !self.commit() {
+                return;
+            }
+            self.grid.grab_focus();
+            if n == 2 {
+                self.chart_dialog(Some(index))
+            } else {
+                self.gesture.replace(Gesture::Move {
+                    index,
+                    x: left,
+                    y: top,
+                    dx: 0.,
+                    dy: 0.,
+                });
+                self.error("Doble clic para editar · Arrastra para mover");
+            }
+            return;
+        }
         if self.menu_hit(x, y) {
             return;
         }
@@ -213,6 +239,10 @@ impl Ui {
         let p = self.hit(x, y);
         let mut g = self.gesture.borrow_mut();
         match &mut *g {
+            Gesture::Move { dx: a, dy: b, .. } => {
+                *a = dx;
+                *b = dy;
+            }
             Gesture::Resize { initial, width, .. } => {
                 let z = self.zoom.get();
                 *width = ((*initial + dx) / z).round().clamp(16., 1000.) * z;
@@ -263,6 +293,20 @@ impl Ui {
     }
     pub(crate) fn finish(&self) {
         match self.gesture.take() {
+            Gesture::Move {
+                index,
+                x,
+                y,
+                dx,
+                dy,
+            } if dx.abs() + dy.abs() > 4. => {
+                let pos = self.hit((x + dx).max(X + 1.), (y + dy).max(Y + 1.));
+                if pos.0 > 0 && pos.1 > 0 {
+                    self.book.borrow_mut().settings_mut(self.sheet.get()).charts[index].anchor =
+                        pos;
+                    self.changed(0)
+                }
+            }
             Gesture::Resize {
                 column,
                 width,
@@ -303,6 +347,10 @@ impl Ui {
         click.connect_pressed(move |g, n, x, y| {
             let Some(u) = weak.upgrade() else { return };
             if g.current_button() == 3 {
+                if let Some((i, _, _)) = u.chart_at(x, y) {
+                    u.chart_dialog(Some(i));
+                    return;
+                }
                 let (r, c) = u.hit(x, y);
                 let a = u.area();
                 if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
@@ -342,6 +390,10 @@ impl Ui {
             if let Some(u) = weak.upgrade()
                 && matches!(*u.gesture.borrow(), Gesture::Idle)
             {
+                if u.chart_at(x, y).is_some() {
+                    u.grid.set_cursor_from_name(Some("move"));
+                    return;
+                }
                 u.grid.set_cursor_from_name(match u.grip(x, y) {
                     Gesture::Resize { .. } => Some("col-resize"),
                     Gesture::Fill(_) => Some("crosshair"),
