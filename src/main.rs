@@ -1,9 +1,12 @@
 mod book;
+mod charts;
+mod drawing;
 mod files;
 mod grid;
 mod install;
 mod records;
 mod ribbon;
+mod styles;
 mod tools;
 mod validation;
 use adw::prelude::*;
@@ -688,18 +691,21 @@ fn editor_smoke() {
         }
         None
     }
-    let modal = || {
+    let modal = |u: &Ui| {
         gtk::Window::list_toplevels()
             .into_iter()
             .filter_map(|w| w.downcast::<gtk::Window>().ok())
-            .find(|w| w.transient_for().as_ref() == Some(u.win.upcast_ref()))
+            .find(|w| {
+                gtk::prelude::WidgetExt::is_visible(w)
+                    && w.transient_for().as_ref() == Some(u.win.upcast_ref())
+            })
             .unwrap()
     };
     u.select((2, 1), false);
     u.select((6, 5), true);
     u.action("Ordenar");
     settle();
-    find_widget::<Button>(modal().upcast_ref(), |b| {
+    find_widget::<Button>(modal(&u).upcast_ref(), |b| {
         b.label().as_deref() == Some("Ordenar")
     })
     .unwrap()
@@ -728,7 +734,7 @@ fn editor_smoke() {
     u.select((6, 6), true);
     u.action("Lista");
     settle();
-    let d = modal();
+    let d = modal(&u);
     find_widget::<Entry>(d.upcast_ref(), |e| {
         e.placeholder_text()
             .is_some_and(|s| s.contains("Pendiente"))
@@ -767,8 +773,90 @@ fn editor_smoke() {
     assert!(u.book.borrow().validate(0, 3, 4, "0").is_err());
     assert_eq!(u.book.borrow().get_frozen_columns_count(0).unwrap(), 1);
     assert!(u.book.borrow().settings(0).unwrap().filter.is_some());
+    u.select((1, 1), false);
+    u.select((9, 7), true);
+    u.action("Estilos de tabla");
+    settle();
+    find_widget::<Button>(modal(&u).upcast_ref(), |b| {
+        b.label().as_deref() == Some("Aplicar estilo")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    u.select((2, 6), false);
+    u.select((9, 6), true);
+    u.action("Condicional");
+    settle();
+    find_widget::<Button>(modal(&u).upcast_ref(), |b| {
+        b.label().as_deref() == Some("Aplicar formato")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(
+        u.book
+            .borrow()
+            .get_conditional_formatting_list(0)
+            .unwrap()
+            .len(),
+        1
+    );
+    u.select((1, 1), false);
+    u.select((9, 7), true);
+    u.action("Gráfico");
+    settle();
+    let w = modal(&u);
     if std::env::var_os("SHEETS_SHOT").is_some() {
-        std::fs::write("Pedidos.xlsx", encode(&u.book.borrow()).unwrap()).unwrap();
+        let shot = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, w.width() as f64, w.height() as f64);
+        w.renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("grafico.png")
+            .unwrap();
+    }
+    find_widget::<Button>(w.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Insertar gráfico")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(u.book.borrow().settings(0).unwrap().charts.len(), 1);
+    let y = if u.v.value() > 1. { 135. } else { 395. };
+    u.press(120., y, 1, false);
+    u.motion(275., y + 25., 155., 25.);
+    u.finish();
+    settle();
+    assert_eq!(u.book.borrow().settings(0).unwrap().charts[0].anchor.1, 2);
+    u.press(271., y + 26., 2, false);
+    settle();
+    find_widget::<Button>(modal(&u).upcast_ref(), |b| {
+        b.label().as_deref() == Some("Eliminar gráfico")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert!(u.book.borrow().settings(0).unwrap().charts.is_empty());
+    u.action("Deshacer");
+    assert_eq!(u.book.borrow().settings(0).unwrap().charts.len(), 1);
+    u.allow_close.set(true);
+    u.win.close();
+    let u = build(&app, overview().unwrap(), None);
+    find_widget::<gtk::Scale>(u.win.upcast_ref(), |_| true)
+        .unwrap()
+        .set_value(90.);
+    find_widget::<gtk::ToggleButton>(u.win.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Insertar")
+    })
+    .unwrap()
+    .set_active(true);
+    settle();
+    u.select((3, 7), false);
+    settle();
+    assert_eq!(u.book.borrow().settings(0).unwrap().charts.len(), 2);
+    if std::env::var_os("SHEETS_SHOT").is_some() {
+        std::fs::write("Ventas.xlsx", encode(&u.book.borrow()).unwrap()).unwrap();
         let shot = gtk::WidgetPaintable::new(Some(&u.win));
         let snap = gtk::Snapshot::new();
         shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
