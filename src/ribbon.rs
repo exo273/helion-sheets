@@ -18,6 +18,7 @@ const TABS: &[(&str, &[&str])] = &[
             "Centrar",
             "Derecha",
             "Combinar",
+            "Condicional",
             "|",
             "Número",
             "%",
@@ -30,6 +31,9 @@ const TABS: &[(&str, &[&str])] = &[
     (
         "Insertar",
         &[
+            "Gráfico",
+            "Estilos de tabla",
+            "|",
             "Nueva hoja",
             "Duplicar hoja",
             "|",
@@ -74,6 +78,9 @@ const TABS: &[(&str, &[&str])] = &[
     (
         "Formato",
         &[
+            "Estilos de tabla",
+            "Condicional",
+            "|",
             "Tamaño",
             "Negrita",
             "Cursiva",
@@ -124,6 +131,7 @@ const TABS: &[(&str, &[&str])] = &[
             "|",
             "Presupuesto de ejemplo",
             "Pedidos de ejemplo",
+            "Panel de ventas",
         ],
     ),
 ];
@@ -425,6 +433,9 @@ impl Ui {
             return;
         }
         match k {
+            "Estilos de tabla" => self.table_gallery(),
+            "Condicional" => self.conditional(),
+            "Gráfico" => self.chart_dialog(None),
             "Ordenar" => self.sort_window(),
             "Filtro" => self.filter_window(),
             "Quitar filtros"
@@ -453,6 +464,12 @@ impl Ui {
             "Nuevo" => {
                 build(&self.app(), empty(), None);
             }
+            "Panel de ventas" => match overview() {
+                Ok(m) => {
+                    build(&self.app(), m, None);
+                }
+                Err(e) => self.alert(&e),
+            },
             "Pedidos de ejemplo" => match orders() {
                 Ok(m) => {
                     build(&self.app(), m, None);
