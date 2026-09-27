@@ -104,6 +104,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub charts: Vec<crate::charts::Chart>,
     pub rules: Vec<(Block, Rule)>,
     pub filter: Option<Filter>,
 }
@@ -304,6 +305,7 @@ impl Book {
         }
         let d = self.settings_mut(s);
         d.filter = None;
+        d.charts.retain_mut(|c| c.adjust(rows, insert, at, n));
         d.rules.retain_mut(|(b, _)| {
             let (lo, hi) = if rows {
                 (&mut b.top, &mut b.bottom)
