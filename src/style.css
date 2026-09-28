@@ -27,3 +27,5 @@ entry.cell-editor, entry.cell-editor:focus-within {
   outline: none;
   box-shadow: none;
 }
+button.sample {padding:8px;border:2px solid transparent;border-radius:10px;font-size:0.9em;}
+button.sample:checked {border-color:@accent_color;background:alpha(@accent_color,0.12);}
