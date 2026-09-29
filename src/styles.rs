@@ -10,3 +10,11 @@ pub fn rgb(s: &str) -> (f64, f64, f64) {
     let part = |shift: u32| ((n >> shift) & 255) as f64 / 255.;
     (part(16), part(8), part(0))
 }
+pub fn contrast(s: &str) -> &'static str {
+    let (r, g, b) = rgb(s);
+    if 0.299 * r + 0.587 * g + 0.114 * b > 0.55 {
+        "#172333"
+    } else {
+        "#ffffff"
+    }
+}
