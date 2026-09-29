@@ -18,3 +18,23 @@ pub fn contrast(s: &str) -> &'static str {
         "#ffffff"
     }
 }
+pub fn bar(
+    cr: &Context,
+    (x, y, w, h): (f64, f64, f64, f64),
+    tone: &str,
+    gradient: bool,
+    negative: bool,
+) {
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    let (r, g, b) = rgb(tone);
+    let f = if negative { x + w } else { x };
+    let t = if negative { x } else { x + w };
+    let grad = LinearGradient::new(f, y, t, y);
+    grad.add_color_stop_rgba(0., r, g, b, 0.65);
+    grad.add_color_stop_rgba(1., r, g, b, if gradient { 0.14 } else { 0.65 });
+    let _ = cr.set_source(&grad);
+    cr.rectangle(x, y, w, h);
+    let _ = cr.fill();
+}
