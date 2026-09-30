@@ -38,3 +38,15 @@ pub fn bar(
     cr.rectangle(x, y, w, h);
     let _ = cr.fill();
 }
+// Same header, paper, band and ink colors as Helion Slides.
+const THEMES: [(&str, [&str; 4]); 9] = [
+    ("Helion", ["#00785E", "#FFFFFF", "#E0F6ED", "#123B33"]),
+    ("Nord", ["#21436B", "#FFFFFF", "#EDF4FD", "#162F4D"]),
+    ("Salvia", ["#14675B", "#FAFFFC", "#E1F4EB", "#123D35"]),
+    ("Lino", ["#F0E6D7", "#FFFCF6", "#F7F2EB", "#44352B"]),
+    ("Coral", ["#AE402C", "#FFFFFF", "#FFF0E9", "#58281D"]),
+    ("Iris", ["#5F479D", "#FFFEFF", "#F3EFFF", "#392966"]),
+    ("Grafito", ["#252A33", "#FFFFFF", "#F2F3F5", "#1F232A"]),
+    ("Boreal", ["#84E3DD", "#142338", "#1F354C", "#EAF6FF"]),
+    ("Eclipse", ["#39344D", "#211F30", "#302D42", "#FAF7FF"]),
+];
