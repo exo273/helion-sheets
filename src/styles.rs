@@ -50,3 +50,25 @@ const THEMES: [(&str, [&str; 4]); 9] = [
     ("Boreal", ["#84E3DD", "#142338", "#1F354C", "#EAF6FF"]),
     ("Eclipse", ["#39344D", "#211F30", "#302D42", "#FAF7FF"]),
 ];
+fn paint(
+    theme: usize,
+    flags: [bool; 4],
+    i: i32,
+    j: i32,
+    h: i32,
+) -> (&'static str, &'static str, bool) {
+    let [head, paper, band, ink] = THEMES[theme].1;
+    if flags[0] && i == 0 || flags[3] && i == h - 1 {
+        return (head, contrast(head), true);
+    }
+    let first = flags[2] && j == 0;
+    (
+        if first || flags[1] && i % 2 == 0 {
+            band
+        } else {
+            paper
+        },
+        ink,
+        first,
+    )
+}
