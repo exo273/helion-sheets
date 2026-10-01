@@ -96,3 +96,22 @@ pub fn style_table(m: &mut Book, a: &Area, theme: usize, flags: [bool; 4]) -> Re
     )?;
     m.on_paste_styles(&styles)
 }
+pub fn tile(
+    name: &str,
+    w: i32,
+    h: i32,
+    draw: impl Fn(&Context, f64, f64) + 'static,
+) -> gtk::ToggleButton {
+    let b = gtk::ToggleButton::new();
+    let body = Row::new(Vertical, 4);
+    let area = DrawingArea::builder()
+        .content_width(w)
+        .content_height(h)
+        .build();
+    area.set_draw_func(move |_, c, w, h| draw(c, w as f64, h as f64));
+    body.append(&area);
+    body.append(&Label::new(Some(name)));
+    b.set_child(Some(&body));
+    b.add_css_class("sample");
+    b
+}
