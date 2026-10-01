@@ -72,3 +72,27 @@ fn paint(
         first,
     )
 }
+pub fn style_table(m: &mut Book, a: &Area, theme: usize, flags: [bool; 4]) -> Res<()> {
+    check(a)?;
+    let mut styles = vec![];
+    for i in 0..a.height {
+        let mut row = vec![];
+        for j in 0..a.width {
+            let mut st = m.get_cell_style(a.sheet, a.row + i, a.column + j)?;
+            let (bg, fg, bold) = paint(theme, flags, i, j, a.height);
+            st.fill.color = Color::Rgb(bg.into());
+            st.font.color = Color::Rgb(fg.into());
+            st.font.b = bold;
+            row.push(st)
+        }
+        styles.push(row)
+    }
+    m.set_selected_cell(a.row, a.column)?;
+    m.set_selected_range(
+        a.row,
+        a.column,
+        a.row + a.height - 1,
+        a.column + a.width - 1,
+    )?;
+    m.on_paste_styles(&styles)
+}
