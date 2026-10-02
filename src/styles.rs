@@ -121,3 +121,6 @@ pub fn group(buttons: &[gtk::ToggleButton], selected: usize) {
     }
     buttons[selected].set_active(true)
 }
+pub fn choice(buttons: &[gtk::ToggleButton]) -> usize {
+    buttons.iter().position(|b| b.is_active()).unwrap_or(0)
+}
