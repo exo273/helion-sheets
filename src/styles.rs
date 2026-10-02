@@ -115,3 +115,9 @@ pub fn tile(
     b.add_css_class("sample");
     b
 }
+pub fn group(buttons: &[gtk::ToggleButton], selected: usize) {
+    for b in buttons.iter().skip(1) {
+        b.set_group(Some(&buttons[0]))
+    }
+    buttons[selected].set_active(true)
+}
