@@ -124,3 +124,10 @@ pub fn group(buttons: &[gtk::ToggleButton], selected: usize) {
 pub fn choice(buttons: &[gtk::ToggleButton]) -> usize {
     buttons.iter().position(|b| b.is_active()).unwrap_or(0)
 }
+pub fn range(a: &Area) -> String {
+    format!(
+        "{}:{}",
+        addr(a.row, a.column),
+        addr(a.row + a.height - 1, a.column + a.width - 1)
+    )
+}
