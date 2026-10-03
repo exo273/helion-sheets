@@ -131,3 +131,4 @@ pub fn range(a: &Area) -> String {
         addr(a.row + a.height - 1, a.column + a.width - 1)
     )
 }
+const COLORS: [&str; 4] = ["#20AB82", "#3689DF", "#9A6BE3", "#E46C45"];
