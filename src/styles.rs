@@ -192,3 +192,20 @@ pub(crate) fn rule(i: usize, tone: usize, threshold: &str) -> Res<Rule> {
         },
     })
 }
+pub fn conditional_rule(m: &mut Book, a: &Area, rule: Option<Rule>) -> Res<()> {
+    check(a)?;
+    let span = range(a);
+    let s = a.sheet;
+    let existing = m.get_conditional_formatting_list(s)?.into_iter().find(|r| {
+        r.range.replace('$', "") == span
+            || a.width == 1 && a.height == 1 && r.range == addr(a.row, a.column)
+    });
+    match (existing, rule) {
+        (Some(r), Some(v)) => m.update_conditional_formatting(s, r.index as u32, &span, v)?,
+        (None, Some(v)) => m.add_conditional_formatting(s, &span, v)?,
+        (Some(r), None) => m.delete_conditional_formatting(s, r.index as u32)?,
+        _ => return Err("Selecciona el rango exacto de la regla".into()),
+    }
+    m.evaluate();
+    Ok(())
+}
