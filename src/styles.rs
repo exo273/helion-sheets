@@ -132,3 +132,63 @@ pub fn range(a: &Area) -> String {
     )
 }
 const COLORS: [&str; 4] = ["#20AB82", "#3689DF", "#9A6BE3", "#E46C45"];
+pub(crate) fn rule(i: usize, tone: usize, threshold: &str) -> Res<Rule> {
+    let color = |s: &str| Color::Rgb(s.to_string());
+    let format = Dxf {
+        fill: Some(Fill {
+            color: color(COLORS[tone]),
+        }),
+        ..Default::default()
+    };
+    Ok(match i {
+        0 => Rule::DataBar {
+            min: None,
+            max: None,
+            positive_color: color(COLORS[tone]),
+            negative_color: color("#E85959"),
+            is_gradient: true,
+            show_value: true,
+        },
+        1 | 2 => {
+            let colors = if i == 1 {
+                ["#EF706C", "#FFE196", "#49BF94"]
+            } else {
+                ["#ECF6FF", "#98C9F9", "#2663B9"]
+            };
+            Rule::ColorScale {
+                thresholds: [Cfvo::Min, Cfvo::Percent(50.), Cfvo::Max]
+                    .into_iter()
+                    .zip(colors)
+                    .map(|(cfvo, s)| ColorScaleThreshold {
+                        cfvo,
+                        color: color(s),
+                    })
+                    .collect(),
+            }
+        }
+        3 | 4 => {
+            let n = threshold
+                .trim()
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or("Escribe un límite numérico")?;
+            Rule::CellIs {
+                operator: if i == 3 {
+                    ValueOperator::GreaterThan
+                } else {
+                    ValueOperator::LessThan
+                },
+                formula: n.to_string(),
+                formula2: None,
+                format,
+                stop_if_true: false,
+            }
+        }
+        _ => Rule::DuplicateValues {
+            format,
+            stop_if_true: false,
+        },
+    })
+}
