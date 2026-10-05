@@ -209,3 +209,77 @@ pub fn conditional_rule(m: &mut Book, a: &Area, rule: Option<Rule>) -> Res<()> {
     m.evaluate();
     Ok(())
 }
+impl Ui {
+    pub fn table_gallery(self: &Rc<Self>) {
+        let Some(block) = self.table() else { return };
+        let a = block.range(self.sheet.get());
+        let (d, b) = dialog(self, "Estilos de tabla");
+        b.append(&label(&range(&a)));
+        let box_flags = Row::new(Horizontal, 8);
+        let flags = ["Encabezado", "Bandas", "Primera columna", "Totales"].map(|n| {
+            let c = gtk::CheckButton::with_label(n);
+            box_flags.append(&c);
+            c
+        });
+        flags[0].set_active(true);
+        flags[1].set_active(true);
+        let grid = gtk::Grid::builder()
+            .row_spacing(7)
+            .column_spacing(7)
+            .column_homogeneous(true)
+            .build();
+        b.append(&grid);
+        b.append(&box_flags);
+        let mut tiles = vec![];
+        for (i, (name, _)) in THEMES.iter().enumerate() {
+            let options = flags.clone();
+            let t = tile(name, 130, 65, move |cr, w, h| {
+                for r in 0..5 {
+                    for c in 0..3 {
+                        let (bg, fg, _) =
+                            paint(i, options.each_ref().map(|b| b.is_active()), r, c, 5);
+                        let x = c as f64 * w / 3.;
+                        let y = r as f64 * h / 5.;
+                        grid::color(cr, bg);
+                        cr.rectangle(x, y, w / 3. - 1., h / 5. - 1.);
+                        let _ = cr.fill();
+                        grid::color(cr, fg);
+                        cr.rectangle(
+                            x + 5.,
+                            y + h / 10. - 1.,
+                            if c == 0 { w * 0.19 } else { w * 0.12 },
+                            2.,
+                        );
+                        let _ = cr.fill();
+                    }
+                }
+            });
+            grid.attach(&t, i as i32 % 3, i as i32 / 3, 1, 1);
+            tiles.push(t)
+        }
+        group(&tiles, 0);
+        for f in &flags {
+            let weak = grid.downgrade();
+            f.connect_toggled(move |_| {
+                if let Some(g) = weak.upgrade() {
+                    for t in g.observe_children().iter::<gtk::Widget>().flatten() {
+                        if let Some(a) = t.first_child().and_then(|w| w.first_child()) {
+                            a.queue_draw()
+                        }
+                    }
+                }
+            });
+        }
+        let u = self.clone();
+        apply(&d, &b, "Aplicar estilo", move || {
+            style_table(
+                &mut u.book.borrow_mut(),
+                &a,
+                choice(&tiles),
+                flags.each_ref().map(|b| b.is_active()),
+            )?;
+            u.changed(1);
+            Ok(())
+        })
+    }
+}
