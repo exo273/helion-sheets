@@ -287,4 +287,106 @@ impl Ui {
         self.dirty.set(true);
         self.refresh()
     }
+    pub fn conditional(self: &Rc<Self>) {
+        let a = self.area();
+        let (d, b) = dialog(self, "Formato condicional");
+        b.append(&label(&format!(
+            "Rango   {}   ·   Una regla por selección",
+            range(&a)
+        )));
+        let grid = gtk::Grid::builder()
+            .row_spacing(6)
+            .column_spacing(6)
+            .column_homogeneous(true)
+            .build();
+        b.append(&grid);
+        let mut tiles = vec![];
+        let tone = dropdown(&["Verde", "Azul", "Violeta", "Coral"]);
+        let threshold = Entry::builder()
+            .placeholder_text("Valor de comparación")
+            .visible(false)
+            .build();
+        for (i, name) in [
+            "Barras de datos",
+            "Semáforo",
+            "Escala azul",
+            "Mayor que",
+            "Menor que",
+            "Duplicados",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let t = tone.clone();
+            let f = tile(name, 122, 54, move |cr, w, h| {
+                let accent = COLORS[t.selected() as usize];
+                for (j, v) in [0.25, 0.64, 0.93].iter().enumerate() {
+                    let y = j as f64 * h / 3.;
+                    let color = match i {
+                        1 => ["#EF706C", "#FFE196", "#49BF94"][j],
+                        2 => ["#ECF6FF", "#98C9F9", "#2663B9"][j],
+                        3 if j > 0 => accent,
+                        4 if j == 0 => accent,
+                        5 if j != 1 => accent,
+                        _ => "#e8edf3",
+                    };
+                    grid::color(cr, color);
+                    cr.rectangle(0., y, w, h / 3. - 2.);
+                    let _ = cr.fill();
+                    if i == 0 {
+                        bar(cr, (2., y + 1., w * v, h / 3. - 4.), accent, true, false)
+                    }
+                    let text = if i == 5 && j == 2 {
+                        "25"
+                    } else {
+                        ["25", "64", "93"][j]
+                    };
+                    grid::color(cr, contrast(color));
+                    cr.set_font_size(11.);
+                    cr.move_to(w - 23., y + 12.);
+                    let _ = cr.show_text(text);
+                }
+            });
+            let w = f.downgrade();
+            tone.connect_selected_notify(move |_| {
+                if let Some(a) = w
+                    .upgrade()
+                    .and_then(|v| v.first_child())
+                    .and_then(|v| v.first_child())
+                {
+                    a.queue_draw()
+                }
+            });
+            let input = threshold.clone();
+            let t = tone.clone();
+            f.connect_toggled(move |b| {
+                if b.is_active() {
+                    input.set_visible(matches!(i, 3 | 4));
+                    t.set_sensitive(!matches!(i, 1 | 2))
+                }
+            });
+            grid.attach(&f, i as i32 % 3, i as i32 / 3, 1, 1);
+            tiles.push(f);
+        }
+        group(&tiles, 0);
+        b.append(&tone);
+        b.append(&threshold);
+        let remove = gtk::CheckButton::with_label("Quitar regla del rango exacto");
+        b.append(&remove);
+        let u = self.clone();
+        apply(&d, &b, "Aplicar formato", move || {
+            let next = if remove.is_active() {
+                None
+            } else {
+                Some(rule(
+                    choice(&tiles),
+                    tone.selected() as usize,
+                    &threshold.text(),
+                )?)
+            };
+            conditional_rule(&mut u.book.borrow_mut(), &a, next)?;
+            u.changed(1);
+            Ok(())
+        })
+    }
 }
