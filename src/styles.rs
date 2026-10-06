@@ -390,3 +390,50 @@ impl Ui {
         })
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn style_roundtrip() {
+        let mut m = orders().unwrap();
+        let a = area(0, 1, 1, 9, 7);
+        style_table(&mut m, &a, 5, [true, true, false, false]).unwrap();
+        let n = decode(&encode(&m).unwrap()).unwrap();
+        assert_eq!(
+            n.get_cell_style(0, 1, 1).unwrap().fill.color,
+            Color::Rgb("#5F479D".into())
+        );
+        assert_eq!(n.get_cell_content(0, 2, 6).unwrap(), "=D2*E2");
+        assert_eq!(value(&n, 0, 2, 6), "$ 96,00");
+        m.undo().unwrap();
+        assert_ne!(
+            m.get_cell_style(0, 1, 1).unwrap().fill.color,
+            Color::Rgb("#5F479D".into())
+        );
+    }
+    #[test]
+    fn conditional_roundtrip() {
+        let mut m = orders().unwrap();
+        let a = area(0, 2, 6, 8, 1);
+        let b = area(0, 2, 4, 8, 1);
+        conditional_rule(&mut m, &a, Some(rule(0, 1, "").unwrap())).unwrap();
+        conditional_rule(&mut m, &b, Some(rule(1, 0, "").unwrap())).unwrap();
+        let mut n = decode(&encode(&m).unwrap()).unwrap();
+        let style = |m: &Book, c| m.get_model().get_extended_style_for_cell(0, 2, c).unwrap();
+        assert!(style(&n, 6).data_bar.is_some());
+        assert_ne!(
+            style(&n, 4).style.fill,
+            n.get_cell_style(0, 2, 4).unwrap().fill
+        );
+        n.set_user_input(0, 2, 4, "499").unwrap();
+        assert!(style(&n, 6).data_bar.unwrap().value > 0.99);
+        conditional_rule(&mut n, &a, Some(rule(3, 0, "100").unwrap())).unwrap();
+        assert_eq!(n.get_conditional_formatting_list(0).unwrap().len(), 2);
+        assert_ne!(
+            style(&n, 6).style.fill,
+            n.get_cell_style(0, 2, 6).unwrap().fill
+        );
+        conditional_rule(&mut n, &a, None).unwrap();
+        assert_eq!(n.get_conditional_formatting_list(0).unwrap().len(), 1);
+    }
+}
