@@ -4,7 +4,15 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Prueba la versión 0.4.0
+## Novedades de la versión 0.5.0
+
+- **Abrir libros.** La lectura de XLSX, CSV y TSV, el cálculo inicial y la preparación de filtros se ejecutan en segundo plano. Puedes seguir trabajando en las otras ventanas. **Cancelar** cierra el progreso y descarta el resultado. Si IronCalc está procesando una etapa, el trabajo termina en el siguiente punto de cancelación.
+- **Recuperar cambios.** Cada 15 segundos se revisan los libros modificados. Sheets prepara una copia local de las ediciones confirmadas y conserva la anterior hasta que termina de escribir la nueva. Tras un cierre inesperado, vuelve a abrir Sheets o usa **Archivo → Recuperar**. Abre la copia y guárdala con otro nombre. **Más tarde** la deja disponible.
+- **Medir el recálculo.** Pulsa **F9** en la cuadrícula o usa **Fórmulas → Recalcular**. La barra de estado indica cuánto tardó el motor en milisegundos.
+
+Las copias se guardan como XLSX en `$XDG_DATA_HOME/helion-sheets/recovery` (normalmente `~/.local/share/helion-sheets/recovery`). Son locales y tienen los mismos límites de compatibilidad que el guardado XLSX. Guardar el libro o descartar sus cambios elimina la copia correspondiente. Exportar CSV la conserva. Una edición todavía en curso o posterior a la última copia completa puede perderse.
+
+## Panel de ventas
 
 Abre **Archivo → Panel de ventas** o descarga [Ventas.xlsx](Ventas.xlsx). Cambia D3 de 6 a 10. El importe de F3 pasa de 450 a 750, la barra de datos se alarga y ambos gráficos se actualizan. Pulsa Ctrl+Z para volver al valor inicial.
 
@@ -56,6 +64,7 @@ Los gestos de referencia y relleno operan en la hoja actual. Para hacer referenc
 | Teclas | Acción |
 | --- | --- |
 | Ctrl+N / O / S / Mayús+S | Nuevo, abrir, guardar, guardar como |
+| F9 | Recalcular el libro y mostrar el tiempo |
 | F2 o doble clic | Editar dentro de la celda |
 | Intro / Tab / Esc | Confirmar y bajar, avanzar, cancelar |
 | Mayús + flechas | Extender selección |
@@ -67,7 +76,7 @@ Los gestos de referencia y relleno operan en la hoja actual. Para hacer referenc
 
 ## Alcance de la compatibilidad
 
-Al abrir un archivo externo, el primer guardado requiere una copia. Conserva el original y revisa el resultado antes de usarlo en producción. No se garantiza la conservación de formatos complejos, gráficos, tablas dinámicas ni funciones exclusivas de Excel. XLS y XLSM quedan fuera de esta versión. El CSV pierde estilos y fórmulas. Las operaciones masivas con rangos, incluido el intercambio CSV, tienen un límite de 250.000 celdas. Los libros grandes pueden bloquear la interfaz durante la carga y el recálculo.
+Al abrir un archivo externo, el primer guardado requiere una copia. Conserva el original y revisa el resultado antes de usarlo en producción. No se garantiza la conservación de formatos complejos, gráficos, tablas dinámicas ni funciones exclusivas de Excel. XLS y XLSM quedan fuera de esta versión. El CSV pierde estilos y fórmulas. Las operaciones masivas con rangos, incluido el intercambio CSV, tienen un límite de 250.000 celdas. El guardado manual, el recálculo con F9 y la captura en memoria para la recuperación pueden causar pausas en libros grandes.
 
 ## Helion Core
 
