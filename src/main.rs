@@ -5,6 +5,7 @@ mod files;
 mod grid;
 mod install;
 mod records;
+mod recovery;
 mod ribbon;
 mod styles;
 mod tools;
@@ -33,6 +34,7 @@ struct Ui {
     original: Option<PathBuf>,
     stamp: RefCell<Option<String>>,
     dirty: Cell<bool>,
+    recovery: recovery::Recovery,
     title: Label,
     grid: DrawingArea,
     h: Adjustment,
@@ -132,7 +134,7 @@ impl Ui {
                 self.error(&e);
                 return false;
             }
-            self.dirty.set(true);
+            self.modified();
             m.record(1);
         }
         drop(m);
@@ -252,7 +254,7 @@ impl Ui {
         }
         drop(m);
         if result.is_ok() {
-            self.dirty.set(true)
+            self.modified()
         }
         self.refresh();
         if let Err(e) = result {
@@ -345,7 +347,7 @@ impl Ui {
         text
     }
 }
-fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<Ui> {
+fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> {
     let win = ApplicationWindow::builder()
         .application(app)
         .icon_name(ID)
@@ -363,13 +365,7 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
     )));
     logo.set_pixel_size(30);
     bar.pack_start(&logo);
-    let first = book
-        .get_worksheets_properties()
-        .iter()
-        .position(|s| s.state.eq_ignore_ascii_case("visible"))
-        .unwrap_or(0) as u32;
-    let _ = book.set_selected_sheet(first);
-    book.refilter();
+    let first = book.get_selected_sheet();
     let u = Rc::new(Ui {
         win: win.clone(),
         book: RefCell::new(book),
@@ -377,6 +373,7 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
         original: source,
         stamp: Default::default(),
         dirty: Default::default(),
+        recovery: Default::default(),
         title: label(""),
         grid: DrawingArea::builder()
             .focusable(true)
@@ -509,6 +506,7 @@ fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<
         },
     );
     u.wire();
+    recovery::watch(&u);
     u.tabs();
     u.refresh();
     if u.original.is_some() {
@@ -540,7 +538,8 @@ fn main() {
         );
     });
     app.connect_activate(|a| {
-        build(a, empty(), None);
+        let u = build(a, empty(), None);
+        recovery::offer(&u);
     });
     app.connect_open(|a, files, _| {
         for f in files {
@@ -872,6 +871,7 @@ fn editor_smoke() {
     settle();
     assert_eq!(u.hit(65., 40.), (1, 1));
     assert_eq!(u.hit(210., 75.), (7, 5));
+    recovery::smoke(&app, &u, settle);
     u.allow_close.set(true);
     u.win.close();
     assert!(OPEN.with_borrow(|v| v.is_empty()));
