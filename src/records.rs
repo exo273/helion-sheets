@@ -1,5 +1,6 @@
 use super::*;
 use ironcalc::base::{UserModel, expressions::types::CellReferenceIndex};
+use std::sync::Arc;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
@@ -108,7 +109,7 @@ pub struct Settings {
     pub rules: Vec<(Block, Rule)>,
     pub filter: Option<Filter>,
 }
-type Meta = Rc<BTreeMap<u32, Settings>>;
+type Meta = Arc<BTreeMap<u32, Settings>>;
 struct Step {
     ops: usize,
     meta: Meta,
@@ -144,8 +145,21 @@ impl Book {
             hidden: Default::default(),
         }
     }
+    // Copy cells once on the GTK thread. Rebuild formula state and compress off-thread.
+    pub fn snapshot(&self) -> impl FnOnce() -> Res<Vec<u8>> + Send + 'static {
+        let workbook = self.get_model().workbook.clone();
+        let meta = self.meta.clone();
+        move || {
+            let mut copy = Book::new(UserModel::from_model(ironcalc::base::Model::from_workbook(
+                workbook, "es",
+            )?));
+            copy.meta = meta;
+            copy.evaluate();
+            encode(&copy)
+        }
+    }
     pub fn forget(&mut self, id: u32) {
-        Rc::make_mut(&mut self.meta).remove(&id);
+        Arc::make_mut(&mut self.meta).remove(&id);
     }
     pub fn id(&self, s: u32) -> u32 {
         self.get_model().workbook.worksheets[s as usize].sheet_id
@@ -162,7 +176,7 @@ impl Book {
     }
     pub fn settings_mut(&mut self, s: u32) -> &mut Settings {
         let id = self.id(s);
-        Rc::make_mut(&mut self.meta).entry(id).or_default()
+        Arc::make_mut(&mut self.meta).entry(id).or_default()
     }
     // Validate the whole destination before starting an undoable fill.
     fn check_fill(&self, src: &Area, to: i32, vertical: bool) -> Res<()> {
