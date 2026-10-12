@@ -32,4 +32,30 @@ impl Draft {
         let raw = fs::read(self.0.join("source")).ok()?;
         (!raw.is_empty()).then(|| PathBuf::from(std::ffi::OsString::from_vec(raw)))
     }
+    fn prepare(&self, source: Option<PathBuf>, bytes: &[u8]) -> std::io::Result<()> {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.0)?;
+        for (name, data) in [
+            (
+                "source.tmp",
+                source
+                    .as_deref()
+                    .map(|p| p.as_os_str().as_bytes())
+                    .unwrap_or_default(),
+            ),
+            ("pending", bytes),
+        ] {
+            let mut file = fs::OpenOptions::new()
+                .mode(0o600)
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(self.0.join(name))?;
+            file.write_all(data)?;
+            file.sync_all()?;
+        }
+        Ok(())
+    }
 }
