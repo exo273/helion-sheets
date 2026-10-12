@@ -58,4 +58,32 @@ impl Draft {
         }
         Ok(())
     }
+    fn publish(&self) -> std::io::Result<()> {
+        fs::rename(self.0.join("source.tmp"), self.0.join("source"))?;
+        fs::rename(self.0.join("pending"), self.file())
+    }
+    fn remove(&self) {
+        for name in ["Libro.xlsx", "source", "pending", "source.tmp"] {
+            let _ = fs::remove_file(self.0.join(name));
+        }
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+#[derive(Default)]
+pub struct Recovery {
+    draft: RefCell<Option<Draft>>,
+    revision: Cell<u64>,
+    saved: Cell<u64>,
+    busy: Cell<bool>,
+}
+impl Recovery {
+    pub fn adopt(&self, d: Draft) {
+        self.draft.replace(Some(d));
+    }
+    pub fn clear(&self) {
+        if let Some(d) = self.draft.take() {
+            d.remove()
+        }
+        self.saved.set(self.revision.get());
+    }
 }
