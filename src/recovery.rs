@@ -92,4 +92,43 @@ impl Ui {
         self.dirty.set(true);
         self.recovery.revision.set(self.recovery.revision.get() + 1);
     }
+    pub fn backup(self: &Rc<Self>) {
+        let state = &self.recovery;
+        let version = state.revision.get();
+        if !self.dirty.get() || version == state.saved.get() || state.busy.replace(true) {
+            return;
+        }
+        let d = state
+            .draft
+            .borrow_mut()
+            .get_or_insert_with(Draft::new)
+            .clone();
+        let source = self.path.borrow().clone().or_else(|| self.original.clone());
+        let snapshot = self.book.borrow().snapshot();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let copy = d.clone();
+            let prepared = gio::spawn_blocking(move || {
+                let bytes = snapshot()?;
+                copy.prepare(source, &bytes).map_err(|e| e.to_string())
+            })
+            .await
+            .unwrap_or_else(|_| Err("Falló la creación de la copia".into()));
+            let Some(u) = weak.upgrade() else {
+                d.remove();
+                return;
+            };
+            let state = &u.recovery;
+            state.busy.set(false);
+            // A manual save or discard invalidates an in-flight backup.
+            if state.draft.borrow().as_ref() != Some(&d) {
+                d.remove();
+                return;
+            }
+            match prepared.and_then(|_| d.publish().map_err(|e| e.to_string())) {
+                Ok(()) => state.saved.set(version),
+                Err(e) => u.error(&format!("No se pudo crear la copia de recuperación · {e}")),
+            }
+        });
+    }
 }
