@@ -87,3 +87,9 @@ impl Recovery {
         self.saved.set(self.revision.get());
     }
 }
+impl Ui {
+    pub fn modified(&self) {
+        self.dirty.set(true);
+        self.recovery.revision.set(self.recovery.revision.get() + 1);
+    }
+}
