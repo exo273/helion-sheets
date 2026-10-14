@@ -132,3 +132,16 @@ impl Ui {
         });
     }
 }
+pub fn watch(u: &Rc<Ui>) {
+    let weak = Rc::downgrade(u);
+    glib::timeout_add_local(Duration::from_secs(15), move || {
+        let Some(u) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        if !u.win.is_visible() {
+            return glib::ControlFlow::Break;
+        }
+        u.backup();
+        glib::ControlFlow::Continue
+    });
+}
