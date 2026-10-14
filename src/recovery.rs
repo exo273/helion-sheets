@@ -145,3 +145,18 @@ pub fn watch(u: &Rc<Ui>) {
         glib::ControlFlow::Continue
     });
 }
+fn pending() -> Vec<Draft> {
+    let mut drafts = vec![];
+    if let Ok(files) = fs::read_dir(data().join("recovery")) {
+        for entry in files.flatten() {
+            let d = Draft(entry.path());
+            if entry.file_type().is_ok_and(|t| t.is_dir()) && d.available() {
+                drafts.push(d);
+            }
+        }
+    }
+    drafts.sort_by_cached_key(|d| {
+        std::cmp::Reverse(fs::metadata(d.file()).and_then(|m| m.modified()).ok())
+    });
+    drafts
+}
