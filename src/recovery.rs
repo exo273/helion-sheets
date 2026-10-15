@@ -161,3 +161,8 @@ fn pending() -> Vec<Draft> {
     drafts
 }
 thread_local! {static OFFERED:Cell<bool>=const{Cell::new(false)};}
+pub fn offer(u: &Rc<Ui>) {
+    if !OFFERED.with(|v| v.replace(true)) && !pending().is_empty() {
+        show(u)
+    }
+}
