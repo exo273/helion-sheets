@@ -160,3 +160,4 @@ fn pending() -> Vec<Draft> {
     });
     drafts
 }
+thread_local! {static OFFERED:Cell<bool>=const{Cell::new(false)};}
