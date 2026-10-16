@@ -166,3 +166,63 @@ pub fn offer(u: &Rc<Ui>) {
         show(u)
     }
 }
+pub fn show(u: &Rc<Ui>) {
+    let drafts = pending();
+    if drafts.is_empty() {
+        u.alert("No hay libros pendientes de recuperación.");
+        return;
+    }
+    let (dialog, panel) = tools::dialog(u, "Recuperar libros");
+    panel.append(&Label::new(Some(
+        "Abre una copia y guárdala con otro nombre.",
+    )));
+    let list = Row::new(Vertical, 6);
+    for d in drafts {
+        let src = d.source();
+        let name = src
+            .as_ref()
+            .and_then(|p| p.file_name()?.to_str())
+            .unwrap_or("Sin título");
+        let date = fs::metadata(d.file())
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|t| glib::DateTime::from_unix_local(t.as_secs() as i64).ok())
+            .and_then(|t| t.format("%d/%m/%Y   %H:%M:%S").ok())
+            .unwrap_or_default();
+        let item = Row::new(Vertical, 3);
+        let title = label(name);
+        title.add_css_class("heading");
+        title.set_max_width_chars(42);
+        item.append(&title);
+        item.append(&label(&date));
+        let b = Button::builder().child(&item).build();
+        let app = u.app();
+        let weak = dialog.downgrade();
+        b.connect_clicked(move |_| {
+            if let Some(w) = weak.upgrade() {
+                w.close()
+            }
+            if d.available() {
+                files::start(&app, d.file(), Some(d.clone()));
+            }
+        });
+        list.append(&b);
+    }
+    panel.append(
+        &gtk::ScrolledWindow::builder()
+            .propagate_natural_height(true)
+            .max_content_height(350)
+            .child(&list)
+            .build(),
+    );
+    let later = Button::with_label("Más tarde");
+    let weak = dialog.downgrade();
+    later.connect_clicked(move |_| {
+        if let Some(w) = weak.upgrade() {
+            w.close()
+        }
+    });
+    panel.append(&later);
+    dialog.present()
+}
