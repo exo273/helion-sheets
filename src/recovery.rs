@@ -226,3 +226,58 @@ pub fn show(u: &Rc<Ui>) {
     panel.append(&later);
     dialog.present()
 }
+
+#[cfg(test)]
+pub fn smoke(app: &adw::Application, u: &Rc<Ui>, settle: fn()) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Ventas.xlsx");
+    let count = || OPEN.with_borrow(|o| o.len());
+    let before = count();
+    let window = files::start(app, path.clone(), None);
+    window.close();
+    settle();
+    assert_eq!(count(), before);
+    files::open(app, path.clone());
+    for _ in 0..10 {
+        settle();
+        if count() > before {
+            break;
+        }
+    }
+    let imported = OPEN.with_borrow(|o| o.last().unwrap().clone());
+    assert_eq!(imported.original, Some(path.clone()));
+    imported.action("Recalcular");
+    assert!(imported.status.text().contains("ms"));
+    imported.win.close();
+    assert_eq!(count(), before);
+    u.modified();
+    u.backup();
+    let abandoned = u.recovery.draft.borrow().clone().unwrap();
+    u.recovery.clear();
+    settle();
+    assert!(!abandoned.file().exists());
+    u.modified();
+    u.backup();
+    for _ in 0..10 {
+        settle();
+        if !u.recovery.busy.get() {
+            break;
+        }
+    }
+    let d = u.recovery.draft.take().unwrap();
+    assert!(pending().contains(&d));
+    files::start(app, d.file(), Some(d.clone()));
+    for _ in 0..10 {
+        settle();
+        if count() > before {
+            break;
+        }
+    }
+    assert_eq!(count(), before + 1);
+    let restored = OPEN.with_borrow(|o| o.last().unwrap().clone());
+    assert!(restored.dirty.get());
+    assert_eq!(restored.book.borrow().settings(0).unwrap().charts.len(), 2);
+    assert!(!pending().contains(&d));
+    restored.allow_close.set(true);
+    restored.win.close();
+    assert!(!d.file().exists());
+}
