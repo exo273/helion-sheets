@@ -281,3 +281,29 @@ pub fn smoke(app: &adw::Application, u: &Rc<Ui>, settle: fn()) {
     restored.win.close();
     assert!(!d.file().exists());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn draft_keeps_previous_until_published() {
+        let d = Draft(std::env::temp_dir().join(glib::uuid_string_random().as_str()));
+        let mut m = overview().unwrap();
+        let original = PathBuf::from("Árbol.xlsx");
+        let snapshot = m.snapshot();
+        m.set_user_input(0, 3, 4, "10").unwrap();
+        d.prepare(Some(original.clone()), &snapshot().unwrap())
+            .unwrap();
+        d.publish().unwrap();
+        assert_eq!(d.source(), Some(original));
+        d.prepare(None, &m.snapshot()().unwrap()).unwrap();
+        let read = || decode(&fs::read(d.file()).unwrap()).unwrap();
+        let n = read();
+        assert_eq!(n.settings(0).unwrap().charts.len(), 2);
+        assert_eq!(n.get_cell_content(0, 3, 4).unwrap(), "6");
+        d.publish().unwrap();
+        assert_eq!(read().get_cell_content(0, 3, 4).unwrap(), "10");
+        d.remove();
+        assert!(!d.0.exists());
+    }
+}
