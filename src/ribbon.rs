@@ -128,6 +128,7 @@ const TABS: &[(&str, &[&str])] = &[
             "Guardar",
             "Guardar como",
             "Exportar CSV",
+            "Recuperar",
             "|",
             "Presupuesto de ejemplo",
             "Pedidos de ejemplo",
@@ -561,7 +562,7 @@ impl Ui {
                     .min(m.get_worksheets_properties().len() as u32 - 1);
                 drop(m);
                 self.clip.take();
-                self.dirty.set(true);
+                self.modified();
                 if next != s || k.ends_with("hoja") {
                     self.switch(next)
                 } else {
@@ -726,9 +727,19 @@ impl Ui {
                 "Máximo" => "MAX",
                 _ => "MIN",
             }),
+            "Recuperar" => recovery::show(self),
             "Recalcular" => {
-                self.book.borrow_mut().evaluate();
-                self.refresh()
+                let now = std::time::Instant::now();
+                let mut m = self.book.borrow_mut();
+                m.evaluate();
+                let elapsed = now.elapsed();
+                m.refilter();
+                drop(m);
+                self.refresh();
+                self.error(&format!(
+                    "Recálculo   ·   {:.2} ms",
+                    elapsed.as_secs_f64() * 1000.
+                ))
             }
             "Buscar" => self.prompt("Buscar en la hoja", "", |u, q| {
                 let m = u.book.borrow();
