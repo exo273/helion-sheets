@@ -208,7 +208,7 @@ impl Ui {
             records::sort(&mut m, &a, &keys)?;
             m.record(1);
             drop(m);
-            u.dirty.set(true);
+            u.modified();
             u.refresh();
             Ok(())
         })
