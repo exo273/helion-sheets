@@ -262,7 +262,7 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
     }
     Ok(())
 }
-pub fn read(m: &mut Book, bytes: &[u8]) -> Res<()> {
+pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Res<()> {
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     let mut read = |name: &str| -> Res<String> {
         let mut t = String::new();
@@ -282,6 +282,7 @@ pub fn read(m: &mut Book, bytes: &[u8]) -> Res<()> {
         .enumerate()
         .take(m.get_worksheets_properties().len())
     {
+        stage("Cargando filtros y gráficos…")?;
         let Some(id) = sheet.attributes().find(|a| a.name() == "id") else {
             continue;
         };
@@ -306,6 +307,13 @@ pub fn read(m: &mut Book, bytes: &[u8]) -> Res<()> {
         }
     }
     m.loaded();
+    let first = m
+        .get_worksheets_properties()
+        .iter()
+        .position(|s| s.state.eq_ignore_ascii_case("visible"))
+        .unwrap_or(0) as u32;
+    let _ = m.set_selected_sheet(first);
     m.refilter();
+
     Ok(())
 }
