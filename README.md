@@ -4,7 +4,20 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Novedades de la versión 0.5.0
+## Impresión y PDF en la versión 0.6.0
+
+Abre **Archivo → Panel de ventas**, pulsa **Ctrl+P** en la cuadrícula y cambia la orientación a **Horizontal**. Revisa la vista previa y elige **Exportar PDF** o **Imprimir** para abrir el diálogo del sistema.
+
+![Vista previa de impresión en A4 horizontal](impresion.png)
+
+- **Alcance.** Elige la hoja activa o la selección. Para conservar un rango rectangular en XLSX, selecciona las celdas y pulsa **Archivo → Área de impresión**. Se usará al abrir la vista previa. **Quitar área** elimina esa preferencia. Ambas acciones admiten deshacer.
+- **Papel.** A4, Carta, Legal, Oficio, A3 o A5, en vertical u horizontal. Márgenes de 7, 15 o 25 mm. Puedes ajustar al ancho, usar el tamaño real o reducir el contenido a una página.
+- **Paginación.** Usa las flechas para navegar. Puedes repetir la primera fila visible del rango, numerar las páginas e incluir cuadrícula y gráficos. Se omiten las filas ocultas por filtros.
+- **Gráficos.** La hoja activa amplía el espacio para incluirlos. La selección y el área guardada recortan los gráficos al rango y solo incluyen aquellos cuya esquina superior izquierda queda dentro. Si una figura cruza un salto de página, prueba **Una página**.
+
+Se admite un área por hoja, hasta dos millones de celdas y 2000 páginas por operación. Los ajustes de papel, escala y presentación se eligen para cada impresión. No se guardan con el área en XLSX.
+
+## Apertura y recuperación
 
 - **Abrir libros.** La lectura de XLSX, CSV y TSV, el cálculo inicial y la preparación de filtros se ejecutan en segundo plano. Puedes seguir trabajando en las otras ventanas. **Cancelar** cierra el progreso y descarta el resultado. Si IronCalc está procesando una etapa, el trabajo termina en el siguiente punto de cancelación.
 - **Recuperar cambios.** Cada 15 segundos se revisan los libros modificados. Sheets prepara una copia local de las ediciones confirmadas y conserva la anterior hasta que termina de escribir la nueva. Tras un cierre inesperado, vuelve a abrir Sheets o usa **Archivo → Recuperar**. Abre la copia y guárdala con otro nombre. **Más tarde** la deja disponible.
@@ -64,6 +77,7 @@ Los gestos de referencia y relleno operan en la hoja actual. Para hacer referenc
 | Teclas | Acción |
 | --- | --- |
 | Ctrl+N / O / S / Mayús+S | Nuevo, abrir, guardar, guardar como |
+| Ctrl+P | Abrir la vista previa de impresión y PDF |
 | F9 | Recalcular el libro y mostrar el tiempo |
 | F2 o doble clic | Editar dentro de la celda |
 | Intro / Tab / Esc | Confirmar y bajar, avanzar, cancelar |
