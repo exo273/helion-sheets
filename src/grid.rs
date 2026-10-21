@@ -6,7 +6,7 @@ pub(super) use interactions::Gesture;
 use ironcalc::base::types::{Color, HorizontalAlignment as Align};
 const X: f64 = 52.;
 const Y: f64 = 29.;
-type Axis = Vec<(i32, f64, f64)>;
+pub(crate) type Axis = Vec<(i32, f64, f64)>;
 fn axis(
     start: i32,
     frozen: i32,
@@ -227,11 +227,15 @@ impl Ui {
     }
     fn draw(&self, cr: &Context) {
         let (cols, rows) = self.axes();
+        self.paint_grid(cr, cols, rows, None);
+    }
+    pub fn paint_grid(&self, cr: &Context, cols: Axis, rows: Axis, print_lines: Option<bool>) {
+        let screen = print_lines.is_none();
         let m = self.book.borrow();
         let s = self.sheet.get();
-        let z = self.zoom.get();
+        let z = if screen { self.zoom.get() } else { 1. };
         let a = self.area();
-        let dark = adw::StyleManager::default().is_dark();
+        let dark = screen && adw::StyleManager::default().is_dark();
         let (paper, fg, head, lines, sel, accent) = if dark {
             (
                 "#202225", "#e8eaec", "#292c2f", "#393c40", "#164b41", "#39d7a7",
@@ -242,7 +246,9 @@ impl Ui {
             )
         };
         color(cr, paper);
-        let _ = cr.paint();
+        if screen {
+            let _ = cr.paint();
+        }
         let layout = pangocairo::functions::create_layout(cr);
         layout.set_single_paragraph_mode(true);
         let print = |txt: &str,
@@ -292,22 +298,24 @@ impl Ui {
         let mut selected = None;
         for &(row, y, h) in &rows {
             let inrow = row >= a.row && row < a.row + a.height;
-            color(cr, if inrow { sel } else { head });
-            rect(cr, 0., y, X, h);
-            color(cr, if inrow { accent } else { fg });
-            print(
-                &row.to_string(),
-                0.,
-                y,
-                X,
-                h,
-                1,
-                "Sans",
-                12.,
-                inrow,
-                false,
-                false,
-            );
+            if screen {
+                color(cr, if inrow { sel } else { head });
+                rect(cr, 0., y, X, h);
+                color(cr, if inrow { accent } else { fg });
+                print(
+                    &row.to_string(),
+                    0.,
+                    y,
+                    X,
+                    h,
+                    1,
+                    "Sans",
+                    12.,
+                    inrow,
+                    false,
+                    false,
+                );
+            }
             for &(col, x, w) in &cols {
                 let mut width = w;
                 let mut height = h;
@@ -364,12 +372,13 @@ impl Ui {
                         start > end,
                     );
                 }
-                if self.gridlines.get() {
+                if print_lines.unwrap_or(self.gridlines.get()) {
                     color(cr, lines);
                     rect(cr, x + width - 1., y, 1., height);
                     rect(cr, x, y + height - 1., width, 1.);
                 }
-                if inrow
+                if screen
+                    && inrow
                     && col >= a.column
                     && col < a.column + a.width
                     && self.anchor.get() != (row, col)
@@ -384,7 +393,8 @@ impl Ui {
                     .settings(s)
                     .and_then(|d| d.filter.as_ref())
                     .filter(|f| r == f.block.top && f.block.contains(r, c));
-                if width >= 24.
+                if screen
+                    && width >= 24.
                     && (filter.is_some() || matches!(m.rule(s, r, c), Some(records::Rule::List(_))))
                 {
                     let active = filter.is_some_and(|f| f.keep.contains_key(&c));
@@ -455,6 +465,9 @@ impl Ui {
                     f.u,
                 );
             }
+        }
+        if !screen {
+            return;
         }
         for &(c, x, w) in &cols {
             let on = c >= a.column && c < a.column + a.width;
@@ -650,6 +663,7 @@ impl Ui {
         if ctrl {
             let a = match k.to_lower() {
                 K::l if shift => "Filtro",
+                K::p => "Imprimir",
                 K::s if shift => "Guardar como",
                 K::s => "Guardar",
                 K::o => "Abrir",
