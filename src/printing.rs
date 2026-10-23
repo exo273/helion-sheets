@@ -17,3 +17,25 @@ fn parse_area(t: &str, s: u32) -> Option<Area> {
     let (x, y) = parse(b)?;
     (x >= r && y >= c).then(|| area(s, r, c, x - r + 1, y - c + 1))
 }
+fn set_area(m: &mut Book, a: &Area, clear: bool) -> Res<()> {
+    let s = a.sheet;
+    let scope = Some(s);
+    if clear {
+        return m.delete_defined_name(NAME, scope);
+    }
+    let name = m.get_model().workbook.worksheets[s as usize]
+        .name
+        .replace(char::from(39), "''");
+    let range = format!(
+        "'{name}'!${}${}:${}${}",
+        col(a.column),
+        a.row,
+        col(a.column + a.width - 1),
+        a.row + a.height - 1
+    );
+    if defined(m, s).is_some() {
+        m.update_defined_name(NAME, scope, NAME, scope, &range)
+    } else {
+        m.new_defined_name(NAME, scope, &range)
+    }
+}
