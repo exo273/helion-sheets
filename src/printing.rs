@@ -53,3 +53,7 @@ fn print_range() {
     set_area(&mut m, &a, true).unwrap();
     assert!(defined(&m, 0).is_none());
 }
+
+use grid::Axis;
+use gtk::cairo::Context;
+const MM: f64 = 72. / 25.4;
