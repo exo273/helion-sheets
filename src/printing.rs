@@ -39,3 +39,17 @@ fn set_area(m: &mut Book, a: &Area, clear: bool) -> Res<()> {
         m.new_defined_name(NAME, scope, &range)
     }
 }
+
+#[test]
+fn print_range() {
+    let mut m = overview().unwrap();
+    let a = area(0, 2, 1, 8, 5);
+    set_area(&mut m, &a, false).unwrap();
+    let mut m = decode(&encode(&m).unwrap()).unwrap();
+    let t = defined(&m, 0).unwrap();
+    eprintln!("área {t}");
+    assert_eq!(Block::from(&parse_area(&t, 0).unwrap()), Block::from(&a));
+    set_area(&mut m, &area(0, 1, 1, 2, 2), false).unwrap();
+    set_area(&mut m, &a, true).unwrap();
+    assert!(defined(&m, 0).is_none());
+}
