@@ -57,3 +57,11 @@ fn print_range() {
 use grid::Axis;
 use gtk::cairo::Context;
 const MM: f64 = 72. / 25.4;
+const PAPER: [(&str, f64, f64); 6] = [
+    ("A4", 210., 297.),
+    ("Carta", 215.9, 279.4),
+    ("Legal", 215.9, 355.6),
+    ("Oficio", 215.9, 330.2),
+    ("A3", 297., 420.),
+    ("A5", 148., 210.),
+];
