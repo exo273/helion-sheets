@@ -65,3 +65,14 @@ const PAPER: [(&str, f64, f64); 6] = [
     ("A3", 297., 420.),
     ("A5", 148., 210.),
 ];
+#[derive(Default, Clone, Copy)]
+struct Options {
+    paper: usize,
+    landscape: bool,
+    margin: f64,
+    fit: u32,
+    lines: bool,
+    repeat: bool,
+    numbers: bool,
+    charts: bool,
+}
