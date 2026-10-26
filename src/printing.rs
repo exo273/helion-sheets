@@ -76,3 +76,8 @@ struct Options {
     numbers: bool,
     charts: bool,
 }
+struct Band {
+    origin: f64,
+    len: f64,
+    cells: Axis,
+}
