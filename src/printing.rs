@@ -81,3 +81,35 @@ struct Band {
     len: f64,
     cells: Axis,
 }
+fn bands(cells: Axis, total: f64, limit: f64) -> Vec<Band> {
+    let mut out = vec![];
+    let mut origin = 0.;
+    let mut current = vec![];
+    for (i, start, size) in cells {
+        if start + size - origin > limit + 0.0001 && !current.is_empty() {
+            out.push(Band {
+                origin,
+                len: start - origin,
+                cells: std::mem::take(&mut current),
+            });
+            origin = start;
+        }
+        current.push((i, start - origin, size));
+    }
+    while total - origin > limit + 0.0001 {
+        out.push(Band {
+            origin,
+            len: limit,
+            cells: std::mem::take(&mut current),
+        });
+        origin += limit;
+    }
+    if total > origin {
+        out.push(Band {
+            origin,
+            len: total - origin,
+            cells: current,
+        });
+    }
+    out
+}
