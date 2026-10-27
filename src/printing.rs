@@ -113,3 +113,15 @@ fn bands(cells: Axis, total: f64, limit: f64) -> Vec<Band> {
     }
     out
 }
+fn dimensions(from: i32, to: i32, dim: impl Fn(i32) -> f64) -> (Axis, f64) {
+    let mut cells = vec![];
+    let mut pos = 0.;
+    for i in from..=to {
+        let size = dim(i).round();
+        if size > 0. && size.is_finite() {
+            cells.push((i, pos, size));
+            pos += size;
+        }
+    }
+    (cells, pos)
+}
