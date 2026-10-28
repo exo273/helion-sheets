@@ -128,3 +128,13 @@ fn dimensions(from: i32, to: i32, dim: impl Fn(i32) -> f64) -> (Axis, f64) {
 fn offset(axis: &Axis, n: i32) -> Option<f64> {
     axis.get(axis.partition_point(|x| x.0 < n)).map(|x| x.1)
 }
+struct Plan {
+    opt: Options,
+    w: f64,
+    h: f64,
+    k: f64,
+    x: Vec<Band>,
+    y: Vec<Band>,
+    header: Option<(i32, f64, f64)>,
+    objects: Vec<(usize, f64, f64)>,
+}
