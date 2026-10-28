@@ -125,3 +125,6 @@ fn dimensions(from: i32, to: i32, dim: impl Fn(i32) -> f64) -> (Axis, f64) {
     }
     (cells, pos)
 }
+fn offset(axis: &Axis, n: i32) -> Option<f64> {
+    axis.get(axis.partition_point(|x| x.0 < n)).map(|x| x.1)
+}
