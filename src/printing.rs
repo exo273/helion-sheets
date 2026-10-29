@@ -228,4 +228,62 @@ impl Plan {
             objects,
         })
     }
+    fn count(&self) -> usize {
+        self.x.len() * self.y.len()
+    }
+    fn draw(&self, u: &Ui, c: &Context, n: usize) {
+        let x = &self.x[n / self.y.len()];
+        let y = &self.y[n % self.y.len()];
+        let _ = c.save();
+        c.rectangle(0., 0., self.w, self.h);
+        c.clip();
+        c.set_source_rgb(1., 1., 1.);
+        let _ = c.paint();
+        if self.opt.numbers {
+            let l = pangocairo::functions::create_layout(c);
+            l.set_font_description(Some(&gtk::pango::FontDescription::from_string("Sans 10px")));
+            l.set_text(&format!("{}   /   {}", n + 1, self.count()));
+            grid::color(c, "#53616a");
+            c.move_to(
+                (self.w - l.pixel_size().0 as f64) / 2.,
+                self.h - self.opt.margin - 10.,
+            );
+            pangocairo::functions::show_layout(c, &l);
+        }
+        c.translate(self.opt.margin, self.opt.margin);
+        c.scale(self.k, self.k);
+        let head = self.header.map_or(0., |v| v.2);
+        let mut rows: Axis = self.header.into_iter().collect();
+        rows.extend(y.cells.iter().map(|&(i, pos, h)| (i, pos + head, h)));
+        if !rows.is_empty() && !x.cells.is_empty() {
+            u.paint_grid(c, x.cells.clone(), rows, Some(self.opt.lines));
+        }
+        let start = if n.is_multiple_of(self.y.len()) {
+            0.
+        } else {
+            head
+        };
+        c.rectangle(0., start, x.len, y.len + head - start);
+        c.clip();
+        let m = u.book.borrow();
+        let s = u.sheet.get();
+        if let Some(d) = m.settings(s) {
+            for &(i, left, top) in &self.objects {
+                let dx = left - x.origin;
+                let dy = top - y.origin;
+                if dx < x.len
+                    && dy < y.len + head
+                    && dx + charts::W > 0.
+                    && dy + charts::H > start
+                    && let Some(ch) = d.charts.get(i)
+                {
+                    let _ = c.save();
+                    c.translate(dx, dy);
+                    charts::render(c, ch, &ch.points(&m, s, true));
+                    let _ = c.restore();
+                }
+            }
+        }
+        let _ = c.restore();
+    }
 }
