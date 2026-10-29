@@ -138,3 +138,94 @@ struct Plan {
     header: Option<(i32, f64, f64)>,
     objects: Vec<(usize, f64, f64)>,
 }
+impl Plan {
+    fn new(m: &Book, a: &Area, auto: bool, opt: Options) -> Res<Self> {
+        let s = a.sheet;
+        let mut b = Block::from(a);
+        let charts = m
+            .settings(s)
+            .filter(|_| opt.charts)
+            .map(|d| d.charts.as_slice())
+            .unwrap_or_default();
+        if auto {
+            for ch in charts {
+                b.right = b.right.max(ch.anchor.1);
+                b.bottom = b.bottom.max(ch.anchor.0);
+            }
+        }
+        if i64::from(b.bottom - b.top + 1) * i64::from(b.right - b.left + 1) > 2_000_000 {
+            return Err("Elige un área de hasta dos millones de celdas.".into());
+        }
+        let (cols, mut width) =
+            dimensions(b.left, b.right, |i| m.get_column_width(s, i).unwrap_or(90.));
+        let (mut rows, mut height) = dimensions(b.top, b.bottom, |i| {
+            if m.hidden.contains(&i) {
+                0.
+            } else {
+                m.get_row_height(s, i).unwrap_or(25.)
+            }
+        });
+        if rows.is_empty() || cols.is_empty() {
+            return Err("No hay celdas visibles.".into());
+        }
+        let mut objects = vec![];
+        for (i, ch) in charts.iter().enumerate() {
+            let (r, c) = ch.anchor;
+            if b.contains(r, c)
+                && let (Some(x), Some(y)) = (offset(&cols, c), offset(&rows, r))
+            {
+                objects.push((i, x + 6., y + 6.));
+                if auto {
+                    width = width.max(x + charts::W + 12.);
+                    height = height.max(y + charts::H + 12.);
+                }
+            }
+        }
+        let (_, mut w, mut h) = PAPER[opt.paper];
+        if opt.landscape {
+            std::mem::swap(&mut w, &mut h);
+        }
+        w *= MM;
+        h *= MM;
+        let pw = w - 2. * opt.margin;
+        let ph = h - 2. * opt.margin - if opt.numbers { 18. } else { 0. };
+        let header = (opt.repeat && rows.len() > 1).then(|| rows.remove(0));
+        let head = header.map_or(0., |x| x.2);
+        for row in &mut rows {
+            row.1 -= head;
+        }
+        let max_size = |v: &Axis| v.iter().map(|t| t.2).fold(1., f64::max);
+        let mut k = 0.75_f64
+            .min(pw / max_size(&cols))
+            .min(ph / (head + max_size(&rows)));
+        if opt.fit != 1 {
+            k = k.min(pw / width)
+        }
+        if opt.fit == 2 {
+            k = k.min(ph / height)
+        }
+        if !k.is_finite()
+            || k <= 0.
+            || pw / k < 1.
+            || ph / k - head < 1.
+            || (width * k / pw).ceil().max(1.) * ((height - head) / (ph / k - head)).ceil() > 2004.
+        {
+            return Err("Demasiadas páginas. Reduce el área o ajusta la escala.".into());
+        }
+        let x = bands(cols, width, pw / k);
+        let y = bands(rows, height - head, ph / k - head);
+        if x.is_empty() || y.is_empty() || x.len() * y.len() > 2000 {
+            return Err("Ajusta el área para imprimir entre 1 y 2000 páginas.".into());
+        }
+        Ok(Self {
+            opt,
+            w,
+            h,
+            k,
+            x,
+            y,
+            header,
+            objects,
+        })
+    }
+}
