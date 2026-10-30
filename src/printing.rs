@@ -286,4 +286,30 @@ impl Plan {
         }
         let _ = c.restore();
     }
+    async fn pdf(&self, u: &Ui, window: Option<&gtk::Window>) -> Res<Vec<u8>> {
+        let err = |e: gtk::cairo::Error| e.to_string();
+        let surface =
+            gtk::cairo::PdfSurface::for_stream(self.w, self.h, Vec::<u8>::new()).map_err(err)?;
+        let c = Context::new(&surface).map_err(err)?;
+        for n in 0..self.count() {
+            if let Some(w) = window {
+                w.set_title(Some(&format!(
+                    "Exportando PDF   ·   {} / {}",
+                    n + 1,
+                    self.count()
+                )));
+                glib::timeout_future(std::time::Duration::from_millis(1)).await;
+                if !w.is_visible() {
+                    return Err("Exportación cancelada".into());
+                }
+            }
+            self.draw(u, &c, n);
+            c.show_page().map_err(err)?;
+        }
+        drop(c);
+        let data = surface.finish_output_stream().map_err(|e| e.to_string())?;
+        Ok(*data
+            .downcast::<Vec<u8>>()
+            .map_err(|_| "No se pudo crear el PDF")?)
+    }
 }
