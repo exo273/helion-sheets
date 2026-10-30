@@ -313,3 +313,33 @@ impl Plan {
             .map_err(|_| "No se pudo crear el PDF")?)
     }
 }
+
+#[allow(deprecated)]
+fn operation(u: &Rc<Ui>, plan: Rc<Plan>, current: usize) -> gtk::PrintOperation {
+    let setup = gtk::PageSetup::new();
+    let (name, w, h) = PAPER[plan.opt.paper];
+    setup.set_paper_size(&gtk::PaperSize::new_custom(
+        "helion",
+        name,
+        w,
+        h,
+        gtk::Unit::Mm,
+    ));
+    if plan.opt.landscape {
+        setup.set_orientation(gtk::PageOrientation::Landscape)
+    }
+    let op = gtk::PrintOperation::new();
+    op.set_default_page_setup(Some(&setup));
+    op.set_use_full_page(true);
+    op.set_unit(gtk::Unit::Points);
+    op.set_n_pages(plan.count() as i32);
+    op.set_current_page(current as i32);
+    let ui = u.clone();
+    op.connect_draw_page(move |_, ctx, i| {
+        let c = ctx.cairo_context();
+        let k = (ctx.width() / plan.w).min(ctx.height() / plan.h);
+        c.scale(k, k);
+        plan.draw(&ui, &c, i as usize)
+    });
+    op
+}
