@@ -356,3 +356,43 @@ fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) 
         _ => {}
     }
 }
+async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>) -> Res<()> {
+    let filter = gtk::FileFilter::new();
+    filter.add_suffix("pdf");
+    let name = u.book.borrow().get_worksheets_properties()[u.sheet.get() as usize]
+        .name
+        .clone();
+    let chooser = gtk::FileDialog::builder()
+        .title("Exportar PDF")
+        .initial_name(format!("{name}.pdf"))
+        .default_filter(&filter)
+        .build();
+    let file = match chooser.save_future(Some(&window)).await {
+        Ok(f) => f,
+        Err(e) if e.matches(gtk::DialogError::Dismissed) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut p = file.path().ok_or("Elige una carpeta local")?;
+    if !p.extension().is_some_and(|v| v.eq_ignore_ascii_case("pdf")) {
+        p.as_mut_os_string().push(".pdf");
+        if p.exists() {
+            return Err("Ya existe ese PDF. Elige otro nombre.".into());
+        }
+    }
+    let child = window.child().ok_or("Vista previa cerrada")?;
+    child.set_sensitive(false);
+    let result = plan.pdf(&u, Some(&window)).await;
+    if !window.is_visible() {
+        return Ok(());
+    }
+    window.set_title(Some("Vista previa de impresión"));
+    child.set_sensitive(true);
+    let bytes = result?;
+    gio::File::for_path(p)
+        .replace_contents_future(bytes, None, false, gio::FileCreateFlags::PRIVATE)
+        .await
+        .map_err(|(_, e)| e.to_string())?;
+    u.error(&format!("PDF exportado   ·   {} pág.", plan.count()));
+    window.close();
+    Ok(())
+}
