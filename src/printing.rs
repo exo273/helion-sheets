@@ -343,3 +343,16 @@ fn operation(u: &Rc<Ui>, plan: Rc<Plan>, current: usize) -> gtk::PrintOperation 
     });
     op
 }
+#[allow(deprecated)]
+fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) {
+    let op = operation(u, plan, current);
+    match op.run(gtk::PrintOperationAction::PrintDialog, Some(parent)) {
+        Ok(gtk::PrintOperationResult::Apply) => parent.close(),
+        Err(e) => gtk::AlertDialog::builder()
+            .message("No se pudo imprimir")
+            .detail(e.to_string())
+            .build()
+            .show(Some(parent)),
+        _ => {}
+    }
+}
