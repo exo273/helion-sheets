@@ -396,3 +396,25 @@ async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>) -> Res<()> {
     window.close();
     Ok(())
 }
+
+impl Ui {
+    pub fn set_print_area(&self, clear: bool) {
+        let a = self.area();
+        let mut m = self.book.borrow_mut();
+        if clear && defined(&m, a.sheet).is_none() {
+            self.error("La hoja no tiene área de impresión");
+            return;
+        }
+        if let Err(e) = set_area(&mut m, &a, clear) {
+            self.alert(&e);
+            return;
+        }
+        drop(m);
+        self.changed(1);
+        if clear {
+            self.error("Área de impresión eliminada")
+        } else {
+            self.error(&format!("Área de impresión   ·   {}", range(&a)))
+        }
+    }
+}
