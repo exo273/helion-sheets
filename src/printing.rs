@@ -417,4 +417,238 @@ impl Ui {
             self.error(&format!("Área de impresión   ·   {}", range(&a)))
         }
     }
+    pub fn print_preview(self: &Rc<Self>, pdf: bool) {
+        let s = self.sheet.get();
+        let a = self.area();
+        let (h, w) = dim(&self.book.borrow(), s);
+        let saved = defined(&self.book.borrow(), s);
+        let stored = saved.as_ref().and_then(|t| parse_area(t, s));
+        let (window, body) = tools::dialog(self, "Vista previa de impresión");
+        window.set_resizable(true);
+        window.set_default_size(900, 666);
+        let row = Row::new(Horizontal, 18);
+        body.append(&row);
+        let side = Row::new(Vertical, 8);
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&side)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .hexpand(false)
+            .width_request(258)
+            .vexpand(true)
+            .build();
+        row.append(&scroll);
+        let option = |name: &str, items: &[&str]| {
+            let l = label(name);
+            l.set_xalign(0.);
+            l.add_css_class("heading");
+            side.append(&l);
+            let v = tools::dropdown(items);
+            side.append(&v);
+            v
+        };
+        let mut choices = vec![
+            "Hoja activa".to_string(),
+            format!("Selección · {}", range(&a)),
+        ];
+        if let Some(v) = &stored {
+            choices.push(format!("Área · {}", range(v)))
+        }
+        let scope = option(
+            "Imprimir",
+            &choices.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        if stored.is_some() {
+            scope.set_selected(2)
+        } else if saved.is_some() {
+            side.append(&Label::new(Some("Área múltiple no compatible")));
+        }
+        let paper = option("Papel", &PAPER.map(|(n, _, _)| n));
+        let orient = option("Orientación", &["Vertical", "Horizontal"]);
+        let fit = option("Escala", &["Ajustar al ancho", "Tamaño real", "Una página"]);
+        let margin = option(
+            "Márgenes",
+            &["Normales · 15 mm", "Estrechos · 7 mm", "Amplios · 25 mm"],
+        );
+        let toggle = |text: &str, on| {
+            let v = gtk::CheckButton::with_label(text);
+            v.set_active(on);
+            side.append(&v);
+            v
+        };
+        let lines = toggle("Líneas de cuadrícula", false);
+        let repeat = toggle("Repetir primera fila", false);
+        let numbers = toggle("Numerar páginas", true);
+        let charts = toggle("Incluir gráficos", true);
+        let view = Row::new(Vertical, 8);
+        row.append(&view);
+        let canvas = DrawingArea::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .content_width(275)
+            .content_height(290)
+            .build();
+        view.append(&canvas);
+        let nav = Row::new(Horizontal, 12);
+        nav.set_halign(gtk::Align::Center);
+        view.append(&nav);
+        let prev = button("Página anterior", "go-previous-symbolic");
+        let next = button("Página siguiente", "go-next-symbolic");
+        let counter = label("");
+        nav.append(&prev);
+        nav.append(&counter);
+        nav.append(&next);
+        let foot = Row::new(Horizontal, 8);
+        body.append(&foot);
+        let info = label("");
+        info.set_hexpand(true);
+        info.set_xalign(0.);
+        foot.append(&info);
+        let save = Button::with_label("Exportar PDF");
+        let print = Button::with_label("Imprimir");
+        if pdf {
+            save.add_css_class("suggested-action")
+        } else {
+            print.add_css_class("suggested-action")
+        }
+        foot.append(&save);
+        foot.append(&print);
+        let page = Rc::new(Cell::new(0usize));
+        let state = Rc::new(RefCell::new(None::<Rc<Plan>>));
+        let refresh = {
+            let state = state.clone();
+            let page = page.clone();
+            let canvas = canvas.clone();
+            let next = next.clone();
+            let prev = prev.clone();
+            let save = save.clone();
+            let print = print.clone();
+            Rc::new(move || {
+                let count = state.borrow().as_ref().map_or(0, |p| p.count());
+                let i = page.get();
+                counter.set_text(&format!("{}   /   {}", (i + 1).min(count), count));
+                prev.set_sensitive(i > 0);
+                next.set_sensitive(i + 1 < count);
+                save.set_sensitive(count > 0);
+                print.set_sensitive(count > 0);
+                canvas.queue_draw()
+            })
+        };
+        for (btn, delta) in [(prev, -1isize), (next, 1)] {
+            let weak = Rc::downgrade(&refresh);
+            let page = page.clone();
+            btn.connect_clicked(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    page.set(page.get().saturating_add_signed(delta));
+                    f()
+                }
+            });
+        }
+        let drops = [
+            scope.clone(),
+            paper.clone(),
+            orient.clone(),
+            fit.clone(),
+            margin.clone(),
+        ];
+        let checks = [
+            lines.clone(),
+            repeat.clone(),
+            numbers.clone(),
+            charts.clone(),
+        ];
+        let update = {
+            let u = self.clone();
+            let state = state.clone();
+            let page = page.clone();
+            Rc::new(move || {
+                let opt = Options {
+                    paper: paper.selected() as usize,
+                    landscape: orient.selected() == 1,
+                    fit: fit.selected(),
+                    margin: [15., 7., 25.][margin.selected() as usize] * MM,
+                    lines: lines.is_active(),
+                    repeat: repeat.is_active(),
+                    numbers: numbers.is_active(),
+                    charts: charts.is_active(),
+                };
+                let used = area(s, 1, 1, h, w);
+                let target = match scope.selected() {
+                    1 => &a,
+                    2 => stored.as_ref().unwrap_or(&used),
+                    _ => &used,
+                };
+                let p = Plan::new(&u.book.borrow(), target, scope.selected() == 0, opt);
+                let msg = match &p {
+                    Ok(p) => format!(
+                        "{}   ·   {:.0} × {:.0} mm   ·   {:.1} %",
+                        range(target),
+                        p.w / MM,
+                        p.h / MM,
+                        p.k / 0.0075
+                    ),
+                    Err(e) => e.clone(),
+                };
+                info.set_text(&msg);
+                info.set_tooltip_text(Some(&msg));
+                state.replace(p.ok().map(Rc::new));
+                page.set(0);
+                refresh();
+            })
+        };
+        for d in drops {
+            let weak = Rc::downgrade(&update);
+            d.connect_selected_notify(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f()
+                }
+            });
+        }
+        for t in checks {
+            let weak = Rc::downgrade(&update);
+            t.connect_toggled(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f()
+                }
+            });
+        }
+        window.connect_map(move |_| update());
+        let ui = self.clone();
+        let plan = state.clone();
+        let n = page.clone();
+        canvas.set_draw_func(move |_, c, w, h| {
+            grid::color(c, "#373b40");
+            let _ = c.paint();
+            if let Some(p) = plan.borrow().as_ref() {
+                let k = ((w as f64 - 32.) / p.w).min((h as f64 - 32.) / p.h);
+                c.translate((w as f64 - p.w * k) / 2., (h as f64 - p.h * k) / 2.);
+                c.scale(k, k);
+                p.draw(&ui, c, n.get());
+            }
+        });
+        let weak = window.downgrade();
+        let ui = self.clone();
+        let plan = state.clone();
+        print.connect_clicked(move |_| {
+            if let (Some(w), Some(p)) = (weak.upgrade(), plan.borrow().clone()) {
+                send_print(&ui, &w, p, page.get())
+            }
+        });
+        let weak = window.downgrade();
+        let ui = self.clone();
+        save.connect_clicked(move |_| {
+            if let (Some(w), Some(p)) = (weak.upgrade(), state.borrow().clone()) {
+                let u = ui.clone();
+                glib::spawn_future_local(async move {
+                    if let Err(e) = export(u, w.clone(), p).await {
+                        gtk::AlertDialog::builder()
+                            .message("No se pudo exportar")
+                            .detail(e)
+                            .build()
+                            .show(Some(&w))
+                    }
+                });
+            }
+        });
+        window.present()
+    }
 }
