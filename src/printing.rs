@@ -659,3 +659,52 @@ fn range(a: &Area) -> String {
         addr(a.row + a.height - 1, a.column + a.width - 1)
     )
 }
+
+#[cfg(test)]
+#[allow(deprecated)]
+pub fn smoke(u: &Rc<Ui>) {
+    let opt = Options {
+        landscape: true,
+        margin: 15. * MM,
+        charts: true,
+        numbers: true,
+        ..Default::default()
+    };
+    let a = area(0, 1, 1, 9, 7);
+    let plan = Plan::new(&u.book.borrow(), &a, true, opt).unwrap();
+    assert_eq!(plan.count(), 1);
+    assert_eq!(plan.objects.len(), 2);
+    let bytes = glib::MainContext::default()
+        .block_on(plan.pdf(u, None))
+        .unwrap();
+    assert!(bytes.starts_with(b"%PDF-"));
+    if let Some(dir) = std::env::var_os("SHEETS_PRINT_TEST") {
+        let path = PathBuf::from(dir);
+        fs::write(path.join("Ventas.pdf"), bytes).unwrap();
+        let op = operation(u, Rc::new(plan), 0);
+        op.set_export_filename(path.join("gtk-test.pdf"));
+        op.run(gtk::PrintOperationAction::Export, Some(&u.win))
+            .unwrap();
+        let pages = Plan::new(
+            &u.book.borrow(),
+            &area(0, 1, 1, 65, 7),
+            false,
+            Options {
+                repeat: true,
+                lines: true,
+                paper: 1,
+                charts: false,
+                ..opt
+            },
+        )
+        .unwrap();
+        assert!(pages.count() > 1);
+        fs::write(
+            path.join("Carta.pdf"),
+            glib::MainContext::default()
+                .block_on(pages.pdf(u, None))
+                .unwrap(),
+        )
+        .unwrap();
+    }
+}
