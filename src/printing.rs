@@ -708,3 +708,35 @@ pub fn smoke(u: &Rc<Ui>) {
         .unwrap();
     }
 }
+
+#[test]
+fn pagination() {
+    let mut m = overview().unwrap();
+    m.hidden.insert(3);
+    let a = area(0, 1, 1, 150, 15);
+    for paper in 0..PAPER.len() {
+        let opt = Options {
+            paper,
+            margin: 15. * MM,
+            repeat: true,
+            numbers: true,
+            ..Default::default()
+        };
+        let p = Plan::new(&m, &a, false, opt).unwrap();
+        assert_eq!(p.x.len(), 1);
+        assert_eq!(p.header.unwrap().0, 1);
+        let ids =
+            p.y.iter()
+                .flat_map(|v| v.cells.iter().map(|c| c.0))
+                .collect::<Vec<_>>();
+        assert_eq!(ids, (2..=150).filter(|&r| r != 3).collect::<Vec<_>>());
+        let p = Plan::new(&m, &a, false, Options { fit: 2, ..opt }).unwrap();
+        assert_eq!(p.count(), 1);
+        let p = Plan::new(&m, &a, false, Options { fit: 1, ..opt }).unwrap();
+        assert!(p.x.len() > 1 && p.y.len() > 1);
+        for band in p.y {
+            assert!((band.len + p.header.unwrap().2) * p.k <= p.h - 2. * opt.margin - 18. + 0.001);
+        }
+    }
+    assert!(Plan::new(&m, &area(0, 3, 1, 1, 3), false, Options::default()).is_err());
+}
