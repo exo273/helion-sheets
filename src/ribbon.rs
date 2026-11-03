@@ -128,6 +128,10 @@ const TABS: &[(&str, &[&str])] = &[
             "Guardar",
             "Guardar como",
             "Exportar CSV",
+            "Imprimir",
+            "Exportar PDF",
+            "Área de impresión",
+            "Quitar área",
             "Recuperar",
             "|",
             "Presupuesto de ejemplo",
@@ -138,6 +142,7 @@ const TABS: &[(&str, &[&str])] = &[
 ];
 fn icon(t: &str) -> &'static str {
     match t {
+        "Imprimir" => "document-print-symbolic",
         "Nuevo" => "document-new-symbolic",
         "Guardar" => "document-save-symbolic",
         "Abrir" => "document-open-symbolic",
@@ -728,6 +733,8 @@ impl Ui {
                 _ => "MIN",
             }),
             "Recuperar" => recovery::show(self),
+            "Imprimir" | "Exportar PDF" => self.print_preview(k == "Exportar PDF"),
+            "Área de impresión" | "Quitar área" => self.set_print_area(k == "Quitar área"),
             "Recalcular" => {
                 let now = std::time::Instant::now();
                 let mut m = self.book.borrow_mut();
