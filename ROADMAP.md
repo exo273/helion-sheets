@@ -8,7 +8,8 @@
 - **0.4.0 · Visualización.** Cinco tipos de gráfico con vista previa y materiales, estilos de tabla, barras de datos, escalas y reglas de formato condicional.
 - **0.5.0 · Libros grandes.** Importación en segundo plano, cancelación, recuperación automática y medición del tiempo de recálculo con F9.
 - **0.6.0 · Impresión.** Áreas de impresión en XLSX, vista previa, paginación, impresión con GTK y exportación a PDF.
+- **0.7.0 · Tablas dinámicas.** Agrupaciones por filas y columnas, cinco operaciones, filtros, vista previa y actualización manual. La configuración se conserva en una extensión de Helion dentro de XLSX.
 
 ## Próximos hitos propuestos
 
-- **0.7 en adelante.** Tablas dinámicas, accesibilidad, idiomas y pruebas comparativas de libros reales en Excel y LibreOffice antes de ampliar el guardado sobre originales.
+- **0.8 en adelante.** Accesibilidad, idiomas y pruebas comparativas de libros reales en Excel y LibreOffice antes de ampliar el guardado sobre originales.

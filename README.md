@@ -4,7 +4,24 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Impresión y PDF en la versión 0.6.0
+## Tablas dinámicas en la versión 0.7.0
+
+Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tabla dinámica** puedes cambiar los campos y ver los resultados antes de actualizar. Para crear otro resumen, vuelve a la hoja **Pedidos**.
+
+![Importes por zona y producto con comparación visual](dinamica.png)
+
+1. Selecciona A1:G9 con los encabezados y pulsa **Insertar → Tabla dinámica**. Una sola celda dentro de un filtro usa su rango. Sin filtro, Sheets toma el área usada como punto de partida.
+2. Elige **Zona** para las filas, **Producto** para las columnas e **Importe** para los valores. Con **Suma**, los ocho pedidos dan un total de 3.260. También puedes elegir recuento de valores no vacíos, promedio, mínimo o máximo. Los totales se calculan sobre los registros de origen.
+3. Prueba el filtro **Estado → Pendiente**. Quedan dos pedidos por un total de 1.350. **Solo filas visibles** respeta los filtros activos del origen. La comparación muestra hasta seis grupos cuando hay totales por fila o una única columna de valores.
+4. Pulsa **Crear tabla dinámica** para generar una hoja nueva. Si cambias un valor en el origen, vuelve a la hoja del resumen y pulsa **Datos → Actualizar resumen**. Para incorporar registros nuevos usa **Datos → Tabla dinámica → Ampliar hasta la fila…**.
+
+La actualización es manual y sustituye los datos y estilos del resumen. Si al crecer encuentra celdas vecinas con contenido, se detiene. Puedes deshacer la creación y la actualización. Insertar o eliminar filas o columnas dentro de la salida puede desvincularla de su origen.
+
+Cada resumen admite un campo de filas, uno opcional de columnas, una medida y un filtro por valor. El origen admite hasta 256 columnas y 250.000 celdas. El resultado admite hasta 50.000 celdas y 254 grupos de columnas. Las vistas previas grandes se limitan a 30 filas y 16 columnas.
+
+**Compatibilidad XLSX.** El resultado queda en celdas normales. Sheets guarda la configuración en una extensión propia del archivo para volver a editarla. Otros editores pueden mostrar los valores y descartar esa extensión al guardar. Excel no reconoce el resumen como una tabla dinámica nativa.
+
+## Impresión y PDF
 
 Abre **Archivo → Panel de ventas**, pulsa **Ctrl+P** en la cuadrícula y cambia la orientación a **Horizontal**. Revisa la vista previa y elige **Exportar PDF** o **Imprimir** para abrir el diálogo del sistema.
 
