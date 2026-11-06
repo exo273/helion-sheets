@@ -4,6 +4,7 @@ mod drawing;
 mod files;
 mod grid;
 mod install;
+mod pivot;
 mod printing;
 mod records;
 mod recovery;
@@ -907,6 +908,54 @@ fn editor_smoke() {
     u.action("Quitar área");
     u.action("Deshacer");
     u.action("Deshacer");
+    u.select((1, 1), false);
+    u.action("Tabla dinámica");
+    settle();
+    let w = modal(&u);
+    let columns = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
+        d.selected_item()
+            .and_then(|i| i.downcast::<gtk::StringObject>().ok())
+            .is_some_and(|i| i.string() == "Sin columnas")
+    })
+    .unwrap();
+    columns.set_selected(3);
+    let filter = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
+        d.selected_item()
+            .and_then(|i| i.downcast::<gtk::StringObject>().ok())
+            .is_some_and(|i| i.string() == "Sin filtro")
+    })
+    .unwrap();
+    filter.set_selected(7);
+    settle();
+    filter.set_selected(0);
+    settle();
+    if std::env::var_os("SHEETS_PIVOT_TEST").is_some() {
+        let shot = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, w.width() as f64, w.height() as f64);
+        w.renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("dinamica.png")
+            .unwrap();
+    }
+    find_widget::<Button>(w.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Crear tabla dinámica")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    let sheet = u.sheet.get();
+    assert_eq!(sheet, 1);
+    assert_eq!(value(&u.book.borrow(), sheet, 2, 1), "Centro");
+    if std::env::var_os("SHEETS_PIVOT_TEST").is_some() {
+        fs::write("Resumen.xlsx", encode(&u.book.borrow()).unwrap()).unwrap();
+    }
+    u.action("Actualizar resumen");
+    u.action("Deshacer");
+    u.action("Deshacer");
+    settle();
+    assert_eq!(u.sheet.get(), 0);
     recovery::smoke(&app, &u, settle);
     u.allow_close.set(true);
     u.win.close();
