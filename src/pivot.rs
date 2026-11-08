@@ -18,3 +18,14 @@ pub struct Spec {
     pub height: i32,
     pub width: i32,
 }
+impl Spec {
+    fn sheet(&self, m: &Book) -> Res<u32> {
+        m.get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .position(|v| v.sheet_id == self.source)
+            .map(|v| v as u32)
+            .ok_or_else(|| "No se encontró la hoja de origen".into())
+    }
+}
