@@ -50,4 +50,42 @@ impl Spec {
             && self.width <= COLS
             && self.height as usize * self.width as usize <= MAX_CELLS
     }
+    pub fn adjust(&mut self, rows: bool, insert: bool, at: i32, n: i32) -> bool {
+        let shift = |v: &mut i32| {
+            if *v >= at {
+                if !insert && *v < at + n {
+                    return false;
+                }
+                *v += if insert { n } else { -n };
+            }
+            true
+        };
+        if !rows {
+            for c in [
+                Some(&mut self.row),
+                self.column.as_mut(),
+                Some(&mut self.measure),
+                self.filter.as_mut().map(|p| &mut p.0),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !shift(c) {
+                    return false;
+                }
+            }
+        }
+        let (lo, hi) = if rows {
+            (&mut self.data.top, &mut self.data.bottom)
+        } else {
+            (&mut self.data.left, &mut self.data.right)
+        };
+        if !shift(lo) {
+            return false;
+        }
+        if !shift(hi) {
+            *hi = at - 1
+        }
+        self.valid()
+    }
 }
