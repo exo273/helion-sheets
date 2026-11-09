@@ -88,4 +88,39 @@ impl Spec {
         }
         self.valid()
     }
+    fn new(m: &Book, s: u32, data: Block) -> Self {
+        let numeric = |c| {
+            (data.top + 1..=data.bottom.min(data.top + 40)).any(|r| {
+                matches!(
+                    m.get_model().get_cell_value_by_index(s, r, c),
+                    Ok(CellValue::Number(_))
+                )
+            })
+        };
+        let measure = (data.left..=data.right)
+            .rev()
+            .find(|&c| numeric(c))
+            .unwrap_or(data.right);
+        let row = (data.left..=data.right)
+            .filter(|&c| c != measure && !numeric(c))
+            .find(|&c| {
+                let mut seen = BTreeSet::new();
+                (data.top + 1..=data.bottom.min(data.top + 40))
+                    .any(|r| !seen.insert(value(m, s, r, c)))
+            })
+            .unwrap_or(data.left);
+        Self {
+            source: m.id(s),
+            data,
+            row,
+            column: None,
+            measure,
+            op: if numeric(measure) { 0 } else { 1 },
+            filter: None,
+            visible: true,
+            totals: true,
+            height: 0,
+            width: 0,
+        }
+    }
 }
