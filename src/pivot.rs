@@ -125,3 +125,20 @@ impl Spec {
     }
 }
 const NS: &str = "urn:helion:pivot:1";
+// Save the sheet name on disk because XLSX writers may renumber sheet IDs.
+pub fn write(m: &Book, p: &Spec, text: &mut String) {
+    let Ok(s) = p.sheet(m) else { return };
+    let name = &m.get_model().workbook.worksheets[s as usize].name;
+    let Ok(json) = serde_json::to_string(&(name, p)) else {
+        return;
+    };
+    let ext = format!(
+        r#"<ext uri="{NS}"><hp:summary xmlns:hp="{NS}">{}</hp:summary></ext>"#,
+        validation::xml(&json)
+    );
+    if let Some(i) = text.rfind("</extLst>") {
+        text.insert_str(i, &ext)
+    } else if let Some(i) = text.rfind("</worksheet>") {
+        text.insert_str(i, &format!("<extLst>{ext}</extLst>"))
+    }
+}
