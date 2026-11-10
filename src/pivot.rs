@@ -124,3 +124,4 @@ impl Spec {
         }
     }
 }
+const NS: &str = "urn:helion:pivot:1";
