@@ -164,3 +164,12 @@ pub fn read(m: &mut Book, s: u32, text: &str) {
         m.settings_mut(s).pivot = Some(p)
     }
 }
+
+#[derive(Default, Clone, Copy)]
+struct Stats {
+    sum: f64,
+    count: usize,
+    n: usize,
+    min: f64,
+    max: f64,
+}
