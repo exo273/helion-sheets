@@ -142,3 +142,25 @@ pub fn write(m: &Book, p: &Spec, text: &mut String) {
         text.insert_str(i, &format!("<extLst>{ext}</extLst>"))
     }
 }
+pub fn read(m: &mut Book, s: u32, text: &str) {
+    if let Ok(doc) = roxmltree::Document::parse(text)
+        && let Some(t) = doc
+            .descendants()
+            .find(|n| n.has_tag_name((NS, "summary")))
+            .and_then(|n| n.text())
+        && let Ok((name, mut p)) = serde_json::from_str::<(String, Spec)>(t)
+        && let Some(src) = m
+            .get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .position(|v| v.name == name)
+        && src != s as usize
+        && p.valid()
+        && p.width >= 2
+        && p.height >= 2
+    {
+        p.source = m.id(src as u32);
+        m.settings_mut(s).pivot = Some(p)
+    }
+}
