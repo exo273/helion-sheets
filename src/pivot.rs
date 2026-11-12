@@ -173,3 +173,20 @@ struct Stats {
     min: f64,
     max: f64,
 }
+impl Stats {
+    fn add(&mut self, v: &CellValue) {
+        if !matches!(v, CellValue::None) {
+            self.count += 1
+        }
+        if let CellValue::Number(x) = v {
+            if self.n == 0 {
+                self.min = *x;
+                self.max = *x;
+            }
+            self.min = self.min.min(*x);
+            self.max = self.max.max(*x);
+            self.sum += *x;
+            self.n += 1;
+        }
+    }
+}
