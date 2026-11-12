@@ -189,4 +189,18 @@ impl Stats {
             self.n += 1;
         }
     }
+    fn result(self, op: usize) -> Option<f64> {
+        if op == 1 {
+            return Some(self.count as f64);
+        }
+        if self.n == 0 {
+            return None;
+        }
+        Some(match op {
+            0 => self.sum,
+            2 => self.sum / self.n as f64,
+            3 => self.min,
+            _ => self.max,
+        })
+    }
 }
