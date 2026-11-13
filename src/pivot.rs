@@ -204,3 +204,6 @@ impl Stats {
         })
     }
 }
+fn group(t: &str) -> &str {
+    if t.is_empty() { "(En blanco)" } else { t }
+}
