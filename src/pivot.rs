@@ -207,3 +207,8 @@ impl Stats {
 fn group(t: &str) -> &str {
     if t.is_empty() { "(En blanco)" } else { t }
 }
+struct Summary {
+    headings: Vec<String>,
+    rows: Vec<(String, Vec<Option<f64>>)>,
+    records: usize,
+}
