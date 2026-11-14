@@ -212,3 +212,107 @@ struct Summary {
     rows: Vec<(String, Vec<Option<f64>>)>,
     records: usize,
 }
+fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
+    if !p.valid() {
+        return Err("Revisa el rango y elige campos distintos para filas y columnas.".into());
+    }
+    let s = p.sheet(m)?;
+    let b = p.data;
+    let filter = m
+        .settings(s)
+        .and_then(|d| d.filter.as_ref())
+        .filter(|_| p.visible);
+    let mut groups: BTreeMap<String, BTreeMap<String, Stats>> = BTreeMap::new();
+    let mut cols: BTreeMap<String, Stats> = BTreeMap::new();
+    let mut totals: BTreeMap<String, Stats> = BTreeMap::new();
+    let mut grand = Stats::default();
+    let mut records = 0;
+    for r in b.top + 1..=b.bottom {
+        if filter.is_some_and(|f| {
+            r > f.block.top
+                && r <= f.block.bottom
+                && f.keep
+                    .iter()
+                    .any(|(&c, set)| !set.contains(&value(m, s, r, c)))
+        }) {
+            continue;
+        }
+        if let Some((c, expected)) = &p.filter
+            && value(m, s, r, *c) != *expected
+        {
+            continue;
+        }
+        let row = value(m, s, r, p.row);
+        let key = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
+        let v = m.get_model().get_cell_value_by_index(s, r, p.measure)?;
+        if row.is_empty() && key.is_empty() && matches!(v, CellValue::None) {
+            continue;
+        }
+        records += 1;
+        grand.add(&v);
+        totals.entry(row.clone()).or_default().add(&v);
+        cols.entry(key.clone()).or_default().add(&v);
+        groups
+            .entry(row)
+            .or_default()
+            .entry(key)
+            .or_default()
+            .add(&v);
+        if cols.len() > 254
+            || (cols.len() + 1 + usize::from(p.totals && p.column.is_some()))
+                * (groups.len() + 1 + usize::from(p.totals))
+                > MAX_CELLS
+        {
+            return Err("Demasiados grupos. Filtra los registros o elige otro campo.".into());
+        }
+    }
+    if records == 0 {
+        return Err("No hay registros para estos filtros.".into());
+    }
+    if p.op != 1 && grand.n == 0 {
+        return Err("Elige un campo numérico o usa Recuento.".into());
+    }
+    let heading = |c| {
+        let v = value(m, s, b.top, c);
+        if v.is_empty() { col(c) } else { v }
+    };
+    let mut headings = vec![heading(p.row)];
+    if p.column.is_some() {
+        headings.extend(cols.keys().map(|v| group(v).to_string()))
+    } else {
+        headings.push(format!("{} · {}", OPS[p.op], heading(p.measure)))
+    }
+    let side = p.totals && p.column.is_some();
+    if side {
+        headings.push("Total general".into())
+    }
+    let mut rows = vec![];
+    for (key, items) in groups {
+        let mut numbers: Vec<_> = cols
+            .keys()
+            .map(|c| items.get(c).and_then(|v| v.result(p.op)))
+            .collect();
+        if side {
+            numbers.push(totals[&key].result(p.op))
+        }
+        rows.push((group(&key).to_string(), numbers));
+    }
+    if p.totals {
+        let mut numbers: Vec<_> = cols.values().map(|v| v.result(p.op)).collect();
+        if side {
+            numbers.push(grand.result(p.op))
+        }
+        rows.push(("Total general".to_string(), numbers))
+    }
+    if rows
+        .iter()
+        .any(|(_, v)| v.iter().flatten().any(|n| !n.is_finite()))
+    {
+        return Err("Resultado fuera de rango".into());
+    }
+    Ok(Summary {
+        headings,
+        rows,
+        records,
+    })
+}
