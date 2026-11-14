@@ -316,3 +316,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         records,
     })
 }
+
+fn number(n: f64) -> String {
+    n.to_string().replace('.', ",")
+}
