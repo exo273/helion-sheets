@@ -320,3 +320,19 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
 fn number(n: f64) -> String {
     n.to_string().replace('.', ",")
 }
+impl Summary {
+    fn text(&self) -> Res<String> {
+        let mut w = csv::WriterBuilder::new().delimiter(9).from_writer(vec![]);
+        let literal = |s: &String| format!("'{s}");
+        w.write_record(self.headings.iter().map(literal))
+            .map_err(|e| e.to_string())?;
+        for (k, v) in &self.rows {
+            w.write_record(
+                std::iter::once(literal(k))
+                    .chain(v.iter().map(|n| n.map(number).unwrap_or_default())),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        String::from_utf8(w.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    }
+}
