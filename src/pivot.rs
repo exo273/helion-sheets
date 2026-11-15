@@ -336,3 +336,91 @@ impl Summary {
         String::from_utf8(w.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }
+fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
+    let result = summarize(m, &p)?;
+    let text = result.text()?;
+    let h = result.rows.len() as i32 + 1;
+    let w = result.headings.len() as i32;
+    let active = m.get_selected_sheet();
+    if let Some(s) = target {
+        let old = m
+            .settings(s)
+            .and_then(|d| d.pivot.as_ref())
+            .ok_or("No hay resumen en esta hoja")?;
+        if s != active || p.sheet(m)? == s {
+            return Err("Selecciona la hoja del resumen".into());
+        }
+        p.height = old.height;
+        p.width = old.width;
+        for r in 1..=h {
+            for c in 1..=w {
+                if (r > p.height || c > p.width) && !m.get_cell_content(s, r, c)?.is_empty() {
+                    return Err(format!(
+                        "El resumen ocuparía {}. Mueve primero esa celda.",
+                        addr(r, c)
+                    ));
+                }
+            }
+        }
+        if m.get_merged_cells(s)?
+            .iter()
+            .any(|g| g.row <= h.max(p.height) && g.column <= w.max(p.width))
+        {
+            return Err("Separa las celdas combinadas del resumen antes de actualizarlo.".into());
+        }
+    }
+    let mut ops = 0;
+    let applied = (|| -> Res<u32> {
+        if target.is_none() {
+            let names = m.get_worksheets_properties();
+            let title = (1..)
+                .map(|i| format!("Resumen {i}"))
+                .find(|t| !names.iter().any(|v| v.name.eq_ignore_ascii_case(t)))
+                .unwrap();
+            m.new_sheet()?;
+            ops += 1;
+            let s = m.get_selected_sheet();
+            m.rename_sheet(s, &title)?;
+            ops += 1;
+        }
+        let s = m.get_selected_sheet();
+        let a = area(s, 1, 1, h, w);
+        if target.is_some() {
+            m.range_clear_all(&area(s, 1, 1, p.height, p.width))?;
+            ops += 1;
+        }
+        paste(m, s, 1, 1, &text, 9)?;
+        ops += 1;
+        styles::style_table(m, &a, 0, [true, true, true, p.totals])?;
+        ops += 1;
+        if p.op != 1 {
+            m.update_range_style(&area(s, 2, 2, h - 1, w - 1), "num_fmt", "#,##0.00")?;
+            ops += 1;
+        }
+        if target.is_none() || w > p.width {
+            m.set_columns_width(s, if target.is_none() { 1 } else { p.width + 1 }, w, 176.)?;
+            ops += 1;
+        }
+        if target.is_none() {
+            m.set_frozen_rows_count(s, 1)?;
+            ops += 1;
+        }
+        p.width = w;
+        p.height = h;
+        m.settings_mut(s).pivot = Some(p);
+        Ok(s)
+    })();
+    match applied {
+        Ok(s) => {
+            m.record(ops);
+            Ok(s)
+        }
+        Err(e) => {
+            for _ in 0..ops {
+                m.undo()?
+            }
+            m.set_selected_sheet(active)?;
+            Err(e)
+        }
+    }
+}
