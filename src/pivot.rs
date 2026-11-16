@@ -433,4 +433,14 @@ impl Ui {
         self.error("Tabla dinámica   ·   Datos → Actualizar resumen");
         Ok(())
     }
+    pub fn refresh_pivot(self: &Rc<Self>) {
+        let s = self.sheet.get();
+        let Some(p) = self.book.borrow().settings(s).and_then(|d| d.pivot.clone()) else {
+            self.error("Selecciona una hoja de tabla dinámica");
+            return;
+        };
+        if let Err(e) = self.publish_pivot(p, Some(s)) {
+            self.alert(&e)
+        }
+    }
 }
