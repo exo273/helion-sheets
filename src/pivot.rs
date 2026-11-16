@@ -424,3 +424,13 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         }
     }
 }
+
+impl Ui {
+    fn publish_pivot(self: &Rc<Self>, p: Spec, target: Option<u32>) -> Res<()> {
+        let s = publish(&mut self.book.borrow_mut(), p, target)?;
+        self.modified();
+        self.switch(s);
+        self.error("Tabla dinámica   ·   Datos → Actualizar resumen");
+        Ok(())
+    }
+}
