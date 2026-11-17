@@ -443,4 +443,234 @@ impl Ui {
             self.alert(&e)
         }
     }
+    pub fn pivot_dialog(self: &Rc<Self>) {
+        let active = self.sheet.get();
+        let m = self.book.borrow();
+        let current = m.settings(active).and_then(|d| d.pivot.clone());
+        let target = current.as_ref().map(|_| active);
+        let p = if let Some(p) = current {
+            p
+        } else {
+            let Some(b) = self.table() else { return };
+            if b.left >= b.right || b.right - b.left >= 256 || check(&b.range(active)).is_err() {
+                self.error(
+                    "Selecciona entre 2 y 256 columnas con encabezados y hasta 250.000 celdas.",
+                );
+                return;
+            }
+            Spec::new(&m, active, b)
+        };
+        let Ok(s) = p.sheet(&m) else {
+            self.alert("No se encontró el origen");
+            return;
+        };
+        let b = p.data;
+        let source = &m.get_worksheets_properties()[s as usize].name;
+        let names: Vec<_> = (b.left..=b.right)
+            .map(|c| tools::heading(&m, s, b.top, c))
+            .collect();
+        let end = dim(&m, s).0.max(b.bottom);
+        let (d, body) = tools::dialog(self, "Tabla dinámica");
+        d.set_default_size(1020, 578);
+        d.set_resizable(true);
+        let title = label(&format!(
+            "Origen   ·   {source}   /   {}",
+            styles::range(&b.range(s))
+        ));
+        title.set_xalign(0.);
+        title.add_css_class("heading");
+        body.append(&title);
+        let panel = Row::new(Horizontal, 18);
+        body.append(&panel);
+        let side = Row::new(Vertical, 6);
+        side.set_width_request(246);
+        side.set_hexpand(false);
+        panel.append(&side);
+        let field = |title: &str, empty: Option<&str>, v: Option<i32>| {
+            let l = label(title);
+            l.set_xalign(0.);
+            l.add_css_class("heading");
+            side.append(&l);
+            let items: Vec<_> = empty
+                .into_iter()
+                .chain(names.iter().map(String::as_str))
+                .collect();
+            let dd = tools::dropdown(&items);
+            dd.set_enable_search(items.len() > 10);
+            dd.set_selected(v.map_or(0, |c| (c - b.left) as u32 + u32::from(empty.is_some())));
+            side.append(&dd);
+            dd
+        };
+        let row = field("Filas", None, Some(p.row));
+        let column = field("Columnas", Some("Sin columnas"), p.column);
+        let measure = field("Valores", None, Some(p.measure));
+        let op = tools::dropdown(&OPS);
+        op.set_selected(p.op as u32);
+        side.append(&op);
+        let filter = field("Filtro", Some("Sin filtro"), p.filter.as_ref().map(|v| v.0));
+        let options = tools::dropdown(&[]);
+        options.set_enable_search(true);
+        side.append(&options);
+        let visible = gtk::CheckButton::with_label("Solo filas visibles");
+        visible.set_active(p.visible);
+        side.append(&visible);
+        let totals = gtk::CheckButton::with_label("Totales generales");
+        totals.set_active(p.totals);
+        side.append(&totals);
+        let extend = gtk::CheckButton::with_label(&format!("Ampliar hasta la fila {end}"));
+        extend.set_visible(end > b.bottom);
+        side.append(&extend);
+        let right = Row::new(Vertical, 10);
+        right.set_hexpand(true);
+        panel.append(&right);
+        let status = label("");
+        status.set_xalign(0.);
+        status.add_css_class("heading");
+        right.append(&status);
+        let scroll = gtk::ScrolledWindow::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .min_content_width(315)
+            .build();
+        right.append(&scroll);
+        let note = label(if target.is_some() {
+            "Al actualizar se reemplazan las celdas del resumen."
+        } else {
+            "Se creará una hoja nueva con el resumen."
+        });
+        note.set_xalign(0.);
+        note.add_css_class("dim-label");
+        right.append(&note);
+        drop(m);
+        let choices = Rc::new(RefCell::new(Vec::<String>::new()));
+        let busy = Rc::new(Cell::new(false));
+        let draft = {
+            let row = row.clone();
+            let column = column.clone();
+            let measure = measure.clone();
+            let op = op.clone();
+            let filter = filter.clone();
+            let options = options.clone();
+            let choices = choices.clone();
+            let visible = visible.clone();
+            let totals = totals.clone();
+            let extend = extend.clone();
+            let initial = p.clone();
+            Rc::new(move || {
+                let mut spec = initial.clone();
+                spec.row = b.left + row.selected() as i32;
+                spec.column = column.selected().checked_sub(1).map(|v| b.left + v as i32);
+                spec.measure = b.left + measure.selected() as i32;
+                spec.op = op.selected() as usize;
+                spec.filter = filter.selected().checked_sub(1).and_then(|i| {
+                    choices
+                        .borrow()
+                        .get(options.selected() as usize)
+                        .map(|v| (b.left + i as i32, v.clone()))
+                });
+                spec.totals = totals.is_active();
+                spec.visible = visible.is_active();
+                if extend.is_active() {
+                    spec.data.bottom = end
+                }
+                spec
+            })
+        };
+        let update = {
+            let u = self.clone();
+            let draft = draft.clone();
+            let options = options.clone();
+            let filter = filter.clone();
+            let busy = busy.clone();
+            let extend = extend.clone();
+            Rc::new(move |rebuild: bool| {
+                if busy.replace(true) {
+                    return;
+                }
+                let m = u.book.borrow();
+                if rebuild {
+                    let c = filter.selected();
+                    options.set_visible(c > 0);
+                    if c > 0 {
+                        let field = b.left + c as i32 - 1;
+                        let old = draft().filter.or_else(|| p.filter.clone());
+                        let items: Vec<_> =
+                            (b.top + 1..=if extend.is_active() { end } else { b.bottom })
+                                .map(|r| value(&m, s, r, field))
+                                .collect::<BTreeSet<_>>()
+                                .into_iter()
+                                .collect();
+                        let idx = items
+                            .iter()
+                            .position(|t| old.as_ref().is_some_and(|(k, v)| *k == field && v == t))
+                            .unwrap_or(0);
+                        options.set_model(Some(&gtk::StringList::new(
+                            &items.iter().map(|v| group(v)).collect::<Vec<_>>(),
+                        )));
+                        choices.replace(items);
+                        options.set_selected(idx as u32);
+                    }
+                }
+                let spec = draft();
+                match summarize(&m, &spec) {
+                    Ok(report) => {
+                        status.set_text(&format!(
+                            "Vista previa   ·   {} registros   ·   {} grupos",
+                            report.records,
+                            report.rows.len() - usize::from(spec.totals)
+                        ));
+                        let body = Row::new(Vertical, 18);
+                        body.append(&preview(&report, spec.totals, spec.op));
+                        if spec.totals || spec.column.is_none() {
+                            let title = format!(
+                                "{} de {} por {}",
+                                OPS[spec.op],
+                                value(&m, s, b.top, spec.measure),
+                                value(&m, s, b.top, spec.row)
+                            );
+                            body.append(&comparison(&report, &title, &spec));
+                        }
+                        scroll.set_child(Some(&body));
+                    }
+                    Err(e) => {
+                        status.set_text("Vista previa");
+                        let l = Label::new(Some(&e));
+                        l.set_wrap(true);
+                        scroll.set_child(Some(&l));
+                    }
+                }
+                busy.set(false);
+            })
+        };
+        for dd in [row, column, measure, op, options, filter.clone()] {
+            let rebuild = dd == filter;
+            let weak = Rc::downgrade(&update);
+            dd.connect_selected_notify(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f(rebuild)
+                }
+            });
+        }
+        for t in [totals, visible, extend.clone()] {
+            let rebuild = t == extend;
+            let weak = Rc::downgrade(&update);
+            t.connect_toggled(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f(rebuild)
+                }
+            });
+        }
+        d.connect_map(move |_| update(true));
+        let u = self.clone();
+        tools::apply(
+            &d,
+            &body,
+            if target.is_some() {
+                "Actualizar tabla"
+            } else {
+                "Crear tabla dinámica"
+            },
+            move || u.publish_pivot(draft(), target),
+        );
+    }
 }
