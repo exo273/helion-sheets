@@ -674,3 +674,54 @@ impl Ui {
         );
     }
 }
+fn comparison(report: &Summary, title: &str, p: &Spec) -> Row {
+    let body = Row::new(Vertical, 9);
+    let mut items: Vec<_> = report
+        .rows
+        .iter()
+        .take(report.rows.len() - usize::from(p.totals))
+        .filter_map(|(key, v)| Some((key, v.last().copied().flatten()?)))
+        .collect();
+    items.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let max = items.iter().map(|(_, n)| n.abs()).fold(0., f64::max);
+    let heading = label(&if items.len() > 6 {
+        format!("{title}   ·   6 mayores")
+    } else {
+        title.into()
+    });
+    heading.add_css_class("heading");
+    heading.set_xalign(0.);
+    body.append(&heading);
+    for (key, n) in items.into_iter().take(6) {
+        let row = Row::new(Horizontal, 12);
+        let l = label(key);
+        l.set_width_chars(13);
+        l.set_max_width_chars(13);
+        l.set_xalign(0.);
+        l.set_tooltip_text(Some(key));
+        row.append(&l);
+        let bar = gtk::ProgressBar::new();
+        bar.set_valign(gtk::Align::Center);
+        bar.set_hexpand(true);
+        if max > 0. {
+            bar.set_fraction(n.abs() / max)
+        }
+        if n < 0. {
+            bar.add_css_class("negative");
+            bar.set_inverted(true);
+        }
+        bar.add_css_class("summary");
+        row.append(&bar);
+        let amount = label(&if p.op == 1 {
+            number(n)
+        } else {
+            format!("{n:.2}").replace('.', ",")
+        });
+        amount.set_width_chars(12);
+        amount.set_max_width_chars(12);
+        amount.set_xalign(1.);
+        row.append(&amount);
+        body.append(&row);
+    }
+    body
+}
