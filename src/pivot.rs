@@ -725,3 +725,54 @@ fn comparison(report: &Summary, title: &str, p: &Spec) -> Row {
     }
     body
 }
+fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_valign(gtk::Align::Start);
+    let cell = |r: i32, c: i32, t: &str, head: bool| {
+        let l = label(t);
+        l.set_tooltip_text(Some(t));
+        l.set_xalign(if c == 0 { 0. } else { 1. });
+        l.set_width_chars(if c == 0 { 12 } else { 8 });
+        l.set_max_width_chars(19);
+        l.set_hexpand(true);
+        l.add_css_class(if head {
+            "pivot-head"
+        } else if r % 2 == 0 {
+            "pivot-band"
+        } else {
+            "pivot-cell"
+        });
+        grid.attach(&l, c, r, 1, 1)
+    };
+    for (i, k) in report.headings.iter().take(16).enumerate() {
+        cell(0, i as i32, k, true)
+    }
+    let n = report.rows.len();
+    for (i, (k, values)) in report.rows.iter().enumerate().take(30) {
+        let head = totals && i == n - 1;
+        let r = i as i32 + 1;
+        cell(r, 0, k, head);
+        for (j, v) in values.iter().take(15).enumerate() {
+            let t = v
+                .map(|x| {
+                    if op == 1 {
+                        number(x)
+                    } else {
+                        format!("{x:.2}").replace('.', ",")
+                    }
+                })
+                .unwrap_or_default();
+            cell(r, j as i32 + 1, &t, head)
+        }
+    }
+    if n > 30 || report.headings.len() > 16 {
+        grid.attach(
+            &label("Vista parcial · La hoja incluirá el resumen completo"),
+            0,
+            31,
+            3,
+            1,
+        )
+    }
+    grid
+}
