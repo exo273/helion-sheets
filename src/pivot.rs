@@ -776,3 +776,93 @@ fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
     }
     grid
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn spec(m: &Book) -> Spec {
+        let mut p = Spec::new(m, 0, Block::from(&area(0, 1, 1, 9, 7)));
+        assert_eq!((p.row, p.measure), (2, 6));
+        p.column = Some(3);
+        p
+    }
+    #[test]
+    fn aggregate() {
+        let m = orders().unwrap();
+        let mut p = spec(&m);
+        for (op, total) in [3260., 8., 407.5, 96., 900.].into_iter().enumerate() {
+            p.op = op;
+            let r = summarize(&m, &p).unwrap();
+            assert_eq!(*r.rows.last().unwrap().1.last().unwrap(), Some(total));
+        }
+        p.op = 0;
+        p.filter = Some((7, "Pendiente".into()));
+        assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn refresh_and_undo() {
+        let mut m = overview().unwrap();
+        let p = spec(&m);
+        let s = publish(&mut m, p, None).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "Centro");
+        assert_eq!(value(&m, s, 1, 1), "Zona");
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3260");
+        m.travel(true).unwrap();
+        assert_eq!(m.get_worksheets_properties().len(), 1);
+        m.travel(false).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "Centro");
+        assert!(m.settings(s).unwrap().pivot.is_some());
+        let mut m = decode(&encode(&m).unwrap()).unwrap();
+        let p = m.settings(s).unwrap().pivot.clone().unwrap();
+        m.set_user_input(0, 2, 4, "4").unwrap();
+        m.record(1);
+        m.set_selected_sheet(s).unwrap();
+        publish(&mut m, p.clone(), Some(s)).unwrap();
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3292");
+        m.travel(true).unwrap();
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3260");
+        m.set_user_input(0, 2, 2, "Oeste").unwrap();
+        m.set_user_input(s, 6, 2, "nota").unwrap();
+        assert!(publish(&mut m, p, Some(s)).is_err());
+        assert_eq!(value(&m, s, 6, 2), "nota");
+    }
+
+    #[test]
+    fn source_filter_and_structure() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        m.settings_mut(0)
+            .filter
+            .as_mut()
+            .unwrap()
+            .keep
+            .insert(7, BTreeSet::from(["Pendiente".to_string()]));
+        let report = summarize(&m, &p).unwrap();
+        assert_eq!(report.records, 2);
+        assert_eq!(report.rows.last().unwrap().1.last(), Some(&Some(1350.)));
+        p.visible = false;
+        assert_eq!(summarize(&m, &p).unwrap().records, 8);
+        let s = publish(&mut m, p, None).unwrap();
+        m.set_selected_sheet(0).unwrap();
+        m.restructure(&area(0, 2, 2, 1, 1), false, true).unwrap();
+        m.record(1);
+        let updated = m.settings(s).unwrap().pivot.clone().unwrap();
+        assert_eq!((updated.row, updated.measure), (3, 7));
+        assert_eq!(summarize(&m, &updated).unwrap().records, 8);
+        m.travel(true).unwrap();
+        assert_eq!(m.settings(s).unwrap().pivot.as_ref().unwrap().row, 2);
+    }
+    #[test]
+    fn literals_and_blanks() {
+        let mut m = empty();
+        paste(&mut m, 0, 1, 1, "Grupo\tPrecio\n'=1+1\t1,5\nA\t\nA\t-2", 9).unwrap();
+        let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 4, 2)));
+        p.row = 1;
+        p.measure = 2;
+        p.op = 2;
+        let s = publish(&mut m, p, None).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "=1+1");
+        assert!(
+            matches!(m.get_model().get_cell_value_by_index(s,4,2),Ok(CellValue::Number(n)) if n == -0.25)
+        );
+    }
+}
