@@ -35,7 +35,7 @@ impl Rule {
         }
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub top: i32,
     pub left: i32,
@@ -105,6 +105,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub pivot: Option<crate::pivot::Spec>,
     pub charts: Vec<crate::charts::Chart>,
     pub rules: Vec<(Block, Rule)>,
     pub filter: Option<Filter>,
@@ -159,7 +160,13 @@ impl Book {
         }
     }
     pub fn forget(&mut self, id: u32) {
-        Arc::make_mut(&mut self.meta).remove(&id);
+        let meta = Arc::make_mut(&mut self.meta);
+        meta.remove(&id);
+        for d in meta.values_mut() {
+            if d.pivot.as_ref().is_some_and(|p| p.source == id) {
+                d.pivot = None
+            }
+        }
     }
     pub fn id(&self, s: u32) -> u32 {
         self.get_model().workbook.worksheets[s as usize].sheet_id
@@ -317,7 +324,22 @@ impl Book {
             (false, true) => self.insert_columns(s, at, n)?,
             (false, false) => self.delete_columns(s, at, n)?,
         }
+        let id = self.id(s);
+        for d in Arc::make_mut(&mut self.meta).values_mut() {
+            if let Some(p) = &mut d.pivot
+                && p.source == id
+                && !p.adjust(rows, insert, at, n)
+            {
+                d.pivot = None
+            }
+        }
         let d = self.settings_mut(s);
+        if d.pivot
+            .as_ref()
+            .is_some_and(|p| at <= if rows { p.height } else { p.width })
+        {
+            d.pivot = None
+        }
         d.filter = None;
         d.charts.retain_mut(|c| c.adjust(rows, insert, at, n));
         d.rules.retain_mut(|(b, _)| {
