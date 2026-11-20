@@ -116,6 +116,9 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
             .unwrap_or(text.len());
         text.insert_str(pos, r#"<drawing r:id="rHelionDrawing"/>"#);
     }
+    if let Some(p) = &d.pivot {
+        crate::pivot::write(m, p, &mut text);
+    }
     text
 }
 pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
@@ -299,6 +302,9 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             format!("xl/{path}")
         };
         let t = read(&path)?;
+        if t.contains("urn:helion:pivot:1") {
+            crate::pivot::read(m, i as u32, &t);
+        }
         if t.contains("drawing") {
             drawing::read(m, i as u32, &path, &t, &mut read)
         }
