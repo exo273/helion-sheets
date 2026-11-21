@@ -4,7 +4,15 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Tablas dinámicas en la versión 0.7.0
+## Idiomas, accesibilidad y teclado en la versión 0.8.0
+
+En **Vista → Idioma** elige el idioma de la interfaz, confirma y vuelve a abrir Sheets tras cerrar todas sus ventanas. El español es el idioma inicial. La cinta y los comandos principales también están disponibles en inglés, francés, alemán, italiano, portugués, neerlandés, polaco, sueco, checo, rumano, griego, ucraniano y ruso. Algunos diálogos y avisos aún usan español. Los nombres de las funciones y el formato regional de las fórmulas siguen en español. El ajuste se guarda en el archivo de configuración de Sheets y no modifica los datos del libro.
+
+Pulsa **F1** para ver los atajos. **Mayús+F10** o la tecla Menú abren las opciones de la selección o de la pestaña de hoja enfocada. El clic derecho ofrece operaciones diferentes en una celda, un rango, una cabecera de fila o columna y una pestaña. En un resumen también puedes actualizar la tabla dinámica.
+
+La cuadrícula comunica a las tecnologías de asistencia la hoja, coordenadas, valor y extensión del rango. Indica si puedes abrir una lista o filtro con **Alt+↓**. La barra de fórmulas, los controles de navegación y varios selectores tienen nombres accesibles. La cuadrícula se dibuja en un único control y no expone cada celda como un elemento independiente.
+
+## Tablas dinámicas
 
 Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tabla dinámica** puedes cambiar los campos y ver los resultados antes de actualizar. Para crear otro resumen, vuelve a la hoja **Pedidos**.
 
@@ -91,8 +99,22 @@ Los gestos de referencia y relleno operan en la hoja actual. Para hacer referenc
 
 ## Teclado
 
+La asignación toma como referencia los [atajos de Excel para Windows](https://support.microsoft.com/en-us/accessibility/excel/keyboard-shortcuts-in-excel). Estos atajos se usan en la cuadrícula. Los campos de texto mantienen la edición nativa de GTK.
+
 | Teclas | Acción |
 | --- | --- |
+| F1 | Consultar los atajos |
+| F5 / F6 | Ir a una celda / alternar entre la cuadrícula y la barra de fórmulas |
+| Mayús+F10 / Menú | Abrir el menú contextual |
+| Ctrl+flechas | Ir al borde del bloque de datos o al siguiente bloque |
+| Ctrl+Mayús+flechas | Ampliar la selección hasta ese límite |
+| Ctrl+Espacio / Mayús+Espacio | Seleccionar columnas / filas en el área usada |
+| Ctrl+Re Pág / Av Pág | Ir a la hoja visible anterior / siguiente |
+| Mayús+F11 / F12 | Crear hoja / guardar como |
+| Ctrl+D / Ctrl+R | Rellenar abajo / a la derecha desde la primera fila o columna del rango, o desde la celda vecina en una selección individual |
+| Alt+= | Autosuma |
+| Alt+↓ / Ctrl+Mayús+L | Abrir lista o filtro / activar o quitar filtro |
+| Ctrl+1 | Abrir opciones de formato |
 | Ctrl+N / O / S / Mayús+S | Nuevo, abrir, guardar, guardar como |
 | Ctrl+P | Abrir la vista previa de impresión y PDF |
 | F9 | Recalcular el libro y mostrar el tiempo |
