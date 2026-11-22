@@ -514,20 +514,22 @@ impl Ui {
         );
         let title = Entry::builder()
             .text(&initial.title)
-            .placeholder_text("Título del gráfico")
+            .placeholder_text(tr("Título del gráfico"))
             .max_length(120)
             .build();
         body.append(&title);
         let source = Row::new(Horizontal, 6);
         let cat = dropdown(&items);
+        cat.update_property(&[gtk::accessible::Property::Label(tr("Categorías"))]);
         let val = dropdown(&items);
+        val.update_property(&[gtk::accessible::Property::Label(tr("Valores"))]);
         cat.set_selected((initial.category - b.left) as u32);
         val.set_selected((initial.values - b.left) as u32);
-        let head = gtk::CheckButton::with_label("Encabezados");
+        let head = gtk::CheckButton::with_label(tr("Encabezados"));
         head.set_active(with_header);
-        source.append(&label("Categorías"));
+        source.append(&label(tr("Categorías")));
         source.append(&cat);
-        source.append(&label("Valores"));
+        source.append(&label(tr("Valores")));
         source.append(&val);
         source.append(&head);
         body.append(&source);
@@ -594,8 +596,8 @@ impl Ui {
             })
             .collect();
         group(&palettes, initial.palette);
-        let depth = gtk::CheckButton::with_label("Relieve");
-        let labels = gtk::CheckButton::with_label("Etiquetas");
+        let depth = gtk::CheckButton::with_label(tr("Relieve"));
+        let labels = gtk::CheckButton::with_label(tr("Etiquetas"));
         depth.set_active(initial.depth);
         labels.set_active(initial.labels);
         options.append(&depth);
@@ -654,7 +656,7 @@ impl Ui {
             }
         });
         if let Some(i) = index {
-            let del = Button::with_label("Eliminar gráfico");
+            let del = Button::with_label(tr("Eliminar gráfico"));
             del.add_css_class("destructive-action");
             let win = window.downgrade();
             bind(&del, self, move |u| {
