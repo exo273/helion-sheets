@@ -34,3 +34,9 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Guardar como", "F12 / Ctrl+Shift+S"),
     ("Imprimir", "Ctrl+P"),
 ];
+pub fn hint(name: &str) -> Option<&'static str> {
+    SHORTCUTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, keys)| *keys)
+}
