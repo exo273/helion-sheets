@@ -40,3 +40,33 @@ pub fn hint(name: &str) -> Option<&'static str> {
         .find(|(n, _)| *n == name)
         .map(|(_, keys)| *keys)
 }
+pub fn describe(m: &Book, a: &Area, pos: Pos) -> String {
+    let (r, c) = pos;
+    let v = value(m, a.sheet, r, c);
+    let sheet = &m.get_model().workbook.worksheets[a.sheet as usize].name;
+    let text = if v.is_empty() {
+        tr("Vacía").to_owned()
+    } else {
+        v.chars().take(180).collect()
+    };
+    let mut line = format!("{sheet}, {} {}, {text}", tr("Celda"), addr(r, c));
+    if a.height > 1 || a.width > 1 {
+        line += &format!(
+            ", {}, {} {}, {} {}",
+            styles::range(a),
+            a.height,
+            tr("Filas"),
+            a.width,
+            tr("Columnas")
+        )
+    }
+    if m.settings(a.sheet)
+        .and_then(|d| d.filter.as_ref())
+        .is_some_and(|f| r == f.block.top && f.block.contains(r, c))
+    {
+        line += &format!(", {}, Alt+↓", tr("Filtro"));
+    } else if matches!(m.rule(a.sheet, r, c), Some(records::Rule::List(_))) {
+        line += &format!(", {}, Alt+↓", tr("Lista"))
+    }
+    line
+}
