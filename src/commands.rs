@@ -70,3 +70,47 @@ pub fn describe(m: &Book, a: &Area, pos: Pos) -> String {
     }
     line
 }
+fn edge(m: &Book, s: u32, (r, c): Pos, vertical: bool, dir: i32) -> Pos {
+    use ironcalc::base::types::Cell::EmptyCell;
+    let ws = &m.get_model().workbook.worksheets[s as usize];
+    let (start, max) = if vertical { (r, ROWS) } else { (c, COLS) };
+    let point = |n| if vertical { (n, c) } else { (r, n) };
+    let boundary = if dir == 1 { max } else { 1 };
+    let visible = |n| !vertical || !m.hidden.contains(&n);
+    let filled = |n| {
+        let (y, x) = point(n);
+        ws.cell(y, x)
+            .is_some_and(|v| !matches!(v.as_ref(), EmptyCell { .. }))
+    };
+    let mut range = (1..=(boundary - start).abs())
+        .map(|i| start + i * dir)
+        .filter(|&n| visible(n));
+    let Some(next) = range.next() else {
+        return (r, c);
+    };
+    if filled(next) {
+        if !filled(start) {
+            return point(next);
+        }
+        return point(range.take_while(|&n| filled(n)).last().unwrap_or(next));
+    }
+    // Search sparse cells instead of testing up to a million empty rows.
+    let nearest = ws
+        .sheet_data
+        .cells()
+        .filter_map(|(y, x, v)| {
+            let n = if vertical { y } else { x };
+            (point(n) == (y, x)
+                && (n - start) * dir > 0
+                && visible(n)
+                && !matches!(v.as_ref(), EmptyCell { .. }))
+            .then_some(n)
+        })
+        .min_by_key(|n| (start - n).abs());
+    point(nearest.unwrap_or_else(|| {
+        (0..=(boundary - start).abs())
+            .map(|i| boundary - i * dir)
+            .find(|&n| visible(n))
+            .unwrap_or(start)
+    }))
+}
