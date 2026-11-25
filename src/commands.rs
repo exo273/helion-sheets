@@ -114,3 +114,28 @@ fn edge(m: &Book, s: u32, (r, c): Pos, vertical: bool, dir: i32) -> Pos {
             .unwrap_or(start)
     }))
 }
+impl Ui {
+    pub fn help_keys(&self) {
+        let (w, body) = tools::dialog(self, "Atajos de teclado");
+        let list = Row::new(Vertical, 6);
+        for &(action, keys) in SHORTCUTS {
+            let line = Row::new(Horizontal, 18);
+            let l = Label::new(Some(tr(action)));
+            l.set_hexpand(true);
+            l.set_xalign(0.);
+            line.append(&l);
+            let k = Label::new(Some(keys));
+            k.add_css_class("dim-label");
+            line.append(&k);
+            list.append(&line);
+        }
+        body.append(
+            &gtk::ScrolledWindow::builder()
+                .child(&list)
+                .propagate_natural_width(true)
+                .min_content_height(420)
+                .build(),
+        );
+        w.present()
+    }
+}
