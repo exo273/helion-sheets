@@ -138,4 +138,109 @@ impl Ui {
         );
         w.present()
     }
+    pub fn extra_key(self: &Rc<Self>, k: K, mods: M) -> bool {
+        if mods.intersects(M::SUPER_MASK | M::META_MASK) {
+            return false;
+        }
+        let ctrl = mods.contains(M::CONTROL_MASK);
+        let shift = mods.contains(M::SHIFT_MASK);
+        let alt = mods.contains(M::ALT_MASK);
+        let s = self.sheet.get();
+        let (r, c) = self.end.get();
+        let action = match k.to_lower() {
+            K::Down if alt && !ctrl => {
+                let (x, y) = self.menu_pos();
+                let (r, c) = self.anchor.get();
+                let m = self.book.borrow();
+                let filter = m
+                    .settings(s)
+                    .and_then(|d| d.filter.as_ref())
+                    .is_some_and(|f| f.block.contains(r, c));
+                let list = matches!(m.rule(s, r, c), Some(records::Rule::List(_)));
+                drop(m);
+                if list {
+                    self.choices(r, c, x, y)
+                } else if filter {
+                    self.filter_pop(c, x, y)
+                }
+                return list || filter;
+            }
+            K::equal | K::plus if alt && !ctrl => "Autosuma",
+            _ if alt => return false,
+            K::Menu | K::F10 if k == K::Menu || shift => {
+                let (x, y) = self.menu_pos();
+                self.context(x, y);
+                return true;
+            }
+            K::F1 => "Atajos de teclado",
+            K::F5 => "Ir a",
+            K::F11 if shift && !ctrl => "Nueva hoja",
+            K::F12 => "Guardar como",
+            K::d if ctrl && !shift => "Rellenar abajo",
+            K::r if ctrl && !shift => "Rellenar derecha",
+            K::_1 if ctrl && !shift => {
+                let (x, y) = self.menu_pos();
+                self.menu(
+                    &self.grid,
+                    x,
+                    y,
+                    &[
+                        "General",
+                        "Número",
+                        "Moneda",
+                        "%",
+                        "Fecha",
+                        "|",
+                        "Negrita",
+                        "Cursiva",
+                        "Subrayado",
+                        "Color de texto",
+                        "Relleno",
+                        "Borrar formato",
+                    ],
+                );
+                return true;
+            }
+            K::Page_Up | K::Page_Down if ctrl => {
+                let dir = if k == K::Page_Up { -1 } else { 1 };
+                let sheets = self.book.borrow().get_worksheets_properties();
+                let mut i = s as i32 + dir;
+                while let Some(sheet) = sheets.get(i as usize) {
+                    if sheet.state.eq_ignore_ascii_case("visible") {
+                        self.switch(i as u32);
+                        break;
+                    }
+                    i += dir;
+                }
+                return true;
+            }
+            K::space if ctrl && shift => "Seleccionar todo",
+            K::space if ctrl || shift => {
+                let (h, w) = dim(&self.book.borrow(), s);
+                let a = self.area();
+                if ctrl {
+                    self.select((1, a.column), false);
+                    self.select((h, a.column + a.width - 1), true)
+                } else {
+                    self.select((a.row, 1), false);
+                    self.select((a.row + a.height - 1, w), true)
+                }
+                return true;
+            }
+            K::Up | K::Down | K::Left | K::Right if ctrl => {
+                let p = edge(
+                    &self.book.borrow(),
+                    s,
+                    (r, c),
+                    matches!(k, K::Up | K::Down),
+                    if matches!(k, K::Up | K::Left) { -1 } else { 1 },
+                );
+                self.select(p, shift);
+                return true;
+            }
+            _ => return false,
+        };
+        self.action(action);
+        true
+    }
 }
