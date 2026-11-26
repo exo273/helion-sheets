@@ -243,4 +243,66 @@ impl Ui {
         self.action(action);
         true
     }
+    pub fn context(self: &Rc<Self>, x: f64, y: f64) {
+        let (r, c) = self.hit(x, y);
+        let a = self.area();
+        let mut items = vec!["Cortar", "Copiar", "Pegar", "|"];
+        if r == 0 && c != 0 {
+            items.extend([
+                "Insertar columna",
+                "Eliminar columna",
+                "Ancho",
+                "|",
+                "Ordenar",
+                "Filtro",
+            ])
+        } else if c == 0 && r != 0 {
+            items.extend([
+                "Insertar fila",
+                "Eliminar fila",
+                "Alto",
+                "|",
+                "Borrar",
+                "Borrar formato",
+            ])
+        } else {
+            if a.height == 1 && a.width == 1 {
+                items.push("Editar celda")
+            } else {
+                if a.height > 1 {
+                    items.push("Rellenar abajo")
+                }
+                if a.width > 1 {
+                    items.push("Rellenar derecha")
+                }
+                items.push("Área de impresión")
+            }
+            items.extend([
+                "Borrar",
+                "Borrar formato",
+                "|",
+                "Insertar fila",
+                "Insertar columna",
+                "Eliminar fila",
+                "Eliminar columna",
+                "|",
+                "Formato",
+                "Ordenar",
+                "Filtro",
+                "Validación",
+            ]);
+            if self
+                .book
+                .borrow()
+                .settings(a.sheet)
+                .and_then(|d| d.pivot.as_ref())
+                .is_some()
+            {
+                items.push("Actualizar resumen")
+            } else if a.width > 1 && a.height > 1 {
+                items.push("Tabla dinámica")
+            }
+        }
+        self.menu(&self.grid, x, y, &items);
+    }
 }
