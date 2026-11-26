@@ -305,4 +305,89 @@ impl Ui {
         }
         self.menu(&self.grid, x, y, &items);
     }
+    fn menu(
+        self: &Rc<Self>,
+        anchor: &impl IsA<gtk::Widget>,
+        x: f64,
+        y: f64,
+        items: &[&'static str],
+    ) {
+        let p = gtk::Popover::new();
+        let list = Row::new(Vertical, 1);
+        let mut first = None;
+        for &k in items {
+            if k == "|" {
+                list.append(&gtk::Separator::new(Horizontal));
+                continue;
+            }
+            let b = button(tr(k), "");
+            b.add_css_class("menu-item");
+            let row = Row::new(Horizontal, 10);
+            let icon = match k {
+                "Editar celda" | "Renombrar hoja" => "document-edit-symbolic",
+                "Insertar fila" | "Insertar columna" | "Nueva hoja" => "list-add-symbolic",
+                "Eliminar fila" | "Eliminar columna" | "Eliminar hoja" => "list-remove-symbolic",
+                "Duplicar hoja" => "edit-copy-symbolic",
+                "Rellenar abajo" => "go-down-symbolic",
+                "Rellenar derecha" => "go-next-symbolic",
+                "Área de impresión" => "document-print-symbolic",
+                "Ordenar" => "view-sort-ascending-symbolic",
+                "Filtro" => "view-filter-symbolic",
+                "Validación" => "object-select-symbolic",
+                "Actualizar resumen" => "view-refresh-symbolic",
+                "Tabla dinámica" => "view-grid-symbolic",
+                "Borrar formato" => "edit-clear-symbolic",
+                "Formato" | "Color de texto" | "Relleno" => "applications-graphics-symbolic",
+                "Fecha" => "x-office-calendar-symbolic",
+                "Ancho" => "go-next-symbolic",
+                "Alto" => "go-up-symbolic",
+                _ => ribbon::icon(k),
+            };
+            if !icon.is_empty() {
+                row.append(&gtk::Image::from_icon_name(icon))
+            }
+            let l = Label::new(Some(tr(k)));
+            l.set_hexpand(true);
+            l.set_xalign(0.);
+            row.append(&l);
+            if let Some(keys) = hint(k) {
+                let key = Label::new(Some(keys));
+                key.add_css_class("dim-label");
+                row.append(&key)
+            }
+            b.set_child(Some(&row));
+            let pop = p.downgrade();
+            bind(&b, self, move |u| {
+                if let Some(pop) = pop.upgrade() {
+                    pop.popdown()
+                }
+                u.grid.grab_focus();
+                match k {
+                    "Editar celda" => u.edit(None),
+                    "Formato" => {
+                        u.extra_key(K::_1, M::CONTROL_MASK);
+                    }
+                    _ => u.action(k),
+                }
+            });
+            if first.is_none() {
+                first = Some(b.clone())
+            }
+            list.append(&b);
+        }
+        let sc = gtk::ScrolledWindow::builder()
+            .propagate_natural_width(true)
+            .propagate_natural_height(true)
+            .max_content_height((self.win.height() - 120).clamp(200, 610))
+            .child(&list)
+            .build();
+        p.set_child(Some(&sc));
+        p.set_parent(anchor);
+        p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        p.connect_closed(|p| p.unparent());
+        p.popup();
+        if let Some(b) = first {
+            b.grab_focus();
+        }
+    }
 }
