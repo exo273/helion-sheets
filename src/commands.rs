@@ -441,3 +441,17 @@ impl Ui {
         btn.add_controller(click);
     }
 }
+
+#[test]
+fn jumps_and_descriptions() {
+    let mut m = empty();
+    paste(&mut m, 0, 2, 2, "A\t1\t2\t\t4\nB\t5\nC\t6", 9).unwrap();
+    assert_eq!(edge(&m, 0, (2, 2), false, 1), (2, 4));
+    assert_eq!(edge(&m, 0, (2, 4), false, 1), (2, 6));
+    assert_eq!(edge(&m, 0, (2, 6), false, -1), (2, 4));
+    assert_eq!(edge(&m, 0, (4, 2), true, 1), (ROWS, 2));
+    m.hidden.insert(4);
+    assert_eq!(edge(&m, 0, (ROWS, 2), true, -1), (3, 2));
+    let v = describe(&m, &area(0, 2, 2, 2, 2), (3, 3));
+    assert!(v.contains("B2:C3") && v.contains("C3, 5"));
+}
