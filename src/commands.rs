@@ -390,4 +390,54 @@ impl Ui {
             b.grab_focus();
         }
     }
+    pub fn sheet_menu(self: &Rc<Self>, btn: &Button, i: u32) {
+        let open = {
+            let weak = Rc::downgrade(self);
+            move |x: f64, y: f64| {
+                if let Some(u) = weak.upgrade()
+                    && u.commit()
+                {
+                    if u.sheet.get() != i {
+                        u.switch(i)
+                    }
+                    let mut child = u.sheets.first_child();
+                    while let Some(w) = child {
+                        if w.has_css_class("chosen") {
+                            u.menu(
+                                &w,
+                                x,
+                                y,
+                                &[
+                                    "Nueva hoja",
+                                    "Renombrar hoja",
+                                    "Duplicar hoja",
+                                    "|",
+                                    "Eliminar hoja",
+                                ],
+                            );
+                            break;
+                        }
+                        child = w.next_sibling()
+                    }
+                }
+            }
+        };
+        let keys = gtk::EventControllerKey::new();
+        let by_key = open.clone();
+        keys.connect_key_pressed(move |_, k, _, mods| {
+            if k == K::Menu || k == K::F10 && mods.contains(M::SHIFT_MASK) {
+                by_key(10., 10.);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        btn.add_controller(keys);
+        let click = gtk::GestureClick::new();
+        click.set_button(3);
+        click.connect_pressed(move |g, _, x, y| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            open(x, y);
+        });
+        btn.add_controller(click);
+    }
 }
