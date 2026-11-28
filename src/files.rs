@@ -65,13 +65,13 @@ pub fn start(
     let spinner = gtk::Spinner::new();
     spinner.start();
     panel.append(&spinner);
-    let status = label("Abriendo libro…");
+    let status = label(tr("Abriendo libro…"));
     panel.append(&status);
-    let cancel = Button::with_label("Cancelar");
+    let cancel = Button::with_label(tr("Cancelar"));
     panel.append(&cancel);
     let window = ApplicationWindow::builder()
         .application(app)
-        .title("Abrir libro")
+        .title(tr("Abrir libro"))
         .default_width(360)
         .resizable(false)
         .child(&panel)
@@ -137,7 +137,7 @@ pub fn start(
             return glib::ControlFlow::Break;
         }
         if let Some(s) = recv.try_iter().last() {
-            status.set_text(s)
+            status.set_text(tr(s))
         }
         glib::ControlFlow::Continue
     });
@@ -149,7 +149,7 @@ impl Ui {
     }
     pub fn alert(&self, msg: &str) {
         gtk::AlertDialog::builder()
-            .message("Helion Sheets")
+            .message(tr("Helion Sheets"))
             .detail(msg)
             .build()
             .show(Some(&self.win))
@@ -163,7 +163,7 @@ impl Ui {
                 f.add_suffix(ext)
             }
             let d = gtk::FileDialog::builder()
-                .title("Abrir libro")
+                .title(tr("Abrir libro"))
                 .default_filter(&f)
                 .build();
             if let Ok(file) = d.open_future(Some(&u.win)).await
@@ -189,11 +189,11 @@ impl Ui {
                 .map(|v| format!("{v} - copia"))
                 .unwrap_or_else(|| "Libro".into());
             let dialog = gtk::FileDialog::builder()
-                .title(if csv {
+                .title(tr(if csv {
                     "Exportar hoja activa"
                 } else {
                     "Guardar libro"
-                })
+                }))
                 .initial_name(format!("{name}.{ext}"))
                 .build();
             let Ok(file) = dialog.save_future(Some(&self.win)).await else {
@@ -282,8 +282,8 @@ impl Ui {
         let u = self.clone();
         glib::spawn_future_local(async move {
             let d = gtk::AlertDialog::builder()
-                .message("¿Guardar los cambios del libro?")
-                .buttons(["Cancelar", "Descartar", "Guardar"])
+                .message(tr("¿Guardar los cambios del libro?"))
+                .buttons([tr("Cancelar"), tr("Descartar"), tr("Guardar")])
                 .default_button(2)
                 .cancel_button(0)
                 .build();
