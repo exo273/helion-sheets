@@ -21,3 +21,23 @@ fn path() -> PathBuf {
     glib::user_config_dir().join("helion-sheets/language")
 }
 type Catalog = HashMap<String, String>;
+fn catalog(code: &str) -> Catalog {
+    let src = match code {
+        "en" => include_str!("../locales/en.json"),
+        "fr" => include_str!("../locales/fr.json"),
+        "de" => include_str!("../locales/de.json"),
+        "it" => include_str!("../locales/it.json"),
+        "pt" => include_str!("../locales/pt.json"),
+        "nl" => include_str!("../locales/nl.json"),
+        "pl" => include_str!("../locales/pl.json"),
+        "sv" => include_str!("../locales/sv.json"),
+        "cs" => include_str!("../locales/cs.json"),
+        "ro" => include_str!("../locales/ro.json"),
+        "el" => include_str!("../locales/el.json"),
+        "uk" => include_str!("../locales/uk.json"),
+        "ru" => include_str!("../locales/ru.json"),
+
+        _ => return Catalog::new(),
+    };
+    serde_json::from_str(src).expect("embedded catalog")
+}
