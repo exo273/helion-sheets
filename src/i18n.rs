@@ -47,3 +47,36 @@ pub fn tr(s: &str) -> &str {
         .get(s)
         .map_or(s, String::as_str)
 }
+impl Ui {
+    pub fn language_dialog(&self) {
+        let (w, body) = tools::dialog(self, "Idioma");
+        let current = fs::read_to_string(path()).unwrap_or_default();
+        let dd = gtk::DropDown::from_strings(&LANGUAGES.map(|(_, n)| n));
+        dd.set_selected(
+            LANGUAGES
+                .iter()
+                .position(|(k, _)| *k == current.trim())
+                .unwrap_or_default() as u32,
+        );
+        dd.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
+        body.append(&dd);
+        let note = Label::new(Some(tr("Reinicia Helion Sheets para aplicar el idioma.")));
+        note.set_wrap(true);
+        note.set_max_width_chars(44);
+        body.append(&note);
+        tools::apply(&w, &body, "Aceptar", move || {
+            let p = path();
+            fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+            gio::File::for_path(p)
+                .replace_contents(
+                    LANGUAGES[dd.selected() as usize].0.as_bytes(),
+                    None,
+                    false,
+                    gio::FileCreateFlags::PRIVATE,
+                    gio::Cancellable::NONE,
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        })
+    }
+}
