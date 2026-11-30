@@ -41,3 +41,9 @@ fn catalog(code: &str) -> Catalog {
     };
     serde_json::from_str(src).expect("embedded catalog")
 }
+pub fn tr(s: &str) -> &str {
+    static M: OnceLock<Catalog> = OnceLock::new();
+    M.get_or_init(|| catalog(fs::read_to_string(path()).unwrap_or_default().trim()))
+        .get(s)
+        .map_or(s, String::as_str)
+}
