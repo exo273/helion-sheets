@@ -80,3 +80,19 @@ impl Ui {
         })
     }
 }
+#[test]
+fn catalogs() {
+    for (code, _) in &LANGUAGES[1..] {
+        let d = catalog(code);
+        for &(tab, items) in ribbon::TABS {
+            for &key in items.iter().chain([&tab]) {
+                if !matches!(key, "|" | "%") {
+                    assert!(
+                        d.get(key).is_some_and(|v| !v.trim().is_empty()),
+                        "{code} {key}"
+                    )
+                }
+            }
+        }
+    }
+}
