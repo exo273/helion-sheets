@@ -1,5 +1,8 @@
+mod i18n;
+use i18n::tr;
 mod book;
 mod charts;
+mod commands;
 mod drawing;
 mod files;
 mod grid;
@@ -51,6 +54,7 @@ struct Ui {
     name: Entry,
     status: Label,
     stats: Label,
+    spoken: RefCell<String>,
     sheets: Row,
     editing: Cell<bool>,
     sheet: Cell<u32>,
@@ -68,6 +72,7 @@ fn button(name: &str, icon: &str) -> Button {
         Button::from_icon_name(icon)
     };
     b.set_tooltip_text(Some(name));
+    b.update_property(&[gtk::accessible::Property::Label(name)]);
     b.set_focus_on_click(false);
     b.add_css_class("flat");
     b
@@ -98,6 +103,7 @@ impl Ui {
         )
     }
     fn error(&self, e: &str) {
+        let e = tr(e);
         self.status.set_text(e);
         self.status.set_tooltip_text(Some(e))
     }
@@ -107,7 +113,7 @@ impl Ui {
             .as_ref()
             .or(self.original.as_ref())
             .and_then(|p| p.file_name()?.to_str())
-            .unwrap_or("Sin título");
+            .unwrap_or(tr("Sin título"));
         let name = format!(
             "{}{n}   ·   Helion Sheets",
             if self.dirty.get() || self.editing.get() {
@@ -133,6 +139,8 @@ impl Ui {
                 .and_then(|_| m.set_user_input(s, r, c, v.as_str()))
             {
                 self.editing.set(true);
+                self.grid
+                    .announce(tr(&e), gtk::AccessibleAnnouncementPriority::High);
                 self.error(&e);
                 return false;
             }
@@ -189,12 +197,16 @@ impl Ui {
         }
         self.stats.set_text(&if nums > 0 {
             format!(
-                "Promedio   {:.2}      Recuento   {count}      Suma   {sum:.2}",
-                sum / nums as f64
+                "{}   {:.2}      {}   {count}      {}   {:.2}",
+                tr("Promedio"),
+                sum / nums as f64,
+                tr("Recuento"),
+                tr("Suma"),
+                sum
             )
             .replace('.', ",")
         } else if count > 1 {
-            format!("Recuento   {count}")
+            format!("{}   {count}", tr("Recuento"))
         } else {
             String::new()
         });
@@ -214,6 +226,16 @@ impl Ui {
                 "Filtro activo  ·  {} filas ocultas",
                 m.hidden.len()
             ))
+        }
+        let text = commands::describe(&m, &a, self.end.get());
+        if *self.spoken.borrow() != text {
+            self.grid
+                .update_property(&[gtk::accessible::Property::Description(&text)]);
+            if self.grid.has_focus() {
+                self.grid
+                    .announce(&text, gtk::AccessibleAnnouncementPriority::Medium)
+            }
+            self.spoken.replace(text);
         }
         if let Ok(st) = m.get_cell_style(a.sheet, r, c) {
             for (key, b) in self.active.borrow().iter() {
@@ -315,6 +337,7 @@ impl Ui {
                 continue;
             }
             let b = button(&s.name, "");
+            self.sheet_menu(&b, i as u32);
             if self.sheet.get() == i as u32 {
                 b.add_css_class("chosen")
             }
@@ -400,6 +423,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         name: Entry::new(),
         status: label(""),
         stats: label(""),
+        spoken: Default::default(),
         sheets: Row::new(Horizontal, 2),
         editing: Default::default(),
         sheet: Cell::new(first),
@@ -409,6 +433,36 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         saving: Default::default(),
         allow_close: Default::default(),
     });
+    for (widget, key) in [
+        (&u.fx, "Barra de fórmulas"),
+        (&u.name, "Ir a"),
+        (&u.inline, "Editar celda"),
+    ] {
+        widget.update_property(&[gtk::accessible::Property::Label(tr(key))]);
+    }
+    u.grid
+        .update_property(&[gtk::accessible::Property::Label(tr("Cuadrícula"))]);
+    let nav = gtk::EventControllerKey::new();
+    nav.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = Rc::downgrade(&u);
+    nav.connect_key_pressed(move |_, k, _, mods| {
+        if k == gdk::Key::F6
+            && let Some(u) = weak.upgrade()
+        {
+            if u.grid.has_focus() {
+                if mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                    u.win.child_focus(gtk::DirectionType::TabBackward);
+                } else {
+                    u.fx.grab_focus_without_selecting();
+                }
+            } else if u.commit() {
+                u.grid.grab_focus();
+            }
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    win.add_controller(nav);
     u.title.set_max_width_chars(42);
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     u.title.add_css_class("heading");
@@ -418,14 +472,15 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     line.add_css_class("formula");
     u.name.set_width_chars(8);
     u.name.set_max_width_chars(10);
-    u.name.set_tooltip_text(Some("Ir a una celda · Ctrl+G"));
+    u.name
+        .set_tooltip_text(Some(&format!("{} · Ctrl+G", tr("Ir a"))));
     line.append(&u.name);
     for (t, i) in [
         ("Cancelar", "window-close-symbolic"),
         ("Aceptar", "object-select-symbolic"),
         ("Funciones", ""),
     ] {
-        let b = button(t, i);
+        let b = button(tr(t), i);
         if i.is_empty() {
             b.set_label("ƒx");
             b.add_css_class("heading")
@@ -434,7 +489,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         line.append(&b)
     }
     u.fx.set_hexpand(true);
-    u.fx.set_placeholder_text(Some("Escribe un valor o una fórmula"));
+    u.fx.set_placeholder_text(Some(tr("Escribe un valor o una fórmula")));
     line.append(&u.fx);
     root.append(&line);
     let body = Row::new(Horizontal, 0);
@@ -454,7 +509,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     let sheets = Row::new(Horizontal, 5);
     sheets.add_css_class("sheets");
     center.append(&sheets);
-    let add = button("Nueva hoja", "list-add-symbolic");
+    let add = button(tr("Nueva hoja"), "list-add-symbolic");
     bind(&add, &u, |u| u.action("Nueva hoja"));
     sheets.append(&add);
     let strip = gtk::ScrolledWindow::builder()
@@ -480,6 +535,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     scale.set_value(100.);
     footer.append(&scale);
     root.append(&footer);
+    scale.update_property(&[gtk::accessible::Property::Label("Zoom")]);
     let weak = Rc::downgrade(&u);
     scale.connect_value_changed(move |s| {
         if let Some(u) = weak.upgrade() {
@@ -583,6 +639,18 @@ fn editor_smoke() {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+    }
+    settle();
+    if std::env::var_os("SHEETS_TEST_EN").is_some() {
+        assert_eq!(tr("Inicio"), "Home");
+        assert!(
+            find_widget::<gtk::ToggleButton>(u.win.upcast_ref(), |b| b.label().as_deref()
+                == Some("Home"))
+            .is_some()
+        );
+        assert_eq!(value(&u.book.borrow(), 0, 3, 1), "Alquiler");
+        u.win.close();
+        return;
     }
     settle();
     u.select((7, 5), false);
@@ -956,6 +1024,51 @@ fn editor_smoke() {
     u.action("Deshacer");
     settle();
     assert_eq!(u.sheet.get(), 0);
+    {
+        use gdk::{Key as K, ModifierType as M};
+        let ctrl = M::CONTROL_MASK;
+        u.select((2, 2), false);
+        u.key(K::Down, ctrl | M::SHIFT_MASK);
+        assert_eq!(u.end.get(), (9, 2));
+        assert!(u.spoken.borrow().contains("B2:B9"));
+        u.key(K::F10, M::SHIFT_MASK);
+        settle();
+        let pop = find_widget::<gtk::Popover>(u.grid.upcast_ref(), |_| true).unwrap();
+        assert!(gtk::prelude::WidgetExt::is_visible(&pop));
+        pop.popdown();
+        settle();
+        u.key(K::_1, ctrl);
+        settle();
+        find_widget::<gtk::Popover>(u.grid.upcast_ref(), |_| true)
+            .unwrap()
+            .popdown();
+        settle();
+        u.key(K::F1, M::empty());
+        settle();
+        modal(&u).close();
+        u.action("Idioma");
+        settle();
+        modal(&u).close();
+        u.key(K::F11, M::SHIFT_MASK);
+        assert_eq!(u.sheet.get(), 1);
+        u.key(K::Page_Up, ctrl);
+        assert_eq!(u.sheet.get(), 0);
+        u.key(K::Page_Down, ctrl);
+        assert_eq!(u.sheet.get(), 1);
+        u.action("Deshacer");
+        assert_eq!(u.sheet.get(), 0);
+        u.select((10, 4), false);
+        u.key(K::d, ctrl);
+        assert_eq!(value(&u.book.borrow(), 0, 10, 4), "3");
+        u.action("Deshacer");
+        u.select((3, 7), false);
+        u.key(K::Down, M::ALT_MASK);
+        settle();
+        find_widget::<gtk::Popover>(u.grid.upcast_ref(), |_| true)
+            .unwrap()
+            .popdown();
+        settle();
+    }
     recovery::smoke(&app, &u, settle);
     u.allow_close.set(true);
     u.win.close();
