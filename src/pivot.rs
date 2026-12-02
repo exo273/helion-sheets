@@ -474,7 +474,8 @@ impl Ui {
         d.set_default_size(1020, 578);
         d.set_resizable(true);
         let title = label(&format!(
-            "Origen   ·   {source}   /   {}",
+            "{}   ·   {source}   /   {}",
+            tr("Origen"),
             styles::range(&b.range(s))
         ));
         title.set_xalign(0.);
@@ -487,15 +488,17 @@ impl Ui {
         side.set_hexpand(false);
         panel.append(&side);
         let field = |title: &str, empty: Option<&str>, v: Option<i32>| {
-            let l = label(title);
+            let l = label(tr(title));
             l.set_xalign(0.);
             l.add_css_class("heading");
             side.append(&l);
             let items: Vec<_> = empty
+                .map(tr)
                 .into_iter()
                 .chain(names.iter().map(String::as_str))
                 .collect();
             let dd = tools::dropdown(&items);
+            dd.update_property(&[gtk::accessible::Property::Label(tr(title))]);
             dd.set_enable_search(items.len() > 10);
             dd.set_selected(v.map_or(0, |c| (c - b.left) as u32 + u32::from(empty.is_some())));
             side.append(&dd);
@@ -504,17 +507,19 @@ impl Ui {
         let row = field("Filas", None, Some(p.row));
         let column = field("Columnas", Some("Sin columnas"), p.column);
         let measure = field("Valores", None, Some(p.measure));
-        let op = tools::dropdown(&OPS);
+        let op = tools::dropdown(&OPS.map(tr));
+        op.update_property(&[gtk::accessible::Property::Label(tr("Funciones"))]);
         op.set_selected(p.op as u32);
         side.append(&op);
         let filter = field("Filtro", Some("Sin filtro"), p.filter.as_ref().map(|v| v.0));
         let options = tools::dropdown(&[]);
+        options.update_property(&[gtk::accessible::Property::Label(tr("Filtro"))]);
         options.set_enable_search(true);
         side.append(&options);
-        let visible = gtk::CheckButton::with_label("Solo filas visibles");
+        let visible = gtk::CheckButton::with_label(tr("Solo filas visibles"));
         visible.set_active(p.visible);
         side.append(&visible);
-        let totals = gtk::CheckButton::with_label("Totales generales");
+        let totals = gtk::CheckButton::with_label(tr("Totales generales"));
         totals.set_active(p.totals);
         side.append(&totals);
         let extend = gtk::CheckButton::with_label(&format!("Ampliar hasta la fila {end}"));
@@ -533,11 +538,11 @@ impl Ui {
             .min_content_width(315)
             .build();
         right.append(&scroll);
-        let note = label(if target.is_some() {
+        let note = label(tr(if target.is_some() {
             "Al actualizar se reemplazan las celdas del resumen."
         } else {
             "Se creará una hoja nueva con el resumen."
-        });
+        }));
         note.set_xalign(0.);
         note.add_css_class("dim-label");
         right.append(&note);
@@ -615,16 +620,19 @@ impl Ui {
                 match summarize(&m, &spec) {
                     Ok(report) => {
                         status.set_text(&format!(
-                            "Vista previa   ·   {} registros   ·   {} grupos",
+                            "{}   ·   {} {}   ·   {} {}",
+                            tr("Vista previa"),
                             report.records,
-                            report.rows.len() - usize::from(spec.totals)
+                            tr("registros"),
+                            report.rows.len() - usize::from(spec.totals),
+                            tr("grupos")
                         ));
                         let body = Row::new(Vertical, 18);
                         body.append(&preview(&report, spec.totals, spec.op));
                         if spec.totals || spec.column.is_none() {
                             let title = format!(
-                                "{} de {} por {}",
-                                OPS[spec.op],
+                                "{} · {} / {}",
+                                tr(OPS[spec.op]),
                                 value(&m, s, b.top, spec.measure),
                                 value(&m, s, b.top, spec.row)
                             );
@@ -633,7 +641,7 @@ impl Ui {
                         scroll.set_child(Some(&body));
                     }
                     Err(e) => {
-                        status.set_text("Vista previa");
+                        status.set_text(tr("Vista previa"));
                         let l = Label::new(Some(&e));
                         l.set_wrap(true);
                         scroll.set_child(Some(&l));
@@ -767,7 +775,7 @@ fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
     }
     if n > 30 || report.headings.len() > 16 {
         grid.attach(
-            &label("Vista parcial · La hoja incluirá el resumen completo"),
+            &label(tr("Vista parcial · La hoja incluirá el resumen completo")),
             0,
             31,
             3,
