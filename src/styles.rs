@@ -103,6 +103,7 @@ pub fn tile(
     draw: impl Fn(&Context, f64, f64) + 'static,
 ) -> gtk::ToggleButton {
     let b = gtk::ToggleButton::new();
+    b.update_property(&[gtk::accessible::Property::Label(tr(name))]);
     let body = Row::new(Vertical, 4);
     let area = DrawingArea::builder()
         .content_width(w)
@@ -110,7 +111,7 @@ pub fn tile(
         .build();
     area.set_draw_func(move |_, c, w, h| draw(c, w as f64, h as f64));
     body.append(&area);
-    body.append(&Label::new(Some(name)));
+    body.append(&Label::new(Some(tr(name))));
     b.set_child(Some(&body));
     b.add_css_class("sample");
     b
@@ -217,7 +218,7 @@ impl Ui {
         b.append(&label(&range(&a)));
         let box_flags = Row::new(Horizontal, 8);
         let flags = ["Encabezado", "Bandas", "Primera columna", "Totales"].map(|n| {
-            let c = gtk::CheckButton::with_label(n);
+            let c = gtk::CheckButton::with_label(tr(n));
             box_flags.append(&c);
             c
         });
@@ -301,9 +302,9 @@ impl Ui {
             .build();
         b.append(&grid);
         let mut tiles = vec![];
-        let tone = dropdown(&["Verde", "Azul", "Violeta", "Coral"]);
+        let tone = dropdown(&["Verde", "Azul", "Violeta", "Coral"].map(tr));
         let threshold = Entry::builder()
-            .placeholder_text("Valor de comparación")
+            .placeholder_text(tr("Valor de comparación"))
             .visible(false)
             .build();
         for (i, name) in [
@@ -371,7 +372,7 @@ impl Ui {
         group(&tiles, 0);
         b.append(&tone);
         b.append(&threshold);
-        let remove = gtk::CheckButton::with_label("Quitar regla del rango exacto");
+        let remove = gtk::CheckButton::with_label(tr("Quitar regla del rango exacto"));
         b.append(&remove);
         let u = self.clone();
         apply(&d, &b, "Aplicar formato", move || {
