@@ -18,7 +18,7 @@ pub(crate) fn dropdown(items: &[&str]) -> gtk::DropDown {
 pub(crate) fn dialog(u: &Ui, title: &str) -> (gtk::Window, Row) {
     let b = stack();
     let d = gtk::Window::builder()
-        .title(title)
+        .title(tr(title))
         .modal(true)
         .transient_for(&u.win)
         .default_width(430)
@@ -32,7 +32,7 @@ pub(crate) fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<(
     error.add_css_class("error");
     error.set_visible(false);
     b.append(&error);
-    let btn = Button::with_label(title);
+    let btn = Button::with_label(tr(title));
     btn.add_css_class("suggested-action");
     b.append(&btn);
     let w = d.downgrade();
@@ -163,24 +163,26 @@ impl Ui {
             addr(b.bottom, b.right),
             b.bottom - b.top + 1
         )));
-        let headers = gtk::CheckButton::with_label("La primera fila contiene encabezados");
+        let headers = gtk::CheckButton::with_label(tr("La primera fila contiene encabezados"));
         headers.set_active(b.bottom - b.top > 1);
         body.append(&headers);
         if !m.hidden.is_empty() {
-            body.append(&label("La ordenación incluye las filas ocultas."));
+            body.append(&label(tr("La ordenación incluye las filas ocultas.")));
         }
         let mut levels = vec![];
         for i in 0..names.len().min(3) {
             let row = Row::new(Horizontal, 6);
             let mut items: Vec<&str> = names.iter().map(String::as_str).collect();
             if i > 0 {
-                items.insert(0, "Sin otro criterio")
+                items.insert(0, tr("Sin otro criterio"))
             }
             let key = dropdown(&items);
+            key.update_property(&[gtk::accessible::Property::Label(tr("Columnas"))]);
             if i == 0 {
                 key.set_selected((self.anchor.get().1.clamp(b.left, b.right) - b.left) as u32)
             }
-            let order = dropdown(&["↑  Ascendente", "↓  Descendente"]);
+            let order = dropdown(&["↑  Ascendente", "↓  Descendente"].map(tr));
+            order.update_property(&[gtk::accessible::Property::Label(tr("Ordenar"))]);
             row.append(&key);
             row.append(&order);
             body.append(&row);
@@ -250,8 +252,8 @@ impl Ui {
         search.set_placeholder_text(Some("Buscar valores"));
         body.append(&search);
         let all = Row::new(Horizontal, 6);
-        let yes = Button::with_label("Todos");
-        let no = Button::with_label("Ninguno");
+        let yes = Button::with_label(tr("Todos"));
+        let no = Button::with_label(tr("Ninguno"));
         all.append(&yes);
         all.append(&no);
         body.append(&all);
@@ -320,7 +322,7 @@ impl Ui {
                 render(&q)
             });
         }
-        let ok = Button::with_label("Aplicar filtro");
+        let ok = Button::with_label(tr("Aplicar filtro"));
         ok.add_css_class("suggested-action");
         body.append(&ok);
         let weak = p.downgrade();
@@ -352,21 +354,24 @@ impl Ui {
     pub fn validation_window(self: &Rc<Self>, list: bool) {
         let a = self.area();
         let (d, b) = dialog(self, "Validación de datos");
-        let kind = dropdown(&[
-            "Lista desplegable",
-            "Número entero",
-            "Decimal",
-            "Quitar validación",
-        ]);
+        let kind = dropdown(
+            &[
+                "Lista desplegable",
+                "Número entero",
+                "Decimal",
+                "Quitar validación",
+            ]
+            .map(tr),
+        );
         let items = Entry::builder()
-            .placeholder_text("Pendiente; En curso; Listo")
+            .placeholder_text(tr("Pendiente; En curso; Listo"))
             .build();
-        let low = Entry::builder().placeholder_text("Mínimo").build();
-        let high = Entry::builder().placeholder_text("Máximo").build();
+        let low = Entry::builder().placeholder_text(tr("Mínimo")).build();
+        let high = Entry::builder().placeholder_text(tr("Máximo")).build();
         let limits = Row::new(Horizontal, 6);
         limits.append(&low);
         limits.append(&high);
-        let hint = label("Separa las opciones con punto y coma");
+        let hint = label(tr("Separa las opciones con punto y coma"));
         b.append(&kind);
         b.append(&hint);
         b.append(&items);
