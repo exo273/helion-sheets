@@ -4,7 +4,19 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Idiomas, accesibilidad y teclado en la versión 0.8.0
+## Compatibilidad y macros en 0.9.0
+
+Abre un libro **XLSM** y pulsa **Alt+F8** en la cuadrícula o elige **Fórmulas → Macros**. El selector cambia de módulo. A la izquierda aparece el código VBA original y a la derecha una guía de lectura en español. Los números indican la línea de origen. Puedes copiar cada panel por separado.
+
+![Visor de un módulo de ventas con el código y las operaciones explicadas](macros.png)
+
+- **Abrir código…** lee archivos independientes VBS (VBScript), BAS y CLS en UTF-8, UTF-16 con marca de orden de bytes o Windows-1252. También inspecciona el proyecto VBA de XLSM, XLAM, XLSB y XLTM sin importar sus hojas. Cierra el visor y vuelve a abrirlo para regresar al código del libro.
+- **Traducción estática.** El lector usa [Calamine](https://docs.rs/calamine/latest/calamine/vba/struct.VbaProject.html) para extraer módulos. El traductor de Sheets en Rust identifica procedimientos, declaraciones, algunas condiciones y bucles, referencias Range y Cells, asignaciones, fórmulas, formato y limpieza. Mantiene las expresiones sin evaluar y señala las instrucciones desconocidas. No ejecuta código, eventos de apertura ni funciones VBA. No interpreta controles, automatización COM ni macros de Excel 4.0.
+- **Límites.** Hasta 8 MiB por proyecto binario o archivo de texto y 8 MiB de código extraído. La vista previa admite hasta 256 KiB y 5000 líneas por módulo.
+- **Guardado.** Conserva el XLSM original. La copia XLSX, la recuperación automática y la exportación CSV no incluyen macros. Las fórmulas que dependen del código pueden dar resultados incorrectos. Antes de guardar, revisa **Archivo → Compatibilidad** para detectar posibles pérdidas de vínculos, conexiones, tablas dinámicas de Excel, objetos, imágenes y firmas. La revisión es parcial.
+- **Navegación.** Ctrl+← y Ctrl+→ buscan el siguiente bloque de datos de la fila actual sin recorrer las demás filas.
+
+## Idiomas, accesibilidad y teclado
 
 En **Vista → Idioma** elige el idioma de la interfaz, confirma y vuelve a abrir Sheets tras cerrar todas sus ventanas. El español es el idioma inicial. La cinta y los comandos principales también están disponibles en inglés, francés, alemán, italiano, portugués, neerlandés, polaco, sueco, checo, rumano, griego, ucraniano y ruso. Algunos diálogos y avisos aún usan español. Los nombres de las funciones y el formato regional de las fórmulas siguen en español. El ajuste se guarda en el archivo de configuración de Sheets y no modifica los datos del libro.
 
@@ -44,7 +56,7 @@ Se admite un área por hoja, hasta dos millones de celdas y 2000 páginas por op
 
 ## Apertura y recuperación
 
-- **Abrir libros.** La lectura de XLSX, CSV y TSV, el cálculo inicial y la preparación de filtros se ejecutan en segundo plano. Puedes seguir trabajando en las otras ventanas. **Cancelar** cierra el progreso y descarta el resultado. Si IronCalc está procesando una etapa, el trabajo termina en el siguiente punto de cancelación.
+- **Abrir libros.** La lectura de XLSX, XLSM, CSV y TSV, el cálculo inicial y la preparación de filtros se ejecutan en segundo plano. Puedes seguir trabajando en las otras ventanas. **Cancelar** cierra el progreso y descarta el resultado. Si IronCalc está procesando una etapa, el trabajo termina en el siguiente punto de cancelación.
 - **Recuperar cambios.** Cada 15 segundos se revisan los libros modificados. Sheets prepara una copia local de las ediciones confirmadas y conserva la anterior hasta que termina de escribir la nueva. Tras un cierre inesperado, vuelve a abrir Sheets o usa **Archivo → Recuperar**. Abre la copia y guárdala con otro nombre. **Más tarde** la deja disponible.
 - **Medir el recálculo.** Pulsa **F9** en la cuadrícula o usa **Fórmulas → Recalcular**. La barra de estado indica cuánto tardó el motor en milisegundos.
 
@@ -95,7 +107,7 @@ Los gestos de referencia y relleno operan en la hoja actual. Para hacer referenc
 - Barra de fórmulas, referencias entre hojas, recálculo y selector de funciones. El motor de cálculo y el intercambio XLSX usan [IronCalc](https://github.com/ironcalc/IronCalc).
 - Copia con ajuste de referencias dentro del libro, pegado tabular, relleno hacia abajo y a la derecha. Suma, promedio y recuento en la barra inferior para selecciones de hasta 50.000 celdas.
 - Tamaño y estilo de letra, color y relleno, alineación, combinación de celdas, dimensiones de filas y columnas, números, porcentajes, fechas y moneda.
-- Lectura de XLSX y texto delimitado UTF-8. Guardado en XLSX y exportación de los valores visibles de la hoja activa a CSV con punto y coma.
+- Lectura de XLSX, XLSM y texto delimitado UTF-8. Guardado en XLSX y exportación de los valores visibles de la hoja activa a CSV con punto y coma.
 
 ## Teclado
 
@@ -103,6 +115,7 @@ La asignación toma como referencia los [atajos de Excel para Windows](https://s
 
 | Teclas | Acción |
 | --- | --- |
+| Alt+F8 | Inspeccionar macros |
 | F1 | Consultar los atajos |
 | F5 / F6 | Ir a una celda / alternar entre la cuadrícula y la barra de fórmulas |
 | Mayús+F10 / Menú | Abrir el menú contextual |
