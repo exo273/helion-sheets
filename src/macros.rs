@@ -8,3 +8,4 @@ pub struct Module {
     name: String,
     source: String,
 }
+pub type Project = Res<std::sync::Arc<[Module]>>;
