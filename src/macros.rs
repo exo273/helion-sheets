@@ -19,3 +19,26 @@ fn limited(r: impl Read) -> Res<Vec<u8>> {
     }
     Ok(b)
 }
+fn project(bytes: Vec<u8>) -> Project {
+    let p = calamine::vba::VbaProject::new(&mut Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut names = p.get_module_names();
+    names.sort_unstable();
+    let mut remaining = LIMIT_BYTES as usize;
+    let mut modules = Vec::new();
+    for name in names {
+        let source = p.get_module(name).map_err(|e| e.to_string())?;
+        remaining = remaining
+            .checked_sub(source.len())
+            .ok_or("El código supera 8 MiB.")?;
+        modules.push(Module {
+            name: name.into(),
+            source: source.replace("\r\n", "\n"),
+        });
+    }
+    modules.sort_by_key(|m| {
+        !m.source
+            .lines()
+            .any(|l| l.to_ascii_lowercase().contains("sub "))
+    });
+    Ok(modules.into())
+}
