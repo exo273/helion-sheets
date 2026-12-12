@@ -54,3 +54,22 @@ pub fn embedded<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Option<Project>
         .unwrap_or_else(|_| Err("Proyecto VBA ilegible".into())),
     )
 }
+
+#[test]
+fn external_fixture() {
+    let Ok(path) = std::env::var("SHEETS_XLSM_FIXTURE") else {
+        return;
+    };
+    let data = fs::read(path).unwrap();
+    let book = decode(&data).unwrap();
+    let modules = book.macros.as_ref().unwrap().as_ref().unwrap();
+    assert!(modules.iter().any(|m| !m.source.is_empty()));
+    println!(
+        "{:?}",
+        modules
+            .iter()
+            .map(|m| (&m.name, m.source.len()))
+            .collect::<Vec<_>>()
+    );
+    assert!(decode(&encode(&book).unwrap()).unwrap().macros.is_none());
+}
