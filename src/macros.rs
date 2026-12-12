@@ -42,3 +42,15 @@ fn project(bytes: Vec<u8>) -> Project {
     });
     Ok(modules.into())
 }
+pub fn embedded<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Option<Project> {
+    let index = zip
+        .file_names()
+        .position(|n| n.is_ok_and(|v| v.eq_ignore_ascii_case("xl/vbaProject.bin")))?;
+    Some(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let file = zip.by_index(index).map_err(|e| e.to_string())?;
+            project(limited(file)?)
+        }))
+        .unwrap_or_else(|_| Err("Proyecto VBA ilegible".into())),
+    )
+}
