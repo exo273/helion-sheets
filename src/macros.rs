@@ -75,3 +75,20 @@ fn external_fixture() {
 }
 
 mod translate;
+fn text_module(bytes: &[u8]) -> Res<String> {
+    use encoding_rs::{Encoding, WINDOWS_1252};
+    let text = if let Some((encoding, skip)) = Encoding::for_bom(bytes) {
+        encoding
+            .decode_without_bom_handling_and_without_replacement(&bytes[skip..])
+            .ok_or("Texto dañado")?
+            .into_owned()
+    } else if let Ok(s) = std::str::from_utf8(bytes) {
+        s.into()
+    } else {
+        WINDOWS_1252.decode(bytes).0.into_owned()
+    };
+    if text.contains('\0') {
+        return Err("Se esperaba un archivo de texto.".into());
+    }
+    Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
