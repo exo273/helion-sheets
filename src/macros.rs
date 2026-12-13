@@ -73,3 +73,5 @@ fn external_fixture() {
     );
     assert!(decode(&encode(&book).unwrap()).unwrap().macros.is_none());
 }
+
+mod translate;
