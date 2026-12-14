@@ -112,3 +112,43 @@ fn load(path: PathBuf) -> Project {
         _ => Err("Formato no admitido".into()),
     }
 }
+
+fn panel(row: &Row, name: &str) -> gtk::TextView {
+    let box_ = Row::new(Vertical, 8);
+    let header = Row::new(Horizontal, 8);
+    let title = Label::new(Some(name));
+    title.add_css_class("heading");
+    title.set_hexpand(true);
+    title.set_xalign(0.);
+    header.append(&title);
+    let view = gtk::TextView::builder()
+        .editable(false)
+        .monospace(true)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .left_margin(12)
+        .right_margin(12)
+        .top_margin(12)
+        .bottom_margin(12)
+        .pixels_below_lines(4)
+        .build();
+    let copy = Button::from_icon_name("edit-copy-symbolic");
+    copy.add_css_class("flat");
+    copy.set_tooltip_text(Some(tr("Copiar")));
+    let buf = view.buffer();
+    copy.connect_clicked(move |b| {
+        b.clipboard()
+            .set_text(&buf.text(&buf.start_iter(), &buf.end_iter(), false))
+    });
+    header.append(&copy);
+    box_.append(&header);
+    box_.append(
+        &gtk::ScrolledWindow::builder()
+            .child(&view)
+            .has_frame(true)
+            .hexpand(true)
+            .vexpand(true)
+            .build(),
+    );
+    row.append(&box_);
+    view
+}
