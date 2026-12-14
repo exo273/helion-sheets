@@ -92,3 +92,23 @@ fn text_module(bytes: &[u8]) -> Res<String> {
     }
     Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
 }
+fn load(path: PathBuf) -> Project {
+    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "xlsm" | "xlam" | "xlsb" | "xltm" => {
+            embedded(&mut zip::ZipArchive::new(file).map_err(|e| e.to_string())?)
+                .ok_or_else(|| "No se encontró un proyecto VBA.".to_owned())?
+        }
+        "bas" | "cls" | "vbs" => Ok(vec![Module {
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            source: text_module(&limited(file)?)?,
+        }]
+        .into()),
+        _ => Err("Formato no admitido".into()),
+    }
+}
