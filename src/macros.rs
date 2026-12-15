@@ -152,3 +152,117 @@ fn panel(row: &Row, name: &str) -> gtk::TextView {
     row.append(&box_);
     view
 }
+
+pub fn show(u: &Ui) {
+    let (win, body) = tools::dialog(u, "Macros");
+    win.set_resizable(true);
+    win.set_default_size(960, 560);
+    let bar = Row::new(Horizontal, 10);
+    let list = gtk::StringList::new(&[]);
+    let picker = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
+    picker.set_hexpand(true);
+    let open = Button::with_label("Abrir código…");
+    open.set_tooltip_text(Some("VBS, BAS, CLS, XLSM, XLAM, XLSB, XLTM"));
+    bar.append(&Label::new(Some("Módulo")));
+    bar.append(&picker);
+    bar.append(&open);
+    body.append(&bar);
+    let panes = Row::new(Horizontal, 14);
+    panes.set_homogeneous(true);
+    let left = panel(&panes, "Original   ·   VBA / VBScript");
+    let right = panel(&panes, "Traducción   ·   por línea");
+    body.append(&panes);
+    let status = Label::new(None);
+    status.set_wrap(true);
+    status.set_xalign(0.);
+    body.append(&status);
+    let note = Label::new(Some(
+        "Solo lectura. El código no se ejecuta ni se guarda en las copias del libro.",
+    ));
+    note.set_xalign(0.);
+    note.add_css_class("dim-label");
+    body.append(&note);
+    let project = Rc::new(RefCell::new(u.book.borrow().macros.clone()));
+    let external = project.clone();
+    let data = project.clone();
+    let update = move |p: &gtk::DropDown| {
+        let data = data.borrow();
+        let Some(Ok(modules)) = data.as_ref() else {
+            status.set_text(data.as_ref().and_then(|r| r.as_ref().err()).map_or(
+                "Abre un archivo de código o un libro con macros para comenzar.",
+                String::as_str,
+            ));
+            return;
+        };
+        let Some(module) = modules.get(p.selected() as usize) else {
+            return;
+        };
+        if module.source.len() > 256 * 1024 || module.source.lines().count() > 5000 {
+            left.buffer().set_text("");
+            right.buffer().set_text("");
+            status
+                .set_text("Este módulo supera el límite de vista previa de 256 KiB o 5000 líneas.");
+            return;
+        }
+        let guide = translate::guide(&module.source);
+        left.buffer().set_text(&module.source);
+        right.buffer().set_text(&guide.text);
+        status.set_text(&format!(
+            "Instrucciones   {}     ·     Sin traducir   {}",
+            guide.count, guide.unknown
+        ));
+    };
+    picker.connect_selected_notify(update.clone());
+    let refresh = move || {
+        let data = project.borrow();
+        let names: Vec<_> = data
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .into_iter()
+            .flat_map(|v| v.iter().map(|m| m.name.as_str()))
+            .collect();
+        list.splice(0, list.n_items(), &names);
+        picker.set_sensitive(!names.is_empty());
+        picker.set_selected(0);
+        update(&picker);
+    };
+    refresh();
+    let weak = win.downgrade();
+    open.connect_clicked(move |btn| {
+        let Some(win) = weak.upgrade() else { return };
+        let data = external.clone();
+        let refresh = refresh.clone();
+        let btn = btn.clone();
+        btn.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            let filter = gtk::FileFilter::new();
+            for ext in ["vbs", "bas", "cls", "xlsm", "xlam", "xlsb", "xltm"] {
+                filter.add_suffix(ext)
+            }
+            let chooser = gtk::FileDialog::builder()
+                .title("Abrir código")
+                .default_filter(&filter)
+                .build();
+            if let Ok(f) = chooser.open_future(Some(&win)).await
+                && let Some(path) = f.path()
+            {
+                let result = gio::spawn_blocking(move || load(path))
+                    .await
+                    .unwrap_or_else(|_| Err("Archivo ilegible".into()));
+                match result {
+                    Ok(modules) if !modules.is_empty() => {
+                        data.replace(Some(Ok(modules)));
+                        refresh()
+                    }
+                    other => gtk::AlertDialog::builder()
+                        .message("No se pudo leer el código")
+                        .detail(other.err().unwrap_or_else(|| "No hay módulos".into()))
+                        .build()
+                        .show(Some(&win)),
+                }
+            }
+            btn.set_sensitive(true);
+        });
+    });
+    win.present()
+}
