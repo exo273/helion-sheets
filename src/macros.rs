@@ -266,3 +266,10 @@ pub fn show(u: &Ui) {
     });
     win.present()
 }
+
+#[test]
+fn standalone_encodings() {
+    assert_eq!(text_module(b"Espa\xf1a").unwrap(), "España");
+    assert_eq!(text_module(b"\xff\xfeA\0").unwrap(), "A");
+    assert!(text_module(b"a\0b").is_err());
+}
