@@ -273,3 +273,29 @@ fn standalone_encodings() {
     assert_eq!(text_module(b"\xff\xfeA\0").unwrap(), "A");
     assert!(text_module(b"a\0b").is_err());
 }
+
+#[cfg(test)]
+pub fn sample() -> Project {
+    Ok(vec![
+        Module {
+            name: "Ventas".into(),
+            source: r#"Sub PrepararResumen()
+    ' Encabezados
+    Range("A1").Value = "Trimestre"
+    Range("B1").Value = "Ingresos"
+    Range("A1:B1").Font.Bold = True
+
+    ' Totales
+    Cells(6, 1).Value = "Total"
+    Range("B6").Formula = "=SUM(B2:B5)"
+    Range("C2:C5").ClearContents
+End Sub"#
+                .into(),
+        },
+        Module {
+            name: "Hoja1".into(),
+            source: "' Sin código".into(),
+        },
+    ]
+    .into())
+}
