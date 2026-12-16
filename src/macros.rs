@@ -299,3 +299,27 @@ End Sub"#
     ]
     .into())
 }
+
+#[test]
+fn damaged_project_does_not_discard_cells() {
+    use std::io::Write;
+    let mut original = empty();
+    original.set_user_input(0, 2, 3, "42").unwrap();
+    let mut zip = zip::ZipWriter::new_append(Cursor::new(encode(&original).unwrap())).unwrap();
+    for name in [
+        "xl/vbaProject.bin",
+        "xl/pivotTables/pivotTable1.xml",
+        "xl/pivotTables/pivotTable2.xml",
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"broken").unwrap();
+    }
+    let bytes = zip.finish().unwrap().into_inner();
+    let book = decode(&bytes).unwrap();
+    assert!(matches!(&book.macros, Some(Err(_))));
+    assert_eq!(book.compatibility, ["Tablas dinámicas nativas de Excel"]);
+    let copy = decode(&encode(&book).unwrap()).unwrap();
+    assert!(copy.macros.is_none());
+    assert_eq!(value(&copy, 0, 2, 3), "42");
+}
