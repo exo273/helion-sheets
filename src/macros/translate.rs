@@ -11,3 +11,6 @@ static CELL: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+static ROUTINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:(?:public|private|friend|static)\s+)*(sub|function)\s+(.+)$").unwrap()
+});
