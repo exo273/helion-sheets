@@ -63,3 +63,10 @@ fn cell_op(s: &str) -> Option<String> {
         Some(format!("{op} {target}"))
     }
 }
+
+#[derive(Default)]
+pub struct Guide {
+    pub text: String,
+    pub unknown: usize,
+    pub count: usize,
+}
