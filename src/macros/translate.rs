@@ -130,3 +130,50 @@ impl Guide {
         writeln!(self.text, "{n:>4}   {explanation}").unwrap();
     }
 }
+
+pub fn guide(source: &str) -> Guide {
+    let mut g = Guide::default();
+    let mut pending = String::new();
+    let mut start = 1;
+    for (i, line) in source.lines().enumerate() {
+        if pending.is_empty() {
+            start = i + 1
+        }
+        let mut quoted = false;
+        let mut begin = 0;
+        let mut end = line.len();
+        for (idx, ch) in line.char_indices() {
+            match ch {
+                '"' => quoted = !quoted,
+                '\'' if !quoted => {
+                    end = idx;
+                    break;
+                }
+                ':' if !quoted && !line[idx..].starts_with(":=") => {
+                    pending.push_str(&line[begin..idx]);
+                    g.statement(start, &pending);
+                    pending.clear();
+                    start = i + 1;
+                    begin = idx + 1;
+                }
+                _ => (),
+            }
+        }
+        let rest = line[begin..end].trim_end();
+        if !quoted && let Some(part) = rest.strip_suffix(" _") {
+            pending.push_str(part);
+            pending.push(' ');
+        } else {
+            pending.push_str(rest);
+            g.statement(start, &pending);
+            pending.clear()
+        }
+    }
+    if !pending.is_empty() {
+        g.statement(start, &format!("_ {pending}"))
+    }
+    if g.text.is_empty() {
+        g.text = "Sin instrucciones visibles en este módulo.".into()
+    }
+    g
+}
