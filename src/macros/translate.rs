@@ -70,3 +70,63 @@ pub struct Guide {
     pub unknown: usize,
     pub count: usize,
 }
+impl Guide {
+    fn statement(&mut self, n: usize, line: &str) {
+        let s = line.trim();
+        let lower = s.to_ascii_lowercase();
+        if s.is_empty()
+            || lower.starts_with("attribute ")
+            || lower == "rem"
+            || lower.starts_with("rem ")
+        {
+            return;
+        }
+        self.count += 1;
+        let explanation = if let Some(m) = ROUTINE.captures(s) {
+            format!(
+                "{}  {}",
+                if m[1].eq_ignore_ascii_case("sub") {
+                    "Procedimiento"
+                } else {
+                    "Función"
+                },
+                &m[2]
+            )
+        } else if let Some(op) = cell_op(s) {
+            op
+        } else if matches!(
+            lower.as_str(),
+            "end sub" | "end function" | "end if" | "end with" | "next" | "loop" | "wend"
+        ) {
+            format!("Fin de bloque  ·  {s}")
+        } else if lower == "else" {
+            "En caso contrario".into()
+        } else if lower == "option explicit" {
+            "Exigir variables declaradas".into()
+        } else if let Some((prefix, desc)) = [
+            ("for each ", "Recorrer"),
+            ("for ", "Repetir"),
+            ("next ", "Siguiente"),
+            ("do while ", "Repetir mientras"),
+            ("while ", "Mientras"),
+            ("if ", "Condición"),
+            ("elseif ", "Otra condición"),
+            ("with ", "Usar objeto"),
+            ("dim ", "Declarar"),
+            ("const ", "Constante"),
+            ("set ", "Asignar objeto"),
+            ("msgbox ", "Mostrar mensaje"),
+            ("wscript.echo ", "Mostrar texto"),
+            ("call ", "Llamar a"),
+        ]
+        .iter()
+        .find(|(p, _)| lower.starts_with(p))
+        {
+            format!("{desc}  ·  {}", s[prefix.len()..].trim())
+        } else {
+            self.unknown += 1;
+            format!("Sin traducir  ·  {s}")
+        };
+        writeln!(self.text, "{n:>4}   {explanation}").unwrap();
+    }
+}
