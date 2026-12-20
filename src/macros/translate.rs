@@ -177,3 +177,19 @@ pub fn guide(source: &str) -> Guide {
     }
     g
 }
+
+#[test]
+fn translates_mixed_source() {
+    let g = guide(
+        r#"Private Sub Libro()
+    Worksheets("Resumen").Cells(3, 27).Value2 = _
+      "L'été: ""sol""" ' comentario
+    Range("$A$2:B3").ClearContents : Range("C2").Formula = "=SUM(A1:A3)"
+    UnknownThing
+End Sub"#,
+    );
+    assert!(g.text.contains("AA3 ← \"L'été: \"\"sol\"\"\""));
+    assert!(g.text.contains("Borrar contenido de $A$2:B3"));
+    assert!(g.text.contains("Fórmula en C2"));
+    assert_eq!((g.count, g.unknown), (6, 1));
+}
