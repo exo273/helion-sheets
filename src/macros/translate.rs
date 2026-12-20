@@ -193,3 +193,10 @@ End Sub"#,
     assert!(g.text.contains("Fórmula en C2"));
     assert_eq!((g.count, g.unknown), (6, 1));
 }
+#[test]
+fn unrecognized_is_explicit() {
+    let g = guide(
+        "REM ignored\nCells(0,2) = 1\nRange(\"XFE1\").Select\nWScript.Echo \"hola\"\nCells(i,j).Delete",
+    );
+    assert_eq!((g.count, g.unknown), (4, 3));
+}
