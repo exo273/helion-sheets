@@ -200,3 +200,11 @@ fn unrecognized_is_explicit() {
     );
     assert_eq!((g.count, g.unknown), (4, 3));
 }
+
+#[test]
+fn script_object_qualifiers() {
+    let g = guide("hoja.Cells(2, 3).Value = 4\nThisWorkbook.Sheets(1).Range(\"B5\").Select");
+    assert_eq!(g.unknown, 0);
+    assert!(g.text.contains("hoja → C2"));
+    assert!(g.text.contains("ThisWorkbook.Sheets(1) → B5"));
+}
