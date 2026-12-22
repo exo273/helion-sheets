@@ -116,6 +116,8 @@ struct Step {
     meta: Meta,
 }
 pub struct Book {
+    pub compatibility: Vec<&'static str>,
+    pub macros: Option<crate::macros::Project>,
     inner: UserModel<'static>,
     meta: Meta,
     previous: Meta,
@@ -139,6 +141,8 @@ impl Book {
         let meta = Meta::default();
         Self {
             inner,
+            compatibility: Vec::new(),
+            macros: None,
             previous: meta.clone(),
             meta,
             undo_stack: vec![],
