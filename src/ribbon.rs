@@ -56,6 +56,7 @@ pub(crate) const TABS: &[(&str, &[&str])] = &[
             "|",
             "Funciones",
             "Recalcular",
+            "Macros",
         ],
     ),
     (
@@ -139,6 +140,7 @@ pub(crate) const TABS: &[(&str, &[&str])] = &[
             "Área de impresión",
             "Quitar área",
             "Recuperar",
+            "Compatibilidad",
             "|",
             "Presupuesto de ejemplo",
             "Pedidos de ejemplo",
@@ -710,6 +712,8 @@ impl Ui {
             "Recuperar" => recovery::show(self),
             "Imprimir" | "Exportar PDF" => self.print_preview(k == "Exportar PDF"),
             "Área de impresión" | "Quitar área" => self.set_print_area(k == "Quitar área"),
+            "Macros" => macros::show(self),
+            "Compatibilidad" => self.compatibility_report(),
             "Recalcular" => {
                 let now = std::time::Instant::now();
                 let mut m = self.book.borrow_mut();
