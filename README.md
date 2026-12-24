@@ -4,15 +4,29 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Compatibilidad y macros en 0.9.0
+## Helion Sheets 1.0 RC1
+
+Esta candidata conserva el guardado sobre copias. Para comprobar un libro importante, abre **Archivo → Compatibilidad** y compara el resultado en la aplicación de origen. Los avisos no cubren todos los elementos de Excel.
+
+- **Importación CSV.** Sheets lee cada registro directamente en un libro nuevo y calcula al final. Reconoce los separadores indicados con `sep=` (coma, punto y coma, tabulador o barra vertical). Al detectar el separador ignora las comas, los puntos y coma y los saltos de línea entre comillas. La importación sigue limitada a 250.000 celdas.
+- **Macros.** Alt+F8 resuelve referencias dentro de bloques `With` anidados e identifica índices variables en `Cells`, asignaciones, casos, bucles, formatos y combinaciones de celdas. Los índices variables se muestran como expresiones. Los controles principales del visor están disponibles en 14 idiomas. La explicación del código sigue en español.
+- **Accesibilidad.** La cuadrícula comunica su nombre y la descripción de la selección mediante AT-SPI. El selector de módulos, cada panel y sus botones para copiar tienen etiquetas independientes.
+
+### Pruebas de compatibilidad
+
+En Linux se volvieron a guardar Presupuesto, Ventas y Resumen desde LibreOffice Calc. Sheets importó los tres archivos, comprobó los totales de E7 y el número de hojas, y generó nuevas copias que Calc pudo volver a leer. Estas pruebas cubren los datos de los ejemplos. Quedan pendientes la comparación directa en Excel de escritorio y la prueba de lectura de voz con Orca.
+
+Para reproducirlas, define `SHEETS_OFFICE_FIXTURES` con la carpeta de los tres XLSX guardados desde Calc y ejecuta `cargo test --locked office_interop`. Puedes indicar una carpeta vacía en `SHEETS_OFFICE_OUTPUT` para inspeccionar las copias. Las variables `SHEETS_XLS_FIXTURE` y `SHEETS_XLSM_FIXTURE` habilitan la lectura de archivos de prueba con VBA, como los del [repositorio de Calamine](https://github.com/tafia/calamine/tree/master/tests).
+
+## Compatibilidad y macros
 
 Abre un libro **XLSM** y pulsa **Alt+F8** en la cuadrícula o elige **Fórmulas → Macros**. El selector cambia de módulo. A la izquierda aparece el código VBA original y a la derecha una guía de lectura en español. Los números indican la línea de origen. Puedes copiar cada panel por separado.
 
 ![Visor de un módulo de ventas con el código y las operaciones explicadas](macros.png)
 
-- **Abrir código…** lee archivos independientes VBS (VBScript), BAS y CLS en UTF-8, UTF-16 con marca de orden de bytes o Windows-1252. También inspecciona el proyecto VBA de XLSM, XLAM, XLSB y XLTM sin importar sus hojas. Cierra el visor y vuelve a abrirlo para regresar al código del libro.
+- **Abrir código…** lee archivos independientes VBS (VBScript), BAS y CLS en UTF-8, UTF-16 con marca de orden de bytes o Windows-1252. También inspecciona el proyecto VBA de XLS, XLSM, XLAM, XLSB y XLTM sin importar sus hojas. Cierra el visor y vuelve a abrirlo para regresar al código del libro.
 - **Traducción estática.** El lector usa [Calamine](https://docs.rs/calamine/latest/calamine/vba/struct.VbaProject.html) para extraer módulos. El traductor de Sheets en Rust identifica procedimientos, declaraciones, algunas condiciones y bucles, referencias Range y Cells, asignaciones, fórmulas, formato y limpieza. Mantiene las expresiones sin evaluar y señala las instrucciones desconocidas. No ejecuta código, eventos de apertura ni funciones VBA. No interpreta controles, automatización COM ni macros de Excel 4.0.
-- **Límites.** Hasta 8 MiB por proyecto binario o archivo de texto y 8 MiB de código extraído. La vista previa admite hasta 256 KiB y 5000 líneas por módulo.
+- **Límites.** Hasta 8 MiB por proyecto binario, archivo XLS completo o archivo de texto y 8 MiB de código extraído. La vista previa admite hasta 256 KiB y 5000 líneas por módulo.
 - **Guardado.** Conserva el XLSM original. La copia XLSX, la recuperación automática y la exportación CSV no incluyen macros. Las fórmulas que dependen del código pueden dar resultados incorrectos. Antes de guardar, revisa **Archivo → Compatibilidad** para detectar posibles pérdidas de vínculos, conexiones, tablas dinámicas de Excel, objetos, imágenes y firmas. La revisión es parcial.
 - **Navegación.** Ctrl+← y Ctrl+→ buscan el siguiente bloque de datos de la fila actual sin recorrer las demás filas.
 
