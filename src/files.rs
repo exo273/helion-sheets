@@ -434,3 +434,31 @@ mod tests {
         assert_eq!(value(&n, 0, 25001, 4), "6");
     }
 }
+
+#[test]
+fn office_interop() {
+    let Some(root) = std::env::var_os("SHEETS_OFFICE_FIXTURES").map(PathBuf::from) else {
+        return;
+    };
+    for (file, sheets, total) in [
+        ("Presupuesto", 1, 3733.),
+        ("Ventas", 1, 75.),
+        ("Resumen", 2, 75.),
+    ] {
+        let name = format!("{file}.xlsx");
+        let m = import(&root.join(&name), &|_| Ok(())).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let bytes = encode(&m).unwrap();
+        let copy = decode(&bytes).unwrap();
+        for b in [&m, &copy] {
+            assert_eq!(b.get_worksheets_properties().len(), sheets);
+            assert_eq!(
+                b.get_model().get_cell_value_by_index(0, 7, 5).unwrap(),
+                CellValue::Number(total)
+            );
+        }
+        if let Some(out) = std::env::var_os("SHEETS_OFFICE_OUTPUT") {
+            let mut f = fs::File::create_new(PathBuf::from(out).join(name)).unwrap();
+            std::io::Write::write_all(&mut f, &bytes).unwrap();
+        }
+    }
+}
