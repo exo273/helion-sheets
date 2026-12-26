@@ -84,6 +84,21 @@ impl Ui {
 fn catalogs() {
     for (code, _) in &LANGUAGES[1..] {
         let d = catalog(code);
+        for key in [
+            "Módulo",
+            "Abrir código…",
+            "Original",
+            "Traducción por línea",
+            "Instrucciones",
+            "Sin traducir",
+            "Solo lectura. El código no se ejecuta ni se guarda en las copias del libro.",
+            "Abre un archivo de código o un libro con macros para comenzar.",
+        ] {
+            assert!(
+                d.get(key).is_some_and(|v| !v.trim().is_empty()),
+                "{code} {key}"
+            );
+        }
         for &(tab, items) in ribbon::TABS {
             for &key in items.iter().chain([&tab]) {
                 if !matches!(key, "|" | "%") {
