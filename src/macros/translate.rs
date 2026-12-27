@@ -6,7 +6,7 @@ use std::{fmt::Write, sync::LazyLock};
 static CELL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?ix)^((?:(?:[a-z_]\w*)\s*\.\s*)?(?:(?:WorkSheets|Sheets)\s*\(\s*(?:"(?:[^"]|"")*"|\d+)\s*\)\s*\.\s*)?)"#,
-        r#"(?:Range\s*\(\s*"([^"]+)"\s*\)|Cells\s*\(\s*(\d+)\s*,\s*(\d+)\s*\))"#,
+        r#"(?:Range\s*\(\s*"([^"]+)"\s*\)|Cells\s*\(\s*([a-z_]\w*|\d+)\s*,\s*([a-z_]\w*|\d+)\s*\))"#,
         r#"\s*(?:\.\s*([a-z.0-9]+))?\s*(?:=\s*(.+))?$"#
     ))
     .unwrap()
@@ -31,11 +31,18 @@ fn cell_op(s: &str) -> Option<String> {
         }
         target.push_str(range.as_str());
     } else {
-        let (r, c) = (caps[3].parse().ok()?, caps[4].parse().ok()?);
-        if !(1..=ROWS).contains(&r) || !(1..=COLS).contains(&c) {
-            return None;
+        let index = |t: &str, limit: i32| -> Option<Option<i32>> {
+            if t.starts_with(|c: char| c.is_ascii_digit()) {
+                let n = t.parse().ok()?;
+                (1..=limit).contains(&n).then_some(Some(n))
+            } else {
+                Some(None)
+            }
+        };
+        match (index(&caps[3], ROWS)?, index(&caps[4], COLS)?) {
+            (Some(r), Some(c)) => target.push_str(&addr(r, c)),
+            _ => write!(target, "[fila {}, columna {}]", &caps[3], &caps[4]).ok()?,
         }
-        target.push_str(&addr(r, c))
     }
     let property = caps.get(5).map_or("", |m| m.as_str()).to_ascii_lowercase();
     if let Some(expr) = caps.get(6) {
@@ -43,6 +50,14 @@ fn cell_op(s: &str) -> Option<String> {
             "" | "value" | "value2" => "Valor",
             "formula" | "formulalocal" => "Fórmula",
             "formular1c1" => "Fórmula F1C1",
+            "font.size" => "Tamaño de letra",
+            "font.name" => "Fuente",
+            "font.underline" => "Subrayado",
+            "wraptext" => "Ajuste de texto",
+            "columnwidth" => "Ancho de columna",
+            "rowheight" => "Alto de fila",
+            "horizontalalignment" => "Alineación horizontal",
+            "verticalalignment" => "Alineación vertical",
             "font.bold" => "Negrita",
             "font.italic" => "Cursiva",
             "font.color" => "Color del texto",
@@ -57,6 +72,11 @@ fn cell_op(s: &str) -> Option<String> {
             "clear" => "Borrar contenido y formato de",
             "clearformats" => "Borrar formato de",
             "select" | "activate" => "Seleccionar",
+            "merge" => "Combinar",
+            "unmerge" => "Separar",
+            "entirecolumn.autofit" => "Autoajustar columnas de",
+            "entirerow.autofit" => "Autoajustar filas de",
+            "sort" => "Ordenar",
             "copy" => "Copiar",
             _ => return None,
         };
@@ -69,6 +89,7 @@ pub struct Guide {
     pub text: String,
     pub unknown: usize,
     pub count: usize,
+    scopes: Vec<String>,
 }
 impl Guide {
     fn statement(&mut self, n: usize, line: &str) {
@@ -82,7 +103,35 @@ impl Guide {
             return;
         }
         self.count += 1;
-        let explanation = if let Some(m) = ROUTINE.captures(s) {
+        // Resolve only explicit leading dots. Never evaluate a VBA expression.
+        let resolved = if s.starts_with('.') {
+            self.scopes
+                .last()
+                .filter(|base| !base.is_empty() && base.len() + s.len() <= 2048)
+                .map(|base| format!("{base}{s}"))
+        } else {
+            None
+        };
+        let scoped = resolved.as_deref().unwrap_or(s);
+        let explanation = if lower == "end with" && self.scopes.pop().is_none() {
+            self.unknown += 1;
+            "Sin traducir  ·  End With sin apertura".into()
+        } else if lower.starts_with("with ") {
+            let arg = s[5..].trim();
+            let base = if arg.starts_with('.') {
+                self.scopes
+                    .last()
+                    .filter(|base| !base.is_empty() && base.len() + arg.len() <= 512)
+                    .map(|base| format!("{base}{arg}"))
+                    .unwrap_or_default()
+            } else if arg.len() <= 512 {
+                arg.into()
+            } else {
+                String::new()
+            };
+            self.scopes.push(base);
+            format!("Usar objeto  ·  {arg}")
+        } else if let Some(m) = ROUTINE.captures(s) {
             format!(
                 "{}  {}",
                 if m[1].eq_ignore_ascii_case("sub") {
@@ -92,13 +141,24 @@ impl Guide {
                 },
                 &m[2]
             )
-        } else if let Some(op) = cell_op(s) {
+        } else if let Some(op) = cell_op(scoped) {
             op
         } else if matches!(
             lower.as_str(),
-            "end sub" | "end function" | "end if" | "end with" | "next" | "loop" | "wend"
+            "end select"
+                | "end sub"
+                | "end function"
+                | "end if"
+                | "end with"
+                | "next"
+                | "loop"
+                | "wend"
         ) {
             format!("Fin de bloque  ·  {s}")
+        } else if lower == "do" {
+            "Comenzar bucle".into()
+        } else if lower == "on error resume next" {
+            "Continuar tras un error".into()
         } else if lower == "else" {
             "En caso contrario".into()
         } else if lower == "option explicit" {
@@ -111,7 +171,14 @@ impl Guide {
             ("while ", "Mientras"),
             ("if ", "Condición"),
             ("elseif ", "Otra condición"),
-            ("with ", "Usar objeto"),
+            ("select case ", "Evaluar casos de"),
+            ("case ", "Caso"),
+            ("do until ", "Repetir hasta"),
+            ("loop until ", "Terminar cuando"),
+            ("loop while ", "Continuar mientras"),
+            ("exit ", "Salir de"),
+            ("redim ", "Redimensionar"),
+            ("on error goto ", "En caso de error ir a"),
             ("dim ", "Declarar"),
             ("const ", "Constante"),
             ("set ", "Asignar objeto"),
@@ -123,6 +190,12 @@ impl Guide {
         .find(|(p, _)| lower.starts_with(p))
         {
             format!("{desc}  ·  {}", s[prefix.len()..].trim())
+        } else if let Some((key, expr)) = s.split_once('=')
+            && key.trim().starts_with(|c: char| c.is_alphabetic())
+            && key.trim().chars().all(|c| c.is_alphanumeric() || c == '_')
+            && !expr.trim().is_empty()
+        {
+            format!("Asignar a {} ← {}", key.trim(), expr.trim())
         } else {
             self.unknown += 1;
             format!("Sin traducir  ·  {s}")
@@ -138,6 +211,14 @@ pub fn guide(source: &str) -> Guide {
     for (i, line) in source.lines().enumerate() {
         if pending.is_empty() {
             start = i + 1
+        }
+        if pending.is_empty()
+            && line
+                .trim_start()
+                .get(..4)
+                .is_some_and(|s| s.eq_ignore_ascii_case("rem "))
+        {
+            continue;
         }
         let mut quoted = false;
         let mut begin = 0;
@@ -207,4 +288,30 @@ fn script_object_qualifiers() {
     assert_eq!(g.unknown, 0);
     assert!(g.text.contains("hoja → C2"));
     assert!(g.text.contains("ThisWorkbook.Sheets(1) → B5"));
+}
+
+#[test]
+fn scopes_and_loops() {
+    let g = guide(
+        r#"With Worksheets("Ventas")
+    For i = 1 To 10
+      .Cells(i,2).Value = i
+    Next i
+    With .Range("B1:B10")
+      .Font.Size = 14
+      .EntireColumn.AutoFit
+    End With
+    .Range("A1").Merge
+End With
+.Range("A1").Merge
+REM Nota: no procesar
+total = 3"#,
+    );
+    assert!(g.text.contains("Ventas\") → [fila i, columna 2]"));
+    assert!(
+        g.text
+            .contains("Tamaño de letra en Worksheets(\"Ventas\") → B1:B10")
+    );
+    assert!(g.text.contains("Asignar a total ← 3"));
+    assert_eq!(g.unknown, 1);
 }
