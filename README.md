@@ -7,16 +7,16 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC17
+## Helion Sheets 1.0 RC18
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
-- **Segmentaciones compartidas.** Crea dos tablas dinámicas en hojas distintas con el mismo rango de origen. En **Datos → Segmentación**, elige el campo, marca **Compartir con el mismo origen** y pulsa **Aplicar** o **Fijar en la hoja**. El filtro y Deshacer afectan a todo el grupo. Puedes mover el panel desde su título.
-- **Fechas.** Puedes agrupar por año, trimestre, mes, día u hora. Si la columna mezcla fechas y texto, elige el intervalo explícitamente. Los valores sin fecha conservan su nombre y los vacíos aparecen como **(En blanco)**. Consulta los [límites al actualizar en Excel](COMPATIBILITY.md).
-- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Cuatro libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
+- **Segmentaciones compartidas.** Crea varias tablas dinámicas en hojas distintas con el mismo rango de origen. En **Datos → Segmentación**, elige el campo, abre **Conexiones de informe**, marca las tablas que deben responder a la selección y pulsa **Aplicar** o **Fijar en la hoja**. El filtro y Deshacer afectan a todo el grupo. Puedes mover el panel desde su título.
+- **Fechas.** Puedes agrupar por año, trimestre, mes, día u hora. Si la columna mezcla fechas y texto, elige el intervalo explícitamente. Los valores sin fecha conservan su nombre y los vacíos aparecen como **(En blanco)**. Para conservar estas categorías en XLSX, Sheets genera una hoja oculta con fórmulas vinculadas al rango original. Consulta los [límites al actualizar en Excel](COMPATIBILITY.md).
+- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Cinco libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
 - **Análisis interactivo.** Crea campos calculados, combina segmentaciones y vincula gráficos a una medida de la tabla dinámica.
 - **Tablas de Excel.** Sheets importa resúmenes con hasta cuatro niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Al guardar, Sheets reconstruye la tabla dinámica y su caché en formato XLSX nativo.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 1,17 % y máxima del 5,81 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 1,03 % y máxima del 5,81 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
