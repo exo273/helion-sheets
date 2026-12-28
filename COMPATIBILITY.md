@@ -1,10 +1,10 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC18
+# Compatibilidad de Excel en Helion Sheets 1.0 RC19
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
 
-## RC18 · Importación y exportación de tablas dinámicas
+## RC19 · Importación y exportación de tablas dinámicas
 
 El lector sigue las [relaciones de las tablas dinámicas de Excel](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-pivottables) hacia la definición de la caché y el rango o la tabla local de origen. Conserva la cuadrícula original al abrir. **Datos → Actualizar resumen** recalcula desde los datos actuales. La opción **Conservar filtros de Excel** mantiene las exclusiones por elemento importadas. Una actualización puede cambiar el orden y los estilos.
 
@@ -26,33 +26,39 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 ### Campos calculados, segmentación y gráficos
 
 - **Cálculos** permite sumar, restar, multiplicar y dividir las sumas de dos campos de origen en las dos medidas adicionales. Las expresiones se exportan en el atributo de fórmula de [cacheField](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.cachefield). Se reconoce el formato generado por Sheets con dos nombres entre comillas simples. No se garantiza la importación de expresiones arbitrarias de Excel.
-- **Segmentación**. En **Datos → Segmentación → Conexiones de informe** se eligen por campo las tablas del mismo rango y hoja de origen. La tabla actual siempre pertenece al grupo. Desmarcar otra tabla conserva su filtro actual y desvincula las selecciones siguientes. Las conexiones globales de RC17 siguen siendo globales hasta editarlas. Sheets comprueba el espacio disponible antes de aplicar el filtro y agrupa los cambios en un paso de Deshacer. Para XLSX, las tablas con la misma definición de caché y selección compartida usan una sola caché y un [control x14](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/2924f3f8-a9cb-4b09-8557-fda87770d5bd) por campo fijado. Si las agrupaciones o los campos calculados requieren cachés distintas, el vínculo entre ellas solo se mantiene en Sheets. Los filtros sin panel se guardan como filtros de elementos. Se admiten seis paneles por hoja y 200 resultados por búsqueda. Quedan fuera las escalas de tiempo y OLAP.
+- **Segmentación**. En **Datos → Segmentación → Conexiones de informe** se eligen por campo las tablas del mismo rango y hoja de origen. La tabla actual siempre pertenece al grupo. Desmarcar otra tabla conserva su filtro actual y desvincula las selecciones siguientes. Las conexiones globales de RC17 siguen siendo globales hasta editarlas. Sheets comprueba el espacio disponible antes de aplicar el filtro y agrupa los cambios en un paso de Deshacer. Para XLSX, las tablas con la misma definición de caché y selección compartida usan una sola caché y un [control x14](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/2924f3f8-a9cb-4b09-8557-fda87770d5bd) por campo fijado. Si las agrupaciones o los campos calculados requieren cachés distintas, el vínculo entre ellas solo se mantiene en Sheets. Los filtros sin panel se guardan como filtros de elementos. Se admiten seis paneles por hoja y 200 resultados por búsqueda. Quedan fuera los controles nativos de escala de tiempo de Excel y OLAP.
 - **Gráfico dinámico**. Se guarda el vínculo con el archivo, la hoja y la tabla. Se contrastó la estructura con los ejemplos [Bike Sales](https://github.com/SaiSurajMatta/Bike-Sales-Excel-Dashboard-Project) y [Sales Performance](https://github.com/mayurbarase/Sales-Performance-Dashboard-Excel). Sigue el límite de una medida por gráfico y 1.000 filas, con totales generales si hay columnas. La prueba borra los metadatos privados y verifica la recuperación de la segunda medida.
-- **Fechas**. El origen numérico con años, trimestres o meses usa agrupaciones nativas si todas las fechas son válidas. Para días, horas y columnas mixtas, el origen de la caché es una hoja auxiliar muy oculta con fórmulas de Excel que referencian el rango original. Se distingue cada día y hora, se conservan las etiquetas de texto y los vacíos se agrupan como `(En blanco)`. Se admiten fechas ISO y día/mes/año. Con cálculo manual, recalcular antes de actualizar. Fuera del rango original hay que ampliar el origen en Sheets y exportar de nuevo. La hoja auxiliar aumenta el tamaño del archivo. La prueba sin metadatos de Helion modifica una celda vacía, recalcula las fórmulas y actualiza la tabla en Sheets.
-- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en cinco archivos con fechas y gráfico, medida calculada, dos paneles independientes, un panel compartido y fechas mixtas respectivamente. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
+- **Fechas**. El origen numérico con años, trimestres o meses usa agrupaciones nativas si todas las fechas son válidas. Para días, horas y columnas mixtas, el origen de la caché es una hoja auxiliar muy oculta con fórmulas de Excel que referencian el rango original. Se distingue cada día y hora, se conservan las etiquetas de texto y los vacíos se agrupan como `(En blanco)`. Se admiten fechas ISO y día/mes/año. Con cálculo manual, recalcular antes de actualizar. El archivo incluye el rango ampliado hasta el momento de guardar. La detección automática de filas nuevas ocurre en Sheets. La hoja auxiliar aumenta el tamaño del archivo. La prueba sin metadatos de Helion modifica una celda vacía, recalcula las fórmulas y actualiza la tabla en Sheets.
+- **Escala de tiempo**. El intervalo incluye ambos extremos y acepta años, trimestres, meses, días y horas. Las barras cuentan registros del origen. La vista previa combina los filtros activos. Se omiten los valores sin fecha mientras haya un intervalo aplicado. Si faltan 4.096 períodos o más se muestran solo los períodos con datos y los límites seleccionados. Una fecha nueva dentro de los límites entra en el resumen aunque ese período estuviera vacío. Se puede compartir la selección mediante las conexiones del campo de fecha. En XLSX se guarda el filtro de elementos y se conserva el intervalo editable en los metadatos de Sheets. Para filtrar días dentro de un mes proyectado se agrega un campo auxiliar con el detalle necesario.
+- **Filas nuevas**. La ampliación está activada por defecto. Se detectan ediciones y pegados contiguos dentro de las columnas originales, con un límite de 250.000 celdas. Antes de escribir se comprueba el espacio de los resúmenes. Si alguno se solapa, se conserva la edición del origen y se avisa del bloqueo. Después de despejar la zona se puede ampliar manualmente. Deshacer revierte juntos el pegado y la actualización de los informes. Mantén el mismo ajuste de ampliación en los informes conectados para que sigan compartiendo el rango.
+- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en siete libros con fechas y gráfico, medida calculada, paneles independientes, panel compartido, fechas mixtas, intervalo mensual y selección de días dentro de un mes. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
 - **Prueba combinada**. El ejemplo de ocho pedidos se filtró a cinco. El importe dividido por la cantidad devolvió 103 para Centro y 726/13 para Norte. Tras reabrir y quitar los filtros, el gráfico pasó de dos a tres puntos y su serie cambió de la columna G a la I. El lector independiente reconoció el gráfico, los ocho registros y la fórmula. No se ejecutó Excel de escritorio.
 
 ### Prueba pendiente en Excel de escritorio
 
-1. Abrir una copia de `Helion-Sheets-RC18-Compartido.xlsx`. Verificar que no se pide reparar el libro y que Estado está conectado a Resumen 1 y Resumen 2. Resumen 3 debe permanecer independiente con un total de 3.260.
+1. Abrir una copia de `Helion-Sheets-RC19-Compartido.xlsx`. Verificar que no se pide reparar el libro y que Estado está conectado a Resumen 1 y Resumen 2. Resumen 3 debe permanecer independiente con un total de 3.260.
 2. Con Enviado seleccionado, ambos totales deben ser 892. Ejecutar **Datos → Actualizar todo** y comprobar que se mantiene el filtro en ambos informes.
 3. Quitar el filtro y comprobar 3.260 en ambas hojas. Seleccionar de nuevo Enviado, guardar, cerrar y volver a abrir. Verificar los vínculos y el total de 892.
-4. En otra copia de `Helion-Sheets-RC18-Ejemplo.xlsx`, mover la última fecha a julio de 2026, actualizar y comprobar que aparecen 2026 T3 y 540 en la tabla y el gráfico. Registrar versión de Excel, avisos y resultados.
-5. En `Helion-Sheets-RC18-Horas.xlsx`, cambiar Pedidos!A5 por la fecha y hora del 1 de julio de 2026 a las 09:45. Recalcular y actualizar todo. Verificar que aparece el grupo `2026-07-01 09:00`, que sigue habiendo un registro en blanco y que Pendiente continúa separado.
+4. En otra copia de `Helion-Sheets-RC19-Ejemplo.xlsx`, mover la última fecha a julio de 2026, actualizar y comprobar que aparecen 2026 T3 y 540 en la tabla y el gráfico. Registrar versión de Excel, avisos y resultados.
+5. En `Helion-Sheets-RC19-Horas.xlsx`, cambiar Pedidos!A5 por la fecha y hora del 1 de julio de 2026 a las 09:45. Recalcular y actualizar todo. Verificar que aparece el grupo `2026-07-01 09:00`, que sigue habiendo un registro en blanco y que Pendiente continúa separado.
 
-## RC18 · Comparación ETS
+6. En `Helion-Sheets-RC19-Tiempo.xlsx`, comprobar que la caché de Pedidos cubre A1:G11 y que el filtro de febrero a abril de 2026 incluye seis registros por un total de 2.204. Verificar el resultado después de actualizar.
+
+## RC19 · Comparación ETS
 
 Se usaron cinco libros que identifican Microsoft Excel como aplicación de origen. Se compararon 96 celdas con resultados guardados, incluidas fórmulas compartidas. No se ejecutó Excel en vivo. Son pruebas de compatibilidad en una muestra utilizada para ajustar el motor. Hay series repetidas y los resultados no miden el acierto frente a ventas futuras.
 
 | Cálculo | Celdas | Coincidencias estrictas | Diferencia porcentual absoluta media | Máxima |
 |---|---:|---:|---:|---:|
-| PRONOSTICO.ETS | 33 | 0 | 1,03 % | 5,81 % |
+| PRONOSTICO.ETS | 33 | 0 | 0,93 % | 4,31 % |
 | Intervalos CONFINT | 8 | 0 | 0,97 % | 3,08 % |
 | Límites calculados con otras operaciones | 30 | 0 | 1,96 % | 8,38 % |
 | Período estacional | 2 | 2 | 0 % | 0 % |
 | Estadísticos y coeficientes STAT | 23 | 11 | 1,68 % | 7,69 % |
 
-En RC17 las diferencias medias fueron del 1,17 % en pronósticos, 1,99 % en límites compuestos y 2,51 % en estadísticos. En la RC18 mejoraron 11 pronósticos, empeoraron 4 y 18 quedaron iguales. De los 30 límites compuestos, 5 mejoraron y 5 empeoraron. Las métricas se repitieron al guardar y reabrir en memoria.
+La RC18 obtuvo un 1,03 % de diferencia media y un 5,81 % de diferencia máxima en los 33 pronósticos. En RC19 mejoraron tres, empeoró uno y 29 quedaron iguales. En Forecast-Call-Volume.xlsx, F16 pasó del 0,49 % al 1,29 %. Las otras métricas se mantuvieron y la comparación se repitió tras guardar y reabrir.
+
+En series sin estacionalidad de cuatro observaciones, si la pendiente robusta reduce ambos errores del ajuste, se promedia con la de mínimos cuadrados. Entre el segundo y el tercer ciclo, para regresiones sin ventanas, se combina la pendiente ajustada con la variación entre los dos ciclos completos.
 
 Tras tres ciclos completos, la estimación del primer ciclo recibe un peso de p/(n−p) para el nivel y p/n para tendencia y fases, con p observaciones por período y n en total. En series con un ciclo parcial sin ventana, el error porcentual simétrico tiene en cuenta la influencia de cada observación en la pendiente y la media de su fase. El cálculo de los intervalos conserva el método de RC17.
 
@@ -77,9 +83,9 @@ Para comparar otros libros, omitir SHEETS_ETS_REFERENCE. El modo ETS imprime los
 - **Pronósticos.** El ajuste compara la inicialización del primer ciclo con una regresión por fases sobre ciclos completos. La detección compara ciclos sin tendencia, penaliza los períodos largos y muestrea las series extensas. Las pruebas incluyen una serie con ruido y período seis, horizontes distintos, celdas vacías y meses irregulares. Se mantiene el aviso de estimación en el inspector. Véanse [PRONOSTICO.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) y [estadísticas de ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function).
 - **Datos faltantes.** La opción cero completa con ceros. La opción predeterminada interpola los huecos interiores y usa el dato más cercano en los extremos vacíos. Una serie con más del 30 % de huecos devuelve error.
 
-## Cobertura de ejecución en RC18
+## Cobertura de ejecución en RC19
 
-El motor ejecutó 2.787 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
+El motor ejecutó 2.788 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 
 ~~~sh
 SHEETS_TRACE_FUNCTIONS=1 cargo test --manifest-path vendor/ironcalc_base/Cargo.toml --lib -- --nocapture 2> /tmp/helion-functions.log

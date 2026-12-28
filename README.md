@@ -7,16 +7,18 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC18
+## Helion Sheets 1.0 RC19
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
+- **Escala de tiempo.** Selecciona una tabla dinámica y abre **Datos → Escala de tiempo**. Elige la columna de fecha y el nivel de detalle, desde años hasta horas. Arrastra sobre las barras o mueve **Desde** y **Hasta**. Revisa el resumen y pulsa **Aplicar**. Para restablecer todas las fechas usa **Quitar filtro temporal** y aplica el cambio.
+- **Origen ampliable.** Al escribir o pegar registros inmediatamente debajo del origen, Sheets amplía el rango y actualiza los informes y gráficos vinculados. Una fila vacía separa el bloque del siguiente. En **Datos → Tabla dinámica** puedes desmarcar **Incluir filas nuevas** para mantener un rango fijo.
 - **Segmentaciones compartidas.** Crea varias tablas dinámicas en hojas distintas con el mismo rango de origen. En **Datos → Segmentación**, elige el campo, abre **Conexiones de informe**, marca las tablas que deben responder a la selección y pulsa **Aplicar** o **Fijar en la hoja**. El filtro y Deshacer afectan a todo el grupo. Puedes mover el panel desde su título.
 - **Fechas.** Puedes agrupar por año, trimestre, mes, día u hora. Si la columna mezcla fechas y texto, elige el intervalo explícitamente. Los valores sin fecha conservan su nombre y los vacíos aparecen como **(En blanco)**. Para conservar estas categorías en XLSX, Sheets genera una hoja oculta con fórmulas vinculadas al rango original. Consulta los [límites al actualizar en Excel](COMPATIBILITY.md).
-- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Cinco libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
+- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Siete libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
 - **Análisis interactivo.** Crea campos calculados, combina segmentaciones y vincula gráficos a una medida de la tabla dinámica.
 - **Tablas de Excel.** Sheets importa resúmenes con hasta cuatro niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Al guardar, Sheets reconstruye la tabla dinámica y su caché en formato XLSX nativo.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 1,03 % y máxima del 5,81 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 0,93 % y máxima del 4,31 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
@@ -87,7 +89,7 @@ Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tab
 1. Selecciona A1:G9 con los encabezados y pulsa **Insertar → Tabla dinámica**. Una sola celda dentro de un filtro usa su rango. Sin filtro, Sheets toma el área usada como punto de partida.
 2. Elige **Zona** para las filas, **Producto** para las columnas e **Importe** para los valores. Con **Suma**, los ocho pedidos dan un total de 3.260. También puedes elegir recuento de valores no vacíos, recuento numérico, promedio, mínimo, máximo, producto, desviación estándar muestral o varianza muestral. Los totales se calculan sobre los registros de origen. Los porcentajes usan esos mismos totales aunque estén ocultos. Si el denominador es cero, cambia a **Valores** o ajusta el filtro.
 3. Prueba el filtro **Estado → Pendiente**. Quedan dos pedidos por un total de 1.350. **Solo filas visibles** respeta los filtros activos del origen. La comparación muestra hasta seis grupos cuando hay totales por fila o una única columna de valores.
-4. Pulsa **Crear tabla dinámica** para generar una hoja nueva. Si cambias un valor en el origen, vuelve a la hoja del resumen y pulsa **Datos → Actualizar resumen**. Para incorporar registros nuevos usa **Datos → Tabla dinámica → Ampliar hasta la fila…**.
+4. Pulsa **Crear tabla dinámica** para generar una hoja nueva. Si cambias un valor en el origen, vuelve a la hoja del resumen y pulsa **Datos → Actualizar resumen**. Si hay filas vacías intermedias y quieres ampliar el rango manualmente, usa **Datos → Tabla dinámica → Ampliar hasta la fila…**.
 
 La actualización es manual y sustituye los datos y estilos del resumen. Si al crecer encuentra celdas vecinas con contenido, se detiene. Puedes deshacer la creación y la actualización. Insertar o eliminar filas o columnas dentro de la salida puede desvincularla de su origen.
 
