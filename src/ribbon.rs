@@ -56,8 +56,12 @@ const TABS: &[(&str, &[&str])] = &[
     (
         "Datos",
         &[
-            "Abrir",
-            "Exportar CSV",
+            "Ordenar",
+            "Filtro",
+            "Quitar filtros",
+            "|",
+            "Validación",
+            "Lista",
             "|",
             "Rellenar abajo",
             "Rellenar derecha",
@@ -92,6 +96,10 @@ const TABS: &[(&str, &[&str])] = &[
         "Vista",
         &[
             "Cuadrícula",
+            "Inmovilizar",
+            "Primera fila",
+            "Primera columna",
+            "Liberar",
             "Ir a",
             "Buscar",
             "|",
@@ -115,6 +123,7 @@ const TABS: &[(&str, &[&str])] = &[
             "Exportar CSV",
             "|",
             "Presupuesto de ejemplo",
+            "Pedidos de ejemplo",
         ],
     ),
 ];
@@ -235,6 +244,9 @@ impl Ui {
             "Eliminar columna",
             "Borrar",
             "Relleno",
+            "Ordenar",
+            "Filtro",
+            "Validación",
         ] {
             let b = button(k, "");
             let row = Row::new(Horizontal, 10);
@@ -353,6 +365,15 @@ impl Ui {
                         range.2 - range.0 + 1,
                         range.3 - range.1 + 1,
                     ))?;
+                    for r in range.0..=range.2 {
+                        for c in range.1..=range.3 {
+                            if let Some(text) =
+                                v["data"][r.to_string()][c.to_string()]["text"].as_str()
+                            {
+                                m.validate(s, pos.0 + r - range.0, pos.1 + c - range.1, text)?;
+                            }
+                        }
+                    }
                     m.set_selected_cell(pos.0, pos.1)?;
                     m.paste_from_clipboard(from, range, &data, false)
                 })
@@ -404,6 +425,23 @@ impl Ui {
             return;
         }
         match k {
+            "Ordenar" => self.sort_window(),
+            "Filtro" => self.filter_window(),
+            "Quitar filtros"
+                if self
+                    .book
+                    .borrow()
+                    .settings(self.sheet.get())
+                    .is_none_or(|d| d.filter.is_none()) =>
+            {
+                self.error("No hay filtros activos")
+            }
+            "Quitar filtros" => self.modify(0, |m, a| {
+                m.settings_mut(a.sheet).filter = None;
+                Ok(())
+            }),
+            "Lista" | "Validación" => self.validation_window(k == "Lista"),
+            "Inmovilizar" | "Primera fila" | "Primera columna" | "Liberar" => self.freeze(k),
             "Aceptar" => {
                 let (r, c) = self.anchor.get();
                 self.select((r + 1, c), false)
@@ -415,6 +453,12 @@ impl Ui {
             "Nuevo" => {
                 build(&self.app(), empty(), None);
             }
+            "Pedidos de ejemplo" => match orders() {
+                Ok(m) => {
+                    build(&self.app(), m, None);
+                }
+                Err(e) => self.alert(&e),
+            },
             "Presupuesto de ejemplo" => match sample() {
                 Ok(m) => {
                     build(&self.app(), m, None);
@@ -461,9 +505,10 @@ impl Ui {
             "Deshacer" | "Rehacer" | "Nueva hoja" | "Duplicar hoja" | "Eliminar hoja" => {
                 let mut m = self.book.borrow_mut();
                 let s = self.sheet.get();
+                let old_id = m.id(s);
                 let res = match k {
-                    "Deshacer" if m.can_undo() => m.undo(),
-                    "Rehacer" if m.can_redo() => m.redo(),
+                    "Deshacer" if m.has_step(true) => m.travel(true),
+                    "Rehacer" if m.has_step(false) => m.travel(false),
                     "Nueva hoja" => m.new_sheet(),
                     "Duplicar hoja" => m.duplicate_sheet(s),
                     "Eliminar hoja"
@@ -481,7 +526,19 @@ impl Ui {
                     self.error(&e);
                     return;
                 }
-                m.flush_send_queue();
+                if k.ends_with("hoja") {
+                    let selected = m.get_selected_sheet();
+                    if k == "Duplicar hoja" {
+                        let copy = m.settings(s).cloned().unwrap_or_default();
+                        *m.settings_mut(selected) = copy;
+                    }
+                    if k == "Eliminar hoja" {
+                        m.forget(old_id);
+                    }
+                    m.record(1)
+                } else {
+                    m.flush_send_queue();
+                }
                 let next = m
                     .get_selected_sheet()
                     .min(m.get_worksheets_properties().len() as u32 - 1);
@@ -495,10 +552,10 @@ impl Ui {
                     self.refresh()
                 }
             }
-            "Insertar fila" => self.change(|m, a| m.insert_rows(a.sheet, a.row, a.height)),
-            "Insertar columna" => self.change(|m, a| m.insert_columns(a.sheet, a.column, a.width)),
-            "Eliminar fila" => self.change(|m, a| m.delete_rows(a.sheet, a.row, a.height)),
-            "Eliminar columna" => self.change(|m, a| m.delete_columns(a.sheet, a.column, a.width)),
+            "Insertar fila" => self.change(|m, a| m.restructure(a, true, true)),
+            "Insertar columna" => self.change(|m, a| m.restructure(a, false, true)),
+            "Eliminar fila" => self.change(|m, a| m.restructure(a, true, false)),
+            "Eliminar columna" => self.change(|m, a| m.restructure(a, false, false)),
             "Combinar" => self.change(|m, a| m.merge_cells_center(a)),
             "Separar" => self.change(|m, a| m.unmerge_cells(a)),
             "Rellenar abajo" => self.change(|m, a| {

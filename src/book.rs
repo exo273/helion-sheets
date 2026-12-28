@@ -1,3 +1,4 @@
+pub use crate::records::Book;
 pub use ironcalc::base::{cell::CellValue, expressions::types::Area};
 use ironcalc::{
     base::{Model, UserModel, expressions::utils::number_to_column},
@@ -5,7 +6,6 @@ use ironcalc::{
     import::load_from_xlsx_bytes,
 };
 use std::io::Cursor;
-pub type Book = UserModel<'static>;
 pub type Res<T> = Result<T, String>;
 pub const ROWS: i32 = 1048576;
 pub const COLS: i32 = 16384;
@@ -33,7 +33,7 @@ pub fn parse(s: &str) -> Option<(i32, i32)> {
     ((1..=ROWS).contains(&r) && (1..=COLS).contains(&c)).then_some((r, c))
 }
 pub fn empty() -> Book {
-    Book::new_empty("Libro", "es", "UTC", "es").unwrap()
+    Book::new(UserModel::new_empty("Libro", "es", "UTC", "es").unwrap())
 }
 pub fn value(m: &Book, s: u32, r: i32, c: i32) -> String {
     m.get_formatted_cell_value(s, r, c).unwrap_or_default()
@@ -64,9 +64,10 @@ pub fn check(a: &Area) -> Res<()> {
 }
 pub fn encode(m: &Book) -> Res<Vec<u8>> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        save_xlsx_to_writer(m.get_model(), Cursor::new(Vec::new()))
-            .map(|c| c.into_inner())
-            .map_err(|e| e.to_string())
+        let bytes = save_xlsx_to_writer(m.get_model(), Cursor::new(Vec::new()))
+            .map_err(|e| e.to_string())?
+            .into_inner();
+        crate::validation::write(m, bytes)
     }))
     .map_err(|_| "No se pudo generar el archivo XLSX")?
 }
@@ -76,8 +77,9 @@ pub fn decode(data: &[u8]) -> Res<Book> {
         if wb.worksheets.is_empty() {
             return Err("Libro sin hojas".into());
         }
-        let mut m = Book::from_model(Model::from_workbook(wb, "es")?);
+        let mut m = Book::new(UserModel::from_model(Model::from_workbook(wb, "es")?));
         m.evaluate();
+        crate::validation::read(&mut m, data)?;
         Ok(m)
     })
     .map_err(|_| "No se pudo interpretar este libro")?
@@ -104,7 +106,10 @@ pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> 
     let mut writer = csv::WriterBuilder::new()
         .delimiter(b'\t')
         .from_writer(vec![]);
-    for row in rows {
+    for (i, row) in rows.into_iter().enumerate() {
+        for (j, text) in row.iter().enumerate() {
+            m.validate(s, r + i as i32, c + j as i32, text)?;
+        }
         writer
             .write_record((0..width).map(|i| row.get(i).unwrap_or("")))
             .map_err(|e| e.to_string())?;
@@ -167,6 +172,49 @@ pub fn sample() -> Res<Book> {
     m.update_range_style(&area(0, 3, 2, 5, 4), "num_fmt", "#,##0.00")?;
     decode(&encode(&m)?)
 }
+pub fn orders() -> Res<Book> {
+    let mut m = empty();
+    m.rename_sheet(0, "Pedidos")?;
+    paste(
+        &mut m,
+        0,
+        1,
+        1,
+        "Pedido\tZona\tProducto\tCantidad\tPrecio\tImporte\tEstado\nP-101\tCentro\tLámpara\t3\t32\t=D2*E2\tEnviado\nP-102\tNorte\tSilla\t6\t75\t=D3*E3\tPendiente\nP-103\tSur\tEscritorio\t2\t180\t=D4*E4\tListo\nP-104\tNorte\tLámpara\t8\t32\t=D5*E5\tEnviado\nP-105\tCentro\tEstante\t2\t94\t=D6*E6\tListo\nP-106\tSur\tSilla\t12\t75\t=D7*E7\tPendiente\nP-107\tNorte\tEstante\t5\t94\t=D8*E8\tListo\nP-108\tCentro\tEscritorio\t3\t180\t=D9*E9\tEnviado",
+        b'\t',
+    )?;
+    m.set_columns_width(0, 1, 7, 145.)?;
+    m.set_rows_height(0, 1, 9, 34.)?;
+    let a = area(0, 1, 1, 9, 7);
+    for (k, v) in [
+        ("fill.color", "#00785E"),
+        ("font.b", "true"),
+        ("font.color", "#FFFFFF"),
+    ] {
+        m.update_range_style(&area(0, 1, 1, 1, 7), k, v)?
+    }
+    m.update_range_style(&area(0, 2, 5, 8, 2), "num_fmt", "\"$\" #,##0.00")?;
+    m.set_frozen_rows_count(0, 1)?;
+    m.set_frozen_columns_count(0, 1)?;
+    m.set_rule(
+        &area(0, 2, 7, 8, 1),
+        Some(crate::records::Rule::List(vec![
+            "Pendiente".into(),
+            "Listo".into(),
+            "Enviado".into(),
+        ])),
+    );
+    m.set_rule(
+        &area(0, 2, 4, 8, 1),
+        Some(crate::records::Rule::Between(true, 1., 500.)),
+    );
+    m.settings_mut(0).filter = Some(crate::records::Filter {
+        block: crate::records::Block::from(&a),
+        keep: Default::default(),
+    });
+    decode(&encode(&m)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
