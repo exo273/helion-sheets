@@ -86,6 +86,7 @@ pub fn read_xlsx(data: &[u8], stage: &Progress<'_>) -> Res<Book> {
             .map_err(|e| e.to_string())?;
         if local.is_none() {
             crate::external::remove_projections(data, &mut wb);
+            crate::external::expand_projections(&mut wb)?;
         }
         if wb.worksheets.is_empty() {
             return Err("Libro sin hojas".into());

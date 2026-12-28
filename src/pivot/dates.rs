@@ -198,7 +198,7 @@ fn mixed_hours_and_blanks() {
     );
     // Simulate an external editor resizing the Excel table and appending
     // an ISO timestamp, a label and an empty date, without updating the cache.
-    let expanded = resize_mixed(&data);
+    let expanded = resize_mixed(&data, 0);
     for bytes in [&expanded, &super::tests::native_only(expanded.clone())] {
         let reloaded = decode(bytes).unwrap();
         let spec = reloaded.settings(sheet).unwrap().pivot.as_ref().unwrap();
@@ -210,6 +210,20 @@ fn mixed_hours_and_blanks() {
             r.rows
                 .iter()
                 .any(|(k, v)| k == "2026-07-01 09:00" && v[0] == Some(10.))
+        );
+    }
+    let large = resize_mixed(&data, 600);
+    for bytes in [&large, &super::tests::native_only(large.clone())] {
+        let book = decode(bytes).unwrap();
+        let spec = book.settings(sheet).unwrap().pivot.as_ref().unwrap();
+        let r = summarize(&book, spec).unwrap();
+        assert_eq!(spec.data.bottom, 612);
+        assert_eq!(r.records, 611);
+        assert_eq!(r.rows.last().unwrap().1[0], Some(4520.));
+        assert!(
+            r.rows
+                .iter()
+                .any(|(k, v)| k == "2026-08-05 12:00" && v[0] == Some(1200.))
         );
     }
     let copy = decode(&data).unwrap();
@@ -312,7 +326,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC21-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC22-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();
@@ -365,7 +379,7 @@ fn time_buckets() {
 }
 
 #[cfg(test)]
-fn resize_mixed(data: &[u8]) -> Vec<u8> {
+fn resize_mixed(data: &[u8], extra: i32) -> Vec<u8> {
     use std::io::{Cursor, Read, Write};
     let mut input = zip::ZipArchive::new(Cursor::new(data)).unwrap();
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -382,10 +396,16 @@ fn resize_mixed(data: &[u8]) -> Vec<u8> {
         let mut xml = String::new();
         f.read_to_string(&mut xml).unwrap();
         if path.starts_with("xl/tables") {
-            xml = xml.replace("A1:G9", "A1:G12");
+            xml = xml.replace("A1:G9", &format!("A1:G{}", 12 + extra));
         } else {
             let rows = r#"<row r="10"><c r="A10" t="inlineStr"><is><t>2026-07-01T09:45</t></is></c><c r="F10"><v>10</v></c></row><row r="11"><c r="A11" t="inlineStr"><is><t>Pendiente</t></is></c><c r="F11"><v>20</v></c></row><row r="12"><c r="F12"><v>30</v></c></row>"#;
-            xml.insert_str(xml.find("</sheetData>").unwrap(), rows);
+            let mut rows = rows.to_owned();
+            for r in 13..13 + extra {
+                rows += &format!(
+                    r#"<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>2026-08-05T12:35</t></is></c><c r="F{r}"><v>2</v></c></row>"#
+                );
+            }
+            xml.insert_str(xml.find("</sheetData>").unwrap(), &rows);
         }
         out.start_file(path, zip::write::SimpleFileOptions::default())
             .unwrap();

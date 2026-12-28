@@ -378,3 +378,70 @@ pub(crate) fn remove_projections(data: &[u8], wb: &mut ironcalc::base::types::Wo
         wb.worksheets.pop();
     }
 }
+
+// When only native Excel parts survive, expand our very-hidden projection
+// using the preceding row's relative R1C1 formulas. IronCalc doesn't evaluate
+// Excel's reference-valued INDEX spill bounds in these array anchors.
+pub(crate) fn expand_projections(wb: &mut ironcalc::base::types::Workbook) -> Res<()> {
+    use ironcalc::base::types::SheetState;
+    for w in &mut wb.worksheets {
+        if w.state != SheetState::VeryHidden || w.name != format!("_HelionDates{}", w.sheet_id) {
+            continue;
+        }
+        let prefix = format!("HelionRange{}_", w.sheet_id);
+        let Some((table, formula)) = wb.defined_names.iter().find_map(|n| {
+            let id = n
+                .name
+                .strip_prefix(&prefix)?
+                .split_once('_')?
+                .0
+                .parse::<u32>()
+                .ok()?;
+            let table = wb
+                .tables
+                .values()
+                .find(|t| t.name == format!("HelionData{id}"))?;
+            Some((table, &n.formula))
+        }) else {
+            continue;
+        };
+        if !formula.contains(&w.name) || !formula.contains(&table.name) {
+            continue;
+        }
+        let Some((_, last)) = table.reference.split_once(':') else {
+            continue;
+        };
+        let Some((bottom, _)) = parse(&last.replace('$', "")) else {
+            continue;
+        };
+        let Some(start) = w.sheet_data.cells().find_map(|(r, c, cell)| {
+            if c != 1 || r < 3 {
+                return None;
+            }
+            let f = w.shared_formulas.get(cell.get_formula()? as usize)?;
+            (f.contains("INDEX(") && f.contains(&table.name)).then_some(r)
+        }) else {
+            continue;
+        };
+        let row = w
+            .sheet_data
+            .cells_in_row(start - 1)
+            .into_iter()
+            .map(|(c, cell)| (c, cell.into_owned()))
+            .collect::<Vec<_>>();
+        if row.is_empty() || row.iter().any(|(_, v)| v.get_formula().is_none()) {
+            continue;
+        }
+        if i64::from(bottom - start + 1) * row.len() as i64 > LIMIT {
+            return Err(
+                "La proyección de fechas supera el límite de celdas de importación.".into(),
+            );
+        }
+        for r in start..=bottom {
+            for (c, cell) in &row {
+                w.sheet_data.set_cell(r, *c, cell.clone());
+            }
+        }
+    }
+    Ok(())
+}

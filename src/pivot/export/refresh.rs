@@ -3,8 +3,30 @@
 use super::*;
 use std::fmt::Write;
 
-fn bucket(src: &str, mode: usize, row: i32, start: i32, aux: &mut String) -> String {
-    let [text, day, serial, hour] = [0, 1, 2, 3].map(|i| addr(row, start + i));
+// An Excel 365 spill anchor covers all future records in the source table.
+// Existing records remain scalar so other readers can use their cached values.
+fn cell(dst: &str, formula: &str, kind: &str, cached: &str, spill: bool) -> String {
+    let (meta, array) = if spill {
+        (" cm=\"1\"", format!(r#" t="array" ref="{dst}""#))
+    } else {
+        ("", String::new())
+    };
+    format!(
+        r#"<c r="{dst}" t="{kind}"{meta}><f{array}>{}</f><v>{}</v></c>"#,
+        xml(formula),
+        xml(cached)
+    )
+}
+
+fn bucket(
+    src: &str,
+    mode: usize,
+    row: i32,
+    start: i32,
+    aux: &mut String,
+    end: Option<&str>,
+) -> String {
+    let [text, day, serial, hour] = [0, 1, 2, 3].map(|i| reference("", row, start + i, end));
     // Parse the date components explicitly, independently of DATEVALUE locale.
     let clean =
         format!(r#"SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(TRIM({src}),"T"," "),".","-"),"/","-")"#);
@@ -21,13 +43,14 @@ fn bucket(src: &str, mode: usize, row: i32, start: i32, aux: &mut String) -> Str
     let time = format!(
         r#"IF(ISNUMBER({src}),HOUR({src}),IF({text}={day},0,HOUR(TIMEVALUE(LEFT({clock},FIND(":",{clock})+2)))))"#
     );
-    for (cell, f) in [(&text, clean), (&day, date), (&serial, num), (&hour, time)] {
-        write!(
-            aux,
-            r#"<c r="{cell}"><f>IFERROR({},&quot;&quot;)</f></c>"#,
-            xml(&f)
-        )
-        .unwrap();
+    for (i, f) in [clean, date, num, time].iter().enumerate() {
+        *aux += &cell(
+            &addr(row, start + i as i32),
+            &format!(r#"IFERROR({f},"")"#),
+            "str",
+            "",
+            end.is_some(),
+        );
     }
     let year = format!(r#"YEAR({serial})&"""#);
     let month = format!(r#"{year}&"-"&RIGHT("0"&MONTH({serial}),2)"#);
@@ -40,11 +63,21 @@ fn bucket(src: &str, mode: usize, row: i32, start: i32, aux: &mut String) -> Str
         _ => format!(r#"{date}&" "&RIGHT("0"&{hour},2)&":00""#),
     };
     let valid = format!(
-        r#"IF(ISNUMBER({src}),TRUE,AND(OR({split}=5,LEN({day})-{second}=4),LEN({day})-{second}<=4,YEAR({serial})=--{y},MONTH({serial})=--{b},DAY({serial})=--{d}))"#
+        r#"IF(ISNUMBER({src}),TRUE,((({split}=5)+(LEN({day})-{second}=4))>0)*(LEN({day})-{second}<=4)*(YEAR({serial})=--{y})*(MONTH({serial})=--{b})*(DAY({serial})=--{d}))"#
     );
     format!(
-        r#"IF(LEN(TRIM({src}&""))=0,"(En blanco)",IFERROR(IF(AND(ISNUMBER({serial}),ISNUMBER({hour}),{valid}),{key},{src}),{src}))"#
+        r#"IF(LEN(TRIM({src}&""))=0,"(En blanco)",IFERROR(IF(ISNUMBER({serial})*ISNUMBER({hour})*{valid},{key},{src}),{src}))"#
     )
+}
+
+fn reference(prefix: &str, row: i32, column: i32, end: Option<&str>) -> String {
+    let first = format!("{prefix}{}", addr(row, column));
+    if let Some(end) = end {
+        let c = crate::book::col(column);
+        format!("({first}:INDEX({prefix}${c}:${c},{end}))")
+    } else {
+        first
+    }
 }
 
 pub(super) fn timeline_name(m: &Book, s: u32, b: Block, c: i32) -> String {
@@ -82,12 +115,9 @@ pub(super) fn project(
     // Excel refresh re-reads the named reference. Keep unused formulas
     // outside that reference so they cannot add blank records to the cache.
     let width = b.right - b.left + 1 + finer.len() as i32;
-    let reserve = (8192 / (width + 4 * (axes.len() + finer.len()) as i32))
-        .min(512)
-        .min(ROWS - b.bottom);
-    let mut end = b.bottom;
+    let mut tail = None;
     if !p.fixed_range
-        && reserve > 0
+        && b.bottom < ROWS
         && let Some(table) = source::register(m, source, b, parts)
     {
         let key = format!(
@@ -101,27 +131,28 @@ pub(super) fn project(
             .iter()
             .any(|d| d.name.eq_ignore_ascii_case(&key))
         {
-            end += reserve;
+            tail = Some(format!("MAX({},ROWS({table})+{})", b.bottom + 1, b.top));
             let last = crate::book::col(width);
             let top = b.top;
-            // INDEX returns a reference error on overflow rather than a partial total.
-            let formula = format!(
-                "'{name}'!$A${top}:INDEX('{name}'!${last}${top}:${last}${end},ROWS({table})+1)"
-            );
+
+            let formula =
+                format!("'{name}'!$A${top}:INDEX('{name}'!${last}:${last},ROWS({table})+{top})");
             parts.dynamic_sources.insert(name.clone(), (key, formula));
         }
     }
     let mut body = format!(r#"<worksheet xmlns="{NS}"><sheetData>"#);
-    for r in b.top..=end {
+    let prefix = format!("'{sheet}'!");
+    for r in b.top..=b.bottom + i32::from(tail.is_some()) {
+        let end = tail.as_deref().filter(|_| r > b.bottom);
         write!(body, r#"<row r="{r}">"#).unwrap();
         let mut aux = String::new();
         let mut start = b.right - b.left + 2 + finer.len() as i32;
         for c in b.left..=b.right {
             let dst = addr(r, c - b.left + 1);
-            let src = format!("'{sheet}'!{}", addr(r, c));
+            let src = reference(&prefix, r, c, end);
             let (formula, kind, cached) = if r > b.bottom {
                 let f = if let Some(&mode) = axes.get(&c) {
-                    let f = bucket(&src, mode, r, start, &mut aux);
+                    let f = bucket(&src, mode, r, start, &mut aux, end);
                     start += 4;
                     f
                 } else {
@@ -131,7 +162,7 @@ pub(super) fn project(
             } else if r > b.top
                 && let Some(&mode) = axes.get(&c)
             {
-                let f = bucket(&src, mode, r, start, &mut aux);
+                let f = bucket(&src, mode, r, start, &mut aux, end);
                 start += 4;
                 (
                     f,
@@ -147,13 +178,7 @@ pub(super) fn project(
                 };
                 (format!(r#"IF(ISBLANK({src}),"",{src})"#), kind, val)
             };
-            write!(
-                body,
-                r#"<c r="{dst}" t="{kind}"><f>{}</f><v>{}</v></c>"#,
-                xml(&formula),
-                xml(&cached)
-            )
-            .unwrap();
+            body += &cell(&dst, &formula, kind, &cached, end.is_some());
         }
         for (i, (&col, &mode)) in finer.iter().enumerate() {
             let dst = addr(r, b.right - b.left + 2 + i as i32);
@@ -165,8 +190,8 @@ pub(super) fn project(
                 )
                 .unwrap();
             } else {
-                let src = format!("'{sheet}'!{}", addr(r, col));
-                let f = bucket(&src, mode, r, start, &mut aux);
+                let src = reference(&prefix, r, col, end);
+                let f = bucket(&src, mode, r, start, &mut aux, end);
                 start += 4;
                 let v = if r > b.bottom {
                     String::new()
@@ -174,13 +199,7 @@ pub(super) fn project(
                     dates::period(m, source, r, col, mode)
                         .unwrap_or_else(|| group(&value(m, source, r, col)).to_string())
                 };
-                write!(
-                    body,
-                    r#"<c r="{dst}" t="str"><f>{}</f><v>{}</v></c>"#,
-                    xml(&f),
-                    xml(&v)
-                )
-                .unwrap();
+                body += &cell(&dst, &f, "str", &v, end.is_some());
             }
         }
         body += &aux;
