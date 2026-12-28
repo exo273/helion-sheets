@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Sequenza temporale",
+  "Incluir filas nuevas": "Includi nuove righe",
+  "El origen no contiene fechas": "Nessuna data nell’origine",
+  "Desde": "Da",
+  "Hasta": "A",
+  "Arrastra para seleccionar un intervalo": "Trascina per selezionare un intervallo",
+  "Quitar filtro temporal": "Rimuovi filtro temporale",
+  "No se pudo actualizar la tabla dinámica": "Impossibile aggiornare la tabella pivot",
   "Conexiones de informe": "Connessioni rapporto",
   "Días": "Giorni",
   "Horas": "Ore",

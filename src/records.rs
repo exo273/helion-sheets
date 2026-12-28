@@ -187,6 +187,7 @@ struct Step {
 }
 pub struct Book {
     pub number_warning: Option<String>,
+    pub pivot_warning: Option<String>,
     pub compatibility: Vec<&'static str>,
     pub macros: Option<crate::macros::Project>,
     inner: UserModel<'static>,
@@ -215,6 +216,7 @@ impl Book {
             inner,
             compatibility: Vec::new(),
             number_warning: None,
+            pivot_warning: None,
             macros: None,
             previous: meta.clone(),
             previous_us_numbers: false,
@@ -315,6 +317,17 @@ impl Book {
         self.previous_us_numbers = self.us_text_numbers();
     }
     pub fn record(&mut self, ops: usize) {
+        let extra = if ops > 0 && self.meta.values().any(|d| d.pivot.is_some()) {
+            crate::pivot::growth::appended(self, ops).unwrap_or_else(|e| {
+                self.pivot_warning = Some(e);
+                0
+            })
+        } else {
+            0
+        };
+        self.record_report(ops + extra);
+    }
+    pub(crate) fn record_report(&mut self, ops: usize) {
         self.inner.flush_send_queue();
         self.undo_stack.push(Step {
             ops,

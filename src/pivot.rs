@@ -1,8 +1,10 @@
 mod dates;
 pub(crate) mod export;
 mod floating;
+pub(crate) mod growth;
 mod native;
 mod slice;
+pub(crate) mod timeline;
 use super::*;
 pub(crate) use native::import;
 use records::Block;
@@ -73,6 +75,12 @@ pub struct Spec {
     // Stable worksheet IDs, including the current report. Absence means all (RC17).
     #[serde(default)]
     connections: BTreeMap<i32, BTreeSet<u32>>,
+    #[serde(default)]
+    timeline: BTreeMap<i32, timeline::Period>,
+    #[serde(default)]
+    fixed_range: bool,
+    #[serde(default)]
+    appended_from: Option<i32>,
     #[serde(default)]
     date_mode: usize,
     filter: Option<(i32, String)>,
@@ -178,7 +186,14 @@ impl Spec {
             && self.op < OPS.len()
             && self.show < SHOW.len()
             && self.sort < ORDER.len()
+            && self
+                .appended_from
+                .is_none_or(|r| r > b.top && r <= b.bottom)
             && self.date_mode < dates::MODES.len()
+            && self
+                .timeline
+                .iter()
+                .all(|(&c, t)| field(c) && (2..=6).contains(&t.mode) && t.from <= t.to)
             && self.shared.iter().all(|c| field(*c))
             && self.floating.len() <= 6
             && self.floating.keys().all(|c| field(*c))
@@ -234,6 +249,11 @@ impl Spec {
             true
         };
         if !rows {
+            for (mut c, period) in std::mem::take(&mut self.timeline) {
+                if shift(&mut c) {
+                    self.timeline.insert(c, period);
+                }
+            }
             for (mut c, set) in std::mem::take(&mut self.slices) {
                 if !shift(&mut c) {
                     return false;
@@ -293,6 +313,12 @@ impl Spec {
                 }
             }
         }
+        if rows
+            && let Some(first) = self.appended_from.as_mut()
+            && !shift(first)
+        {
+            *first = at;
+        }
         let (lo, hi) = if rows {
             (&mut self.data.top, &mut self.data.bottom)
         } else {
@@ -303,6 +329,12 @@ impl Spec {
         }
         if !shift(hi) {
             *hi = at - 1
+        }
+        if self
+            .appended_from
+            .is_some_and(|r| r > self.data.bottom || r <= self.data.top)
+        {
+            self.appended_from = None;
         }
         self.valid()
     }
@@ -346,6 +378,9 @@ impl Spec {
             shared: BTreeSet::new(),
             connections: BTreeMap::new(),
             date_mode: 0,
+            fixed_range: false,
+            timeline: BTreeMap::new(),
+            appended_from: None,
             filter: None,
             visible: true,
             totals: true,
@@ -575,6 +610,9 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         if let Some((c, expected)) = &p.filter
             && value(m, s, r, *c) != *expected
         {
+            continue;
+        }
+        if p.timeline.iter().any(|(&c, t)| !t.includes(m, s, r, c)) {
             continue;
         }
         if p.slices
@@ -909,7 +947,7 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
             return Err(e);
         }
     }
-    m.record(ops);
+    m.record_report(ops);
     Ok(id)
 }
 impl Spec {
@@ -933,6 +971,11 @@ impl Spec {
         }
     }
     fn copy_filter(&mut self, from: &Self, c: i32) {
+        if let Some(t) = from.timeline.get(&c) {
+            self.timeline.insert(c, t.clone());
+        } else {
+            self.timeline.remove(&c);
+        }
         if let Some(set) = from.slices.get(&c) {
             self.slices.insert(c, set.clone());
         } else {
@@ -1318,6 +1361,9 @@ impl Ui {
         let extend = gtk::CheckButton::with_label(&format!("Ampliar hasta la fila {end}"));
         extend.set_visible(end > b.bottom);
         side.append(&extend);
+        let auto = gtk::CheckButton::with_label(tr("Incluir filas nuevas"));
+        auto.set_active(!p.fixed_range);
+        side.append(&auto);
         let keep = gtk::CheckButton::with_label(tr("Conservar filtros de Excel"));
         keep.set_active(true);
         keep.set_visible(!p.excluded.is_empty());
@@ -1446,6 +1492,7 @@ impl Ui {
                     .collect();
                 spec.show = show.selected() as usize;
                 spec.sort = sort.selected() as usize;
+                spec.fixed_range = !auto.is_active();
                 spec.date_mode = dates.selected() as usize;
                 spec.filter = filter.selected().checked_sub(1).and_then(|i| {
                     choices
@@ -1847,7 +1894,7 @@ mod tests {
         assert!(get(&m, first).shared.is_empty());
         m.travel(false).unwrap();
         assert_eq!(get(&m, second).height, 4);
-        let data = encode_named(&m, "Helion-Sheets-RC18-Compartido.xlsx").unwrap();
+        let data = encode_named(&m, "Helion-Sheets-RC19-Compartido.xlsx").unwrap();
         if let Some(path) = std::env::var_os("SHEETS_SHARED_SAMPLE") {
             std::fs::write(path, &data).unwrap();
         }

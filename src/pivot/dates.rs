@@ -36,7 +36,7 @@ fn text_date(input: &str) -> Option<f64> {
     }
     Some(serial as f64 + ((hour * 60 + min) as f64 * 60. + sec) / 86400.)
 }
-fn timestamp(m: &Book, s: u32, r: i32, c: i32) -> Option<(String, u32)> {
+pub(super) fn timestamp(m: &Book, s: u32, r: i32, c: i32) -> Option<(String, u32)> {
     let serial = match m.get_model().get_cell_value_by_index(s, r, c).ok()? {
         CellValue::Number(n) => {
             let fmt = m.get_cell_style(s, r, c).ok()?.num_fmt;
@@ -101,19 +101,23 @@ pub(super) fn axes(m: &Book, s: u32, p: &Spec) -> Axes {
         })
         .collect()
 }
+pub(super) fn period(m: &Book, s: u32, r: i32, c: i32, mode: usize) -> Option<String> {
+    let (dt, sec) = timestamp(m, s, r, c)?;
+    let n = month(&dt)?;
+    let year = n / 12;
+    Some(match mode {
+        2 => year.to_string(),
+        3 => format!("{year} T{}", n % 12 / 3 + 1),
+        5 => dt,
+        6 => format!("{dt} {:02}:00", sec / 3600),
+        _ => format!("{year}-{:02}", n % 12 + 1),
+    })
+}
 pub(super) fn label(a: &Axes, m: &Book, s: u32, r: i32, c: i32) -> String {
-    if let Some(mode) = a.get(&c)
-        && let Some((dt, sec)) = timestamp(m, s, r, c)
-        && let Some(n) = month(&dt)
+    if let Some(&mode) = a.get(&c)
+        && let Some(label) = period(m, s, r, c, mode)
     {
-        let year = n / 12;
-        return match mode {
-            2 => year.to_string(),
-            3 => format!("{year} T{}", n % 12 / 3 + 1),
-            5 => dt,
-            6 => format!("{dt} {:02}:00", sec / 3600),
-            _ => format!("{year}-{:02}", n % 12 + 1),
-        };
+        return label;
     }
     let raw = value(m, s, r, c);
     if a.contains_key(&c) && raw.trim().is_empty() {
@@ -292,7 +296,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC18-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC19-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();

@@ -273,6 +273,7 @@ impl Ui {
             let state = state.clone();
             move |_| {
                 state.borrow_mut().slices.clear();
+                state.borrow_mut().timeline.clear();
                 rebuild();
             }
         });

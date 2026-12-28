@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Timeline",
+  "Incluir filas nuevas": "Include new rows",
+  "El origen no contiene fechas": "The source contains no dates",
+  "Desde": "From",
+  "Hasta": "To",
+  "Arrastra para seleccionar un intervalo": "Drag to select a range",
+  "Quitar filtro temporal": "Clear time filter",
+  "No se pudo actualizar la tabla dinámica": "Could not refresh the pivot table",
   "Conexiones de informe": "Report connections",
   "Días": "Days",
   "Horas": "Hours",

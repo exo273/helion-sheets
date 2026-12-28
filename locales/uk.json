@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Часова шкала",
+  "Incluir filas nuevas": "Включати нові рядки",
+  "El origen no contiene fechas": "Джерело не містить дат",
+  "Desde": "Від",
+  "Hasta": "До",
+  "Arrastra para seleccionar un intervalo": "Перетягніть для вибору періоду",
+  "Quitar filtro temporal": "Очистити часовий фільтр",
+  "No se pudo actualizar la tabla dinámica": "Не вдалося оновити зведену таблицю",
   "Conexiones de informe": "Підключення до звітів",
   "Días": "Дні",
   "Horas": "Години",

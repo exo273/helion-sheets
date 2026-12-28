@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Временная шкала",
+  "Incluir filas nuevas": "Включать новые строки",
+  "El origen no contiene fechas": "В источнике нет дат",
+  "Desde": "С",
+  "Hasta": "По",
+  "Arrastra para seleccionar un intervalo": "Перетащите для выбора интервала",
+  "Quitar filtro temporal": "Сбросить фильтр времени",
+  "No se pudo actualizar la tabla dinámica": "Не удалось обновить сводную таблицу",
   "Conexiones de informe": "Подключения к отчётам",
   "Días": "Дни",
   "Horas": "Часы",

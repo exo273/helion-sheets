@@ -252,18 +252,27 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
     let b = p.data;
     let id = s + 1;
     let n = b.right - b.left + 1;
+    // Filtering a single day within a projected month needs a separate
+    // source field. Otherwise every row shares the first day's visibility.
+    let finer = p
+        .timeline
+        .iter()
+        .filter(|(c, t)| project && dates.get(c).is_some_and(|&unit| unit < t.mode))
+        .map(|(&c, t)| (c, t.mode))
+        .collect::<BTreeMap<_, _>>();
+    let physical = n + finer.len() as i32;
     let levels = p.levels();
     let all = p.all();
     let ix = |c: i32| (c - b.left) as usize;
-    let mut fields = (0..n).map(|_| Field::default()).collect::<Vec<_>>();
-    let base_count = n as usize + all.iter().filter(|m| m.calc.is_some()).count();
+    let mut fields = (0..physical).map(|_| Field::default()).collect::<Vec<_>>();
+    let base_count = physical as usize + all.iter().filter(|m| m.calc.is_some()).count();
     let count = base_count
         + native
             .values()
             .map(|&mode| if mode == 2 { 1 } else { 2 })
             .sum::<usize>();
     let (sheet, left) = if project {
-        (refresh::project(m, source, p, &dates, parts)?, 1)
+        (refresh::project(m, source, p, &dates, &finer, parts)?, 1)
     } else {
         (
             xml(&m.get_worksheets_properties()[source as usize].name),
@@ -274,7 +283,7 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
         b.bottom - b.top,
         addr(b.top, left),
-        addr(b.bottom, left + n - 1)
+        addr(b.bottom, left + physical - 1)
     );
     let mut records = format!(
         r#"<pivotCacheRecords xmlns="{NS}" count="{}">"#,
@@ -289,7 +298,11 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         for c in b.left..=b.right {
             let k = native::key(m, source, r, c)?;
             let v = value(m, source, r, c);
-            let hidden = p.slices.get(&c).is_some_and(|set| !set.contains(&v))
+            let hidden = !finer.contains_key(&c)
+                && p.timeline
+                    .get(&c)
+                    .is_some_and(|t| !t.includes(m, source, r, c))
+                || p.slices.get(&c).is_some_and(|set| !set.contains(&v))
                 || p.excluded.get(&c).is_some_and(|set| set.contains(&k))
                 || p.filter
                     .as_ref()
@@ -324,6 +337,16 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
             } else {
                 fields[ix(c)].add(k, &v, hidden)
             };
+            records += &format!(r#"<x v="{idx}"/>"#);
+        }
+        for (i, (&col, &mode)) in finer.iter().enumerate() {
+            let key = dates::period(m, source, r, col, mode)
+                .unwrap_or_else(|| group(&value(m, source, r, col)).to_string());
+            let idx = fields[n as usize + i].add(
+                format!("s{key}"),
+                &key,
+                !p.timeline[&col].includes(m, source, r, col),
+            );
             records += &format!(r#"<x v="{idx}"/>"#);
         }
         records += "</r>";
@@ -422,6 +445,25 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
             }
         }
         table += &format!(r#"><items count="{count}">{items}</items></pivotField>"#);
+    }
+    for (i, col) in finer.keys().enumerate() {
+        let index = n as usize + i;
+        let field = &fields[index];
+        let title = refresh::timeline_name(m, source, b, *col);
+        names.insert(title.to_uppercase());
+        cache += &field.cache(&title);
+        pages.push(index);
+        table += &format!(
+            r#"<pivotField axis="axisPage" multipleItemSelectionAllowed="1" defaultSubtotal="0" showAll="0"><items count="{}">"#,
+            field.indices.len()
+        );
+        for j in 0..field.indices.len() {
+            table += &format!(
+                r#"<item x="{j}" h="{}"/>"#,
+                u8::from(field.hidden.contains(&j))
+            );
+        }
+        table += "</items></pivotField>";
     }
     let mut measure_fields = vec![];
     for (i, a) in all.iter().enumerate() {

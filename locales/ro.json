@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Cronologie",
+  "Incluir filas nuevas": "Include rândurile noi",
+  "El origen no contiene fechas": "Sursa nu conține date calendaristice",
+  "Desde": "De la",
+  "Hasta": "Până la",
+  "Arrastra para seleccionar un intervalo": "Trageți pentru a selecta un interval",
+  "Quitar filtro temporal": "Șterge filtrul de timp",
+  "No se pudo actualizar la tabla dinámica": "Tabelul pivot nu a putut fi actualizat",
   "Conexiones de informe": "Conexiuni raport",
   "Días": "Zile",
   "Horas": "Ore",

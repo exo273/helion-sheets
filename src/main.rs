@@ -1237,6 +1237,36 @@ fn editor_smoke() {
     settle();
     assert_eq!(u.anchor.get(), (80, 10));
     u.allow_close.set(true);
+    let t = build(&app, pivot::timeline::sample(), None);
+    t.switch(1);
+    settle();
+    t.action("Escala de tiempo");
+    settle();
+    let w = modal(&t);
+    let from = find_widget::<gtk::Scale>(w.upcast_ref(), |_| true).unwrap();
+    assert_eq!(from.value(), 1.);
+    from.set_value(3.);
+    settle();
+    assert!(find_widget::<Label>(w.upcast_ref(), |l| l.text().starts_with("3 ")).is_some());
+    if let Some(path) = std::env::var_os("SHEETS_TIMELINE_SHOT") {
+        let shot = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, w.width() as f64, w.height() as f64);
+        w.renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png(path)
+            .unwrap();
+    }
+    find_widget::<Button>(w.upcast_ref(), |b| {
+        b.label().as_deref() == Some(tr("Aplicar"))
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(t.book.borrow().get_cell_content(1, 5, 2).unwrap(), "1344");
+    t.allow_close.set(true);
+    t.win.close();
     u.win.close();
     assert!(OPEN.with_borrow(|v| v.is_empty()));
 }

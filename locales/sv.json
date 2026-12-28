@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Tidslinje",
+  "Incluir filas nuevas": "Inkludera nya rader",
+  "El origen no contiene fechas": "Källan innehåller inga datum",
+  "Desde": "Från",
+  "Hasta": "Till",
+  "Arrastra para seleccionar un intervalo": "Dra för att välja ett intervall",
+  "Quitar filtro temporal": "Rensa tidsfilter",
+  "No se pudo actualizar la tabla dinámica": "Det gick inte att uppdatera pivottabellen",
   "Conexiones de informe": "Rapportanslutningar",
   "Días": "Dagar",
   "Horas": "Timmar",

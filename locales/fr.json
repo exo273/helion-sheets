@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Chronologie",
+  "Incluir filas nuevas": "Inclure les nouvelles lignes",
+  "El origen no contiene fechas": "La source ne contient aucune date",
+  "Desde": "Du",
+  "Hasta": "Au",
+  "Arrastra para seleccionar un intervalo": "Faites glisser pour choisir une période",
+  "Quitar filtro temporal": "Effacer le filtre temporel",
+  "No se pudo actualizar la tabla dinámica": "Impossible d’actualiser le tableau croisé dynamique",
   "Conexiones de informe": "Connexions de rapport",
   "Días": "Jours",
   "Horas": "Heures",

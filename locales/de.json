@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Zeitachse",
+  "Incluir filas nuevas": "Neue Zeilen einbeziehen",
+  "El origen no contiene fechas": "Die Quelle enthält keine Datumswerte",
+  "Desde": "Von",
+  "Hasta": "Bis",
+  "Arrastra para seleccionar un intervalo": "Ziehen, um einen Zeitraum auszuwählen",
+  "Quitar filtro temporal": "Zeitfilter löschen",
+  "No se pudo actualizar la tabla dinámica": "PivotTable konnte nicht aktualisiert werden",
   "Conexiones de informe": "Berichtsverbindungen",
   "Días": "Tage",
   "Horas": "Stunden",

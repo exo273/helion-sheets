@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Linha do tempo",
+  "Incluir filas nuevas": "Incluir novas linhas",
+  "El origen no contiene fechas": "A origem não contém datas",
+  "Desde": "De",
+  "Hasta": "Até",
+  "Arrastra para seleccionar un intervalo": "Arraste para selecionar um intervalo",
+  "Quitar filtro temporal": "Limpar filtro temporal",
+  "No se pudo actualizar la tabla dinámica": "Não foi possível atualizar a tabela dinâmica",
   "Conexiones de informe": "Ligações de relatório",
   "Días": "Dias",
   "Horas": "Horas",

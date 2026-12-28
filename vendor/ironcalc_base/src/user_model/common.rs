@@ -437,6 +437,50 @@ impl<'a> UserModel<'a> {
         self.model.evaluate()
     }
 
+    /// Whether the latest local operations changed values within an area.
+    /// Restrict the search to the current edit, excluding queued undo steps.
+    pub fn edited_values_in(&self, a: &Area, ops: usize) -> bool {
+        self.send_queue.iter().rev().take(ops).any(|q| {
+            q.list.iter().any(|diff| {
+                let (sheet, row, col, w, h) = match *diff {
+                    Diff::SetCellValue {
+                        sheet, row, column, ..
+                    } => (sheet, row, column, 1, 1),
+                    Diff::SetArrayValue {
+                        sheet,
+                        row,
+                        column,
+                        width,
+                        height,
+                        ..
+                    }
+                    | Diff::RangeClearAll {
+                        sheet,
+                        row,
+                        column,
+                        width,
+                        height,
+                        ..
+                    }
+                    | Diff::RangeClearContents {
+                        sheet,
+                        row,
+                        column,
+                        width,
+                        height,
+                        ..
+                    } => (sheet, row, column, width, height),
+                    _ => return false,
+                };
+                a.sheet == sheet
+                    && row < a.row + a.height
+                    && col < a.column + a.width
+                    && row + h > a.row
+                    && col + w > a.column
+            })
+        })
+    }
+
     /// Returns the list of pending diffs and removes them from the queue
     ///
     /// This is used together with [apply_external_diffs](UserModel::apply_external_diffs) to keep two remote models

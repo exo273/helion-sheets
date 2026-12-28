@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Časová osa",
+  "Incluir filas nuevas": "Zahrnout nové řádky",
+  "El origen no contiene fechas": "Zdroj neobsahuje data kalendáře",
+  "Desde": "Od",
+  "Hasta": "Do",
+  "Arrastra para seleccionar un intervalo": "Přetažením vyberte období",
+  "Quitar filtro temporal": "Zrušit časový filtr",
+  "No se pudo actualizar la tabla dinámica": "Kontingenční tabulku nelze aktualizovat",
   "Conexiones de informe": "Připojení sestav",
   "Días": "Dny",
   "Horas": "Hodiny",

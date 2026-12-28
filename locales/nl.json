@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Tijdlijn",
+  "Incluir filas nuevas": "Nieuwe rijen opnemen",
+  "El origen no contiene fechas": "De bron bevat geen datums",
+  "Desde": "Van",
+  "Hasta": "Tot",
+  "Arrastra para seleccionar un intervalo": "Sleep om een periode te kiezen",
+  "Quitar filtro temporal": "Tijdfilter wissen",
+  "No se pudo actualizar la tabla dinámica": "Kan de draaitabel niet vernieuwen",
   "Conexiones de informe": "Rapportverbindingen",
   "Días": "Dagen",
   "Horas": "Uren",

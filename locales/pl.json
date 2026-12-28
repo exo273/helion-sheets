@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Oś czasu",
+  "Incluir filas nuevas": "Uwzględniaj nowe wiersze",
+  "El origen no contiene fechas": "Źródło nie zawiera dat",
+  "Desde": "Od",
+  "Hasta": "Do",
+  "Arrastra para seleccionar un intervalo": "Przeciągnij, aby wybrać zakres",
+  "Quitar filtro temporal": "Wyczyść filtr czasu",
+  "No se pudo actualizar la tabla dinámica": "Nie można odświeżyć tabeli przestawnej",
   "Conexiones de informe": "Połączenia raportu",
   "Días": "Dni",
   "Horas": "Godziny",

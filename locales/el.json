@@ -1,4 +1,12 @@
 {
+  "Escala de tiempo": "Λωρίδα χρόνου",
+  "Incluir filas nuevas": "Συμπερίληψη νέων γραμμών",
+  "El origen no contiene fechas": "Η προέλευση δεν περιέχει ημερομηνίες",
+  "Desde": "Από",
+  "Hasta": "Έως",
+  "Arrastra para seleccionar un intervalo": "Σύρετε για επιλογή διαστήματος",
+  "Quitar filtro temporal": "Απαλοιφή φίλτρου χρόνου",
+  "No se pudo actualizar la tabla dinámica": "Αδυναμία ενημέρωσης του συγκεντρωτικού πίνακα",
   "Conexiones de informe": "Συνδέσεις αναφοράς",
   "Días": "Ημέρες",
   "Horas": "Ώρες",

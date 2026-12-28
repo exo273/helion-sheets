@@ -89,6 +89,14 @@ impl Recovery {
 }
 impl Ui {
     pub fn modified(&self) {
+        if let Ok(mut book) = self.book.try_borrow_mut()
+            && let Some(reason) = book.pivot_warning.take()
+        {
+            self.alert(&format!(
+                "{}\n{reason}",
+                tr("No se pudo actualizar la tabla dinámica")
+            ));
+        }
         self.dirty.set(true);
         self.recovery.revision.set(self.recovery.revision.get() + 1);
     }

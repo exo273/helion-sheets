@@ -47,15 +47,23 @@ fn bucket(src: &str, mode: usize, row: i32, start: i32, aux: &mut String) -> Str
     )
 }
 
+pub(super) fn timeline_name(m: &Book, s: u32, b: Block, c: i32) -> String {
+    let mut name = format!("HelionTime{c}");
+    while (b.left..=b.right).any(|k| value(m, s, b.top, k).eq_ignore_ascii_case(&name)) {
+        name.push('_');
+    }
+    name
+}
 pub(super) fn project(
     m: &Book,
     source: u32,
     p: &Spec,
     axes: &BTreeMap<i32, usize>,
+    finer: &BTreeMap<i32, usize>,
     parts: &mut Parts,
 ) -> Option<String> {
     let b = p.data;
-    let signature = format!("{source}:{b:?}:{axes:?}");
+    let signature = format!("{source}:{b:?}:{axes:?}:{finer:?}");
     if let Some(name) = parts.projections.get(&signature) {
         return Some(name.clone());
     }
@@ -75,7 +83,7 @@ pub(super) fn project(
     for r in b.top..=b.bottom {
         write!(body, r#"<row r="{r}">"#).unwrap();
         let mut aux = String::new();
-        let mut start = b.right - b.left + 2;
+        let mut start = b.right - b.left + 2 + finer.len() as i32;
         for c in b.left..=b.right {
             let dst = addr(r, c - b.left + 1);
             let src = format!("'{sheet}'!{}", addr(r, c));
@@ -105,6 +113,30 @@ pub(super) fn project(
                 xml(&cached)
             )
             .unwrap();
+        }
+        for (i, (&col, &mode)) in finer.iter().enumerate() {
+            let dst = addr(r, b.right - b.left + 2 + i as i32);
+            if r == b.top {
+                write!(
+                    body,
+                    r#"<c r="{dst}" t="inlineStr"><is><t>{}</t></is></c>"#,
+                    timeline_name(m, source, b, col)
+                )
+                .unwrap();
+            } else {
+                let src = format!("'{sheet}'!{}", addr(r, col));
+                let f = bucket(&src, mode, r, start, &mut aux);
+                start += 4;
+                let v = dates::period(m, source, r, col, mode)
+                    .unwrap_or_else(|| group(&value(m, source, r, col)).to_string());
+                write!(
+                    body,
+                    r#"<c r="{dst}" t="str"><f>{}</f><v>{}</v></c>"#,
+                    xml(&f),
+                    xml(&v)
+                )
+                .unwrap();
+            }
         }
         body += &aux;
         body += "</row>";
