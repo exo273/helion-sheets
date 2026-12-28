@@ -7,8 +7,8 @@
 - **0.3.0 · Datos.** Ordenación de hasta tres niveles, filtros por columna, paneles inmovilizados, validación numérica y listas desplegables.
 - **0.4.0 · Visualización.** Cinco tipos de gráfico con vista previa y materiales, estilos de tabla, barras de datos, escalas y reglas de formato condicional.
 - **0.5.0 · Libros grandes.** Importación en segundo plano, cancelación, recuperación automática y medición del tiempo de recálculo con F9.
+- **0.6.0 · Impresión.** Áreas de impresión en XLSX, vista previa, paginación, impresión con GTK y exportación a PDF.
 
 ## Próximos hitos propuestos
 
-- **0.6 · Impresión.** Áreas de impresión, paginación y PDF.
 - **0.7 en adelante.** Tablas dinámicas, accesibilidad, idiomas y pruebas comparativas de libros reales en Excel y LibreOffice antes de ampliar el guardado sobre originales.

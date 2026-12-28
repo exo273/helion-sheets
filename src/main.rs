@@ -4,6 +4,7 @@ mod drawing;
 mod files;
 mod grid;
 mod install;
+mod printing;
 mod records;
 mod recovery;
 mod ribbon;
@@ -871,6 +872,41 @@ fn editor_smoke() {
     settle();
     assert_eq!(u.hit(65., 40.), (1, 1));
     assert_eq!(u.hit(210., 75.), (7, 5));
+    printing::smoke(&u);
+    u.action("Exportar PDF");
+    settle();
+    let w = modal(&u);
+    let orient = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
+        d.selected_item()
+            .and_then(|i| i.downcast::<gtk::StringObject>().ok())
+            .is_some_and(|i| i.string() == "Vertical")
+    })
+    .unwrap();
+    orient.set_selected(1);
+    settle();
+    if std::env::var_os("SHEETS_PRINT_TEST").is_some() {
+        let shot = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, w.width() as f64, w.height() as f64);
+        w.renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("impresion.png")
+            .unwrap();
+    }
+    assert!(
+        find_widget::<Button>(w.upcast_ref(), |b| b.label().as_deref()
+            == Some("Exportar PDF"))
+        .unwrap()
+        .is_sensitive()
+    );
+    w.close();
+    u.select((1, 1), false);
+    u.select((9, 7), true);
+    u.action("Área de impresión");
+    u.action("Quitar área");
+    u.action("Deshacer");
+    u.action("Deshacer");
     recovery::smoke(&app, &u, settle);
     u.allow_close.set(true);
     u.win.close();
