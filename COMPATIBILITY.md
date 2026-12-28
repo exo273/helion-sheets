@@ -1,8 +1,48 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC10
+# Compatibilidad de Excel en Helion Sheets 1.0 RC11
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+
+## RC11 · Importación de tablas dinámicas
+
+El lector sigue las [relaciones de las tablas dinámicas de Excel](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-pivottables) hacia la definición de la caché y el rango o la tabla local de origen. Conserva la cuadrícula original al abrir. **Datos → Actualizar resumen** recalcula desde los datos actuales. La opción **Conservar filtros de Excel** mantiene las exclusiones por elemento importadas. Una actualización puede cambiar el orden y los estilos.
+
+Se admite una tabla por hoja de destino con un campo de filas, una medida y un campo de columnas opcional. Se comprueban las cabeceras antes de asociar el origen. Las posiciones desplazadas y los encabezados de dos filas se respetan al actualizar. La copia XLSX conserva un resumen editable en Sheets mediante su extensión propia. Excel verá las celdas, sin la caché dinámica nativa.
+
+| Libro de prueba | Tablas editables | Totales tras actualizar |
+|---|---:|---|
+| [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/ExcelPivotTableSample.xlsx) | 2 de 2 | 4 y 44 |
+| [PivotTableWithBorder.xlsx](https://github.com/ClosedXML/ClosedXML/blob/develop/ClosedXML.Tests/Resource/TryToLoad/PivotTableWithBorder.xlsx) | 1 de 1 | 30 |
+| [LoadPivotTables.xlsx](https://github.com/ClosedXML/ClosedXML/blob/develop/ClosedXML.Tests/Resource/TryToLoad/LoadPivotTables.xlsx) | 2 de 3 | 2966 y 2966 |
+| [PivotTableWithTableSource.xlsx](https://github.com/ClosedXML/ClosedXML/blob/develop/ClosedXML.Tests/Resource/TryToLoad/PivotTableWithTableSource.xlsx) | 0 de 1 | Varias medidas |
+
+Los dos diseños restantes conservan los datos visibles. Quedan fuera las jerarquías, las medidas múltiples, los campos calculados, las fuentes externas, OLAP y los filtros avanzados. En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el total de 4 a 14. Se verificó la posición al guardar y reabrir. Las pruebas no certifican equivalencia visual ni todas las combinaciones de filtros.
+
+## RC11 · Comparación ETS
+
+Se usaron cinco libros que identifican Microsoft Excel como aplicación de origen. Se compararon 96 celdas con resultados guardados, incluidas fórmulas compartidas. No se ejecutó Excel en vivo. Son pruebas de compatibilidad en una muestra utilizada para ajustar el motor. Hay series repetidas y los resultados no miden el acierto frente a ventas futuras.
+
+| Cálculo | Celdas | Coincidencias estrictas | Diferencia porcentual absoluta media | Máxima |
+|---|---:|---:|---:|---:|
+| PRONOSTICO.ETS | 33 | 0 | 3,98 % | 17,08 % |
+| Intervalos CONFINT | 8 | 0 | 7,51 % | 21,68 % |
+| Límites calculados con otras operaciones | 30 | 0 | 7,47 % | 17,85 % |
+| Período estacional | 2 | 2 | 0 % | 0 % |
+| Estadísticos y coeficientes STAT | 23 | 3 | 46,94 % | 100 % |
+
+Sobre los mismos 28 pronósticos que antes daban un número, la diferencia media bajó del 5,50 % al 4,25 %. En los otros cinco se ignoraron pares vacíos en los extremos de rangos copiados. Los 33 resultados son numéricos. El ajuste estima una tendencia común con ciclos parciales y pondera la incertidumbre de la inicialización estacional. Los coeficientes próximos a cero son especialmente sensibles al comparar porcentajes. Los límites de regresión de la prueba solo se aplican a estos archivos.
+
+### Reproducir las pruebas
+
+En una carpeta para ETS, guardar los dos ejemplos de Ablebits de [funciones](https://cdn.ablebits.com/excel-tutorials-examples/excel-forecast-function.xlsx) y [modelos](https://cdn.ablebits.com/excel-tutorials-examples/excel-forecast.xlsx), además de los tres ejemplos de ExcelDemy de [funciones](https://www.exceldemy.com/wp-content/uploads/2022/01/FORECAST-Function.xlsx), [llamadas](https://www.exceldemy.com/wp-content/uploads/2022/07/Forecast-Call-Volume.xlsx) y [ventas](https://www.exceldemy.com/wp-content/uploads/2022/05/how-to-forecast-sales-in-excel.xlsx). En otra carpeta, guardar las cuatro muestras de tablas del cuadro anterior, renombrando ExcelPivotTableSample.xlsx a poi.xlsx.
+
+```bash
+SHEETS_NATIVE_PIVOTS=/ruta/tablas cargo test --locked excel_pivots -- --ignored --nocapture
+SHEETS_AUDIT=/ruta/ets SHEETS_AUDIT_ETS=1 SHEETS_AUDIT_PRECISE=1 SHEETS_ETS_REFERENCE=1 cargo test --locked audit::compare_books -- --ignored --nocapture
+```
+
+Para comparar otros libros, omitir SHEETS_ETS_REFERENCE. El modo ETS imprime los resultados por celda. Usarlo solo con datos que puedan aparecer en la salida de la terminal. Añadir SHEETS_ROUNDTRIP=1 para verificar la reapertura.
 
 ## Cambios en RC10
 
@@ -10,9 +50,9 @@ Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.
 - **Pronósticos.** El ajuste compara la inicialización del primer ciclo con una regresión por fases sobre ciclos completos. La detección compara ciclos sin tendencia, penaliza los períodos largos y muestrea las series extensas. Las pruebas incluyen una serie con ruido y período seis, horizontes distintos, celdas vacías y meses irregulares. Se mantiene el aviso de estimación en el inspector. Véanse [PRONOSTICO.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) y [estadísticas de ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function).
 - **Datos faltantes.** La opción cero completa con ceros. La opción predeterminada interpola los huecos interiores y usa el dato más cercano en los extremos vacíos. Una serie con más del 30 % de huecos devuelve error.
 
-## Cobertura de ejecución en RC10
+## Cobertura de ejecución en RC11
 
-El motor ejecutó 2.782 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
+El motor ejecutó 2.783 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 
 ~~~sh
 SHEETS_TRACE_FUNCTIONS=1 cargo test --manifest-path vendor/ironcalc_base/Cargo.toml --lib -- --nocapture 2> /tmp/helion-functions.log
@@ -38,7 +78,7 @@ Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.m
 
 ## Comparación con libros públicos
 
-Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con detección automática y también con punto decimal forzado, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con coma decimal forzada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. La auditoría estricta de RC10 confirmó estas cifras con tolerancia relativa de 10⁻¹² y suelo absoluto de 10⁻¹². En el libro privado de costeo coincidieron las 16.649 celdas al abrir y al reabrir con detección automática. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con detección automática y también con punto decimal forzado, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con coma decimal forzada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. Las auditorías estrictas de RC10 y RC11 confirmaron estas cifras con tolerancia relativa de 10⁻¹² y suelo absoluto de 10⁻¹². En el libro privado de costeo coincidieron las 16.649 celdas al abrir y al reabrir con detección automática. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
 
 | Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
 |---|---:|---:|---:|---:|
@@ -116,7 +156,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a las 31 fun
 | Funciones | Alcance y límites |
 |---|---|
 | [GROUPBY](https://support.microsoft.com/en-us/excel/functions/groupby-function) y [PIVOTBY](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | Una clave por eje, una medida, agregadores habituales o LAMBDA, filtro, orden de claves y total general. Las jerarquías, múltiples medidas y opciones avanzadas quedan pendientes. |
-| GETPIVOTDATA | Lee resúmenes publicados por Sheets desde A1. Requiere que el valor buscado esté en la tabla. No reconstruye las cachés dinámicas nativas de Excel. |
+| GETPIVOTDATA | Lee resúmenes locales e importados desde una referencia dentro del resumen. Requiere que el valor buscado esté en la tabla. No reconstruye las cachés dinámicas nativas de Excel. |
 | [EUROCONVERT](https://support.microsoft.com/en-us/excel/functions/euroconvert-function) y BAHTTEXT | Tipos irrevocables para los códigos de la tabla de Microsoft, con precisión intermedia opcional, y escritura de importes en tailandés. [Referencia del BCE](https://www.ecb.europa.eu/pub/pdf/other/the_first_euros_2015en.pdf#page=253). |
 | DBCS, JIS y PHONETIC | Ancho completo de ASCII y katakana, lectura y conservación de anotaciones rPh de cadenas compartidas. Sin anotación se devuelve el texto base. No se infiere la pronunciación ni se procesan todas las variantes de cadenas en línea. |
 | [FILTERXML](https://support.microsoft.com/en-us/excel/functions/filterxml-function) | XPath local, sin descarga implícita ni DTD. Los nodos se devuelven como texto. |
