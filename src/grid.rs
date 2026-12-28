@@ -696,6 +696,10 @@ impl Ui {
                 self.action("Borrar");
                 return Stop;
             }
+            K::F9 => {
+                self.action("Recalcular");
+                return Stop;
+            }
             K::F2 => {
                 self.edit(None);
                 return Stop;

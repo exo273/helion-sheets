@@ -284,7 +284,7 @@ impl Ui {
     }
     pub fn changed(&self, ops: usize) {
         self.book.borrow_mut().record(ops);
-        self.dirty.set(true);
+        self.modified();
         self.refresh()
     }
     pub fn conditional(self: &Rc<Self>) {

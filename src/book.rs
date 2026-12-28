@@ -72,19 +72,38 @@ pub fn encode(m: &Book) -> Res<Vec<u8>> {
     .map_err(|_| "No se pudo generar el archivo XLSX")?
 }
 pub fn decode(data: &[u8]) -> Res<Book> {
-    std::panic::catch_unwind(|| -> Res<Book> {
+    read_xlsx(data, &|_| Ok(()))
+}
+pub type Progress<'a> = dyn Fn(&'static str) -> Res<()> + 'a;
+pub fn read_xlsx(data: &[u8], stage: &Progress<'_>) -> Res<Book> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Res<Book> {
+        stage("Leyendo hojas y fórmulas…")?;
         let wb = load_from_xlsx_bytes(data, "Libro", "es", "UTC").map_err(|e| e.to_string())?;
         if wb.worksheets.is_empty() {
             return Err("Libro sin hojas".into());
         }
+        stage("Preparando el libro…")?;
         let mut m = Book::new(UserModel::from_model(Model::from_workbook(wb, "es")?));
+        stage("Calculando fórmulas…")?;
         m.evaluate();
-        crate::validation::read(&mut m, data)?;
+        stage("Cargando filtros y gráficos…")?;
+        crate::validation::read(&mut m, data, stage)?;
         Ok(m)
-    })
+    }))
     .map_err(|_| "No se pudo interpretar este libro")?
 }
 pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> Res<(i32, i32)> {
+    paste_checked(m, s, r, c, src, delimiter, &|_| Ok(()))
+}
+fn paste_checked(
+    m: &mut Book,
+    s: u32,
+    r: i32,
+    c: i32,
+    src: &str,
+    delimiter: u8,
+    stage: &Progress<'_>,
+) -> Res<(i32, i32)> {
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
@@ -93,6 +112,9 @@ pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> 
     let mut rows = vec![];
     let mut width = 0;
     for record in reader.records() {
+        if rows.len().is_multiple_of(2048) {
+            stage("Leyendo registros…")?;
+        }
         let v = record.map_err(|e| e.to_string())?;
         width = width.max(v.len());
         rows.push(v);
@@ -107,6 +129,9 @@ pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> 
         .delimiter(b'\t')
         .from_writer(vec![]);
     for (i, row) in rows.into_iter().enumerate() {
+        if i.is_multiple_of(2048) {
+            stage("Preparando celdas…")?;
+        }
         for (j, text) in row.iter().enumerate() {
             m.validate(s, r + i as i32, c + j as i32, text)?;
         }
@@ -118,10 +143,11 @@ pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> 
         .map_err(|e| e.to_string())?;
     m.set_selected_sheet(s)?;
     m.set_selected_cell(r, c)?;
+    stage("Creando la hoja…")?;
     m.paste_csv_string(&area(s, r, c, h, w), &data)?;
     Ok((r + h - 1, c + w - 1))
 }
-pub fn csv_book(data: &[u8]) -> Res<Book> {
+pub fn csv_book(data: &[u8], tsv: bool, stage: &Progress<'_>) -> Res<Book> {
     let src = std::str::from_utf8(data).map_err(|_| "Convierte el CSV a UTF-8")?;
     let first = src.lines().next().unwrap_or("");
     let sep = [';', ',', '\t']
@@ -129,8 +155,21 @@ pub fn csv_book(data: &[u8]) -> Res<Book> {
         .max_by_key(|ch| first.matches(*ch).count())
         .unwrap();
     let mut m = empty();
-    paste(&mut m, 0, 1, 1, src, sep as u8)?;
-    decode(&encode(&m)?)
+    paste_checked(
+        &mut m,
+        0,
+        1,
+        1,
+        src,
+        if tsv { b'\t' } else { sep as u8 },
+        stage,
+    )?;
+    stage("Calculando fórmulas…")?;
+    let wb = m.get_model().workbook.clone();
+    drop(m);
+    let mut fresh = Book::new(UserModel::from_model(Model::from_workbook(wb, "es")?));
+    fresh.evaluate();
+    Ok(fresh)
 }
 pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
     check(a)?;
@@ -280,7 +319,10 @@ mod tests {
     }
     #[test]
     fn csv() {
-        let m = csv_book(b"Nombre;Precio\n\"Pan; integral\";1,50\n").unwrap();
+        let m = csv_book(b"Nombre;Precio\n\"Pan; integral\";1,50\n", false, &|_| {
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(value(&m, 0, 2, 1), "Pan; integral");
         assert_eq!(
             m.get_model().get_cell_value_by_index(0, 2, 2).unwrap(),
