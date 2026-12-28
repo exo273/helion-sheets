@@ -73,18 +73,39 @@ fn period(a: &str, b: &str, mode: usize) -> Option<timeline::Period> {
     Some(t)
 }
 // A shared control can live on a dashboard other than the target sheet.
+#[derive(Default)]
+pub(super) struct Views {
+    modes: BTreeMap<String, usize>,
+    positions: BTreeMap<(u32, String), Pos>,
+}
 pub(super) fn levels(
-    rels: Vec<(String, String)>,
+    rels: Vec<(u32, String, String)>,
     read: &mut impl FnMut(&str) -> Res<String>,
-) -> Option<BTreeMap<String, usize>> {
-    let mut levels = BTreeMap::new();
-    for (_, path) in rels {
+) -> Option<Views> {
+    let mut levels = Views::default();
+    let mut positions = BTreeMap::new();
+    for (s, _, path) in rels.iter().filter(|(_, k, _)| k == "drawing") {
+        let Ok(body) = read(path) else { continue };
+        let Ok(doc) = Document::parse(&body) else {
+            continue;
+        };
+        for n in doc.descendants().filter(|n| n.has_tag_name("timeslicer")) {
+            if let (Some(name), Some(pos)) = (n.attribute("name"), slicers::position(n)) {
+                positions.insert((*s, name.to_owned()), pos);
+            }
+        }
+    }
+    for (s, _, path) in rels.into_iter().filter(|(_, k, _)| k == "timeline") {
         let body = read(&path).ok()?;
         let doc = Document::parse(&body).ok()?;
         for t in doc.descendants().filter(|n| n.has_tag_name("timeline")) {
             let level = index(t, "selectionLevel")?;
             if level <= 3 {
-                levels.insert(t.attribute("cache")?.to_owned(), level + 2);
+                let key = t.attribute("cache")?.to_owned();
+                if let Some(pos) = positions.get(&(s, t.attribute("name")?.to_owned())) {
+                    levels.positions.insert((s, key.clone()), *pos);
+                }
+                levels.modes.insert(key, level + 2);
             }
         }
     }
@@ -95,14 +116,14 @@ pub(super) fn load(
     m: &Book,
     s: u32,
     p: &mut Spec,
-    levels: &BTreeMap<String, usize>,
+    levels: &Views,
     xml: &str,
     read: &mut impl FnMut(&str) -> Res<String>,
 ) -> Option<()> {
     let pivot = Document::parse(xml).ok()?;
     let name = pivot.root_element().attribute("name")?;
     let source = p.sheet(m).ok()?;
-    if levels.is_empty() {
+    if levels.modes.is_empty() {
         return None;
     }
     for (_, path) in parts("xl/workbook.xml", read)
@@ -112,7 +133,7 @@ pub(super) fn load(
         let body = read(&path).ok()?;
         let doc = Document::parse(&body).ok()?;
         let root = doc.root_element();
-        let Some(&mode) = levels.get(root.attribute("name")?) else {
+        let Some(&mode) = levels.modes.get(root.attribute("name")?) else {
             continue;
         };
         if !root.descendants().any(|n| {
@@ -138,6 +159,14 @@ pub(super) fn load(
             .collect();
         if ids.len() > 1 {
             p.set_connections(c, Some(ids));
+        }
+        // Restore local anchors in native-only files. For Helion files the
+        // explicit panel list also records when a user closed a panel.
+        if m.settings(s).is_none_or(|d| d.pivot.is_none()) && p.time_panels.len() < 6 {
+            let key = root.attribute("name")?;
+            if let Some(pos) = levels.positions.get(&(s, key.to_owned())) {
+                p.time_panels.insert(c, (*pos, mode));
+            }
         }
         let state = child(root, "state")?;
         if let Some(selection) = child(state, "selection") {

@@ -4,6 +4,11 @@ const TS: &str = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
 
 use timeline::bounds;
 pub(super) fn filters(p: &Spec, cols: &[i32]) -> String {
+    let cols = cols
+        .iter()
+        .copied()
+        .filter(|c| p.timeline.contains_key(c))
+        .collect::<Vec<_>>();
     if cols.is_empty() {
         return String::new();
     }
@@ -40,14 +45,24 @@ pub(super) fn write(
     let mut anchors = String::new();
     for (i, &c) in cols.iter().enumerate() {
         let field = &fields[(c - p.data.left) as usize];
-        let t = &p.timeline[&c];
-        let (a, b) = bounds(t).unwrap();
+        let t = p.timeline.get(&c);
         let first = &field.indices.first_key_value().unwrap().0[1..5];
         let last = &field.indices.last_key_value().unwrap().0[1..5];
+        let (a, b) = t
+            .and_then(bounds)
+            .unwrap_or_else(|| (format!("{first}-01-01"), format!("{last}-12-31")));
+        let (kind, selection) = if t.is_some() {
+            (
+                "dateBetween",
+                format!(r#"<selection startDate="{a}T00:00:00" endDate="{b}T00:00:00"/>"#),
+            )
+        } else {
+            ("unknown", String::new())
+        };
         let lo = first.min(&a[..4]);
         let hi = (last.parse::<u32>().unwrap() + 1)
             .max(b[..4].parse::<u32>().unwrap() + u32::from(!b.ends_with("-01-01")));
-        let level = t.mode - 2;
+        let level = t.map_or_else(|| p.time_panels[&c].1, |t| t.mode) - 2;
         // Only connect reciprocal members with the same interval and physical cache.
         let members: Vec<_> = sheets
             .iter()
@@ -59,7 +74,9 @@ pub(super) fn write(
                             .and_then(|d| d.pivot.as_ref())
                             .is_some_and(|q| {
                                 q.connected(c, m.id(s))
-                                    && q.timeline.get(&c) == Some(t)
+                                    && q.timeline.get(&c) == t
+                                    && (t.is_some()
+                                        || q.time_panels.get(&c).is_some_and(|v| v.1 <= 5))
                                     && q.connections.get(&c) == p.connections.get(&c)
                             }))
             })
@@ -79,7 +96,7 @@ pub(super) fn write(
             }
             let n = parts.timeline_names.len() + 1;
             let body = format!(
-                r#"<timelineCacheDefinition xmlns="{X15}" name="{key}" sourceName="{caption}"><pivotTables>{refs}</pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="{cache_id}" filterType="dateBetween"><selection startDate="{a}T00:00:00" endDate="{b}T00:00:00"/><bounds startDate="{lo}-01-01T00:00:00" endDate="{hi}-01-01T00:00:00"/></state></timelineCacheDefinition>"#
+                r#"<timelineCacheDefinition xmlns="{X15}" name="{key}" sourceName="{caption}"><pivotTables>{refs}</pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="{cache_id}" filterType="{kind}">{selection}<bounds startDate="{lo}-01-01T00:00:00" endDate="{hi}-01-01T00:00:00"/></state></timelineCacheDefinition>"#
             );
             slicers::add(
                 parts,
@@ -95,8 +112,15 @@ pub(super) fn write(
             r#"<timeline name="{name}" cache="{key}" caption="{caption}" level="{level}" selectionLevel="{level}" scrollPosition="{a}T00:00:00"/>"#
         );
         let shape = 200000 + c;
-        let x = i64::from(p.width + 2) * 80 * 9525;
-        let y = 190500 + i * 1428750;
+        let ((x, y), _) = p
+            .time_panels
+            .get(&c)
+            .copied()
+            .unwrap_or((((p.width + 2) * 80, 20 + i as i32 * 150), 4));
+        let (x, y) = (
+            i64::from(x.clamp(0, 32000)) * 9525,
+            i64::from(y.clamp(0, 32000)) * 9525,
+        );
         anchors += &format!(
             r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="4572000" cy="1238250"/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:tsle="{TS}"><mc:Choice Requires="tsle"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape}" name="{name}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{TS}"><tsle:timeslicer xmlns:tsle="{TS}" name="{name}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="{shape}" name="{name}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:absoluteAnchor>"#
         );

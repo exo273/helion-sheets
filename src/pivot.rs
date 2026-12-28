@@ -71,6 +71,8 @@ pub struct Spec {
     #[serde(default)]
     floating: BTreeMap<i32, (i32, i32)>,
     #[serde(default)]
+    time_panels: BTreeMap<i32, (Pos, usize)>,
+    #[serde(default)]
     shared: BTreeSet<i32>,
     // Stable worksheet IDs, including the current report. Absence means all (RC17).
     #[serde(default)]
@@ -195,6 +197,11 @@ impl Spec {
                 .iter()
                 .all(|(&c, t)| field(c) && (2..=6).contains(&t.mode) && t.from <= t.to)
             && self.shared.iter().all(|c| field(*c))
+            && self.time_panels.len() <= 6
+            && self
+                .time_panels
+                .iter()
+                .all(|(&c, (_, mode))| field(c) && (2..=6).contains(mode))
             && self.floating.len() <= 6
             && self.floating.keys().all(|c| field(*c))
             && field(self.row)
@@ -268,6 +275,11 @@ impl Spec {
             for (mut c, ids) in std::mem::take(&mut self.connections) {
                 if shift(&mut c) {
                     self.connections.insert(c, ids);
+                }
+            }
+            for (mut c, pos) in std::mem::take(&mut self.time_panels) {
+                if shift(&mut c) {
+                    self.time_panels.insert(c, pos);
                 }
             }
             for (mut c, pos) in std::mem::take(&mut self.floating) {
@@ -375,6 +387,7 @@ impl Spec {
             sort: 0,
             slices: BTreeMap::new(),
             floating: BTreeMap::new(),
+            time_panels: BTreeMap::new(),
             shared: BTreeSet::new(),
             connections: BTreeMap::new(),
             date_mode: 0,
@@ -1894,7 +1907,7 @@ mod tests {
         assert!(get(&m, first).shared.is_empty());
         m.travel(false).unwrap();
         assert_eq!(get(&m, second).height, 4);
-        let data = encode_named(&m, "Helion-Sheets-RC21-Compartido.xlsx").unwrap();
+        let data = encode_named(&m, "Helion-Sheets-RC22-Compartido.xlsx").unwrap();
         if let Some(path) = std::env::var_os("SHEETS_SHARED_SAMPLE") {
             std::fs::write(path, &data).unwrap();
         }

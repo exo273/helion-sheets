@@ -1,8 +1,13 @@
 use super::*;
 
 fn position(panel: &Row, grid: &DrawingArea, x: i32, y: i32) {
-    panel.set_margin_start(x.clamp(0, (grid.width() - 212).max(0)));
-    panel.set_margin_top(y.clamp(0, (grid.height() - 234).max(0)));
+    let (width, height) = if panel.has_css_class("sheet-timeline") {
+        (372, 175)
+    } else {
+        (212, 234)
+    };
+    panel.set_margin_start(x.clamp(0, (grid.width() - width).max(0)));
+    panel.set_margin_top(y.clamp(0, (grid.height() - height).max(0)));
 }
 impl Ui {
     pub(crate) fn position_slicers(&self) {
@@ -18,13 +23,17 @@ impl Ui {
             if w.has_css_class("sheet-slicer")
                 && let Some(panel) = w.downcast_ref::<Row>()
                 && let Ok(c) = w.widget_name().parse::<i32>()
-                && let Some(&(x, y)) = p.floating.get(&c)
+                && let Some((x, y)) = if w.has_css_class("sheet-timeline") {
+                    p.time_panels.get(&c).map(|v| v.0)
+                } else {
+                    p.floating.get(&c).copied()
+                }
             {
                 position(panel, &self.grid, x, y);
             }
         }
     }
-    fn move_panel(self: &Rc<Self>, s: u32, c: i32, pos: Option<Pos>) {
+    pub(super) fn move_panel(self: &Rc<Self>, s: u32, c: i32, time: bool, pos: Option<Pos>) {
         if self.sheet.get() != s {
             return;
         }
@@ -33,7 +42,19 @@ impl Ui {
             let Some(p) = m.settings_mut(s).pivot.as_mut() else {
                 return;
             };
-            if let Some(pos) = pos {
+            if time {
+                if let Some(pos) = pos {
+                    let Some(v) = p.time_panels.get_mut(&c) else {
+                        return;
+                    };
+                    if v.0 == pos {
+                        return;
+                    }
+                    v.0 = pos;
+                } else {
+                    p.time_panels.remove(&c);
+                }
+            } else if let Some(pos) = pos {
                 if p.floating.insert(c, pos) == Some(pos) {
                     return;
                 }
@@ -45,6 +66,43 @@ impl Ui {
         if pos.is_none() {
             self.rebuild_slicers();
         }
+    }
+
+    pub(super) fn attach_grip(
+        self: &Rc<Self>,
+        s: u32,
+        c: i32,
+        time: bool,
+        grip: &Label,
+        panel: &Row,
+    ) {
+        let drag = gtk::GestureDrag::new();
+        let base = Rc::new(Cell::new((0, 0)));
+        let w = panel.downgrade();
+        drag.connect_drag_begin({
+            let base = base.clone();
+            move |_, _, _| {
+                if let Some(panel) = w.upgrade() {
+                    base.set((panel.margin_start(), panel.margin_top()));
+                }
+            }
+        });
+        let w = panel.downgrade();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_update(move |_, dx, dy| {
+            if let (Some(panel), Some(u)) = (w.upgrade(), weak.upgrade()) {
+                let (x, y) = base.get();
+                position(&panel, &u.grid, x + dx as i32, y + dy as i32);
+            }
+        });
+        let w = panel.downgrade();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, _, _| {
+            if let (Some(panel), Some(u)) = (w.upgrade(), weak.upgrade()) {
+                u.move_panel(s, c, time, Some((panel.margin_start(), panel.margin_top())));
+            }
+        });
+        grip.add_controller(drag);
     }
 
     fn slice_click(self: &Rc<Self>, s: u32, c: i32, item: Option<&str>) {
@@ -91,6 +149,13 @@ impl Ui {
             return;
         };
         let Ok(src) = p.sheet(&m) else { return };
+        for (&c, &((x, y), unit)) in &p.time_panels {
+            let mode = p.timeline.get(&c).map_or(unit, |t| t.mode);
+            let panel = self.time_panel(s, c, mode, tools::heading(&m, src, p.data.top, c), p);
+            self.layer.add_overlay(&panel);
+            self.layer.set_clip_overlay(&panel, true);
+            position(&panel, &self.grid, x, y);
+        }
         for (&c, &(x, y)) in &p.floating {
             let panel = Row::new(Vertical, 4);
             panel.add_css_class("card");
@@ -113,36 +178,10 @@ impl Ui {
             bind(&reset, self, move |u| u.slice_click(s, c, None));
             head.append(&reset);
             let close = button(tr("Quitar panel"), "window-close-symbolic");
-            bind(&close, self, move |u| u.move_panel(s, c, None));
+            bind(&close, self, move |u| u.move_panel(s, c, false, None));
             head.append(&close);
             panel.append(&head);
-            let drag = gtk::GestureDrag::new();
-            let base = Rc::new(Cell::new((0, 0)));
-            let w = panel.downgrade();
-            drag.connect_drag_begin({
-                let base = base.clone();
-                move |_, _, _| {
-                    if let Some(panel) = w.upgrade() {
-                        base.set((panel.margin_start(), panel.margin_top()));
-                    }
-                }
-            });
-            let w = panel.downgrade();
-            let weak = Rc::downgrade(self);
-            drag.connect_drag_update(move |_, dx, dy| {
-                if let (Some(panel), Some(u)) = (w.upgrade(), weak.upgrade()) {
-                    let (x, y) = base.get();
-                    position(&panel, &u.grid, x + dx as i32, y + dy as i32);
-                }
-            });
-            let w = panel.downgrade();
-            let weak = Rc::downgrade(self);
-            drag.connect_drag_end(move |_, _, _| {
-                if let (Some(panel), Some(u)) = (w.upgrade(), weak.upgrade()) {
-                    u.move_panel(s, c, Some((panel.margin_start(), panel.margin_top())));
-                }
-            });
-            grip.add_controller(drag);
+            self.attach_grip(s, c, false, &grip, &panel);
             let items = (p.data.top + 1..=p.data.bottom)
                 .map(|r| value(&m, src, r, c))
                 .collect::<BTreeSet<_>>();

@@ -299,6 +299,8 @@ impl Ui {
             body.append(&row);
             scale
         });
+        let pin = Button::with_label(tr("Fijar en la hoja"));
+        body.append(&pin);
         let report = gtk::ScrolledWindow::builder()
             .min_content_height(130)
             .vexpand(true)
@@ -473,6 +475,7 @@ impl Ui {
             }
         });
         field.connect_selected_notify({
+            let unit = unit.clone();
             let weak = Rc::downgrade(&update);
             let draft = draft.clone();
             let cols = cols.clone();
@@ -483,6 +486,38 @@ impl Ui {
                 busy.set(false);
                 if let Some(f) = weak.upgrade() {
                     f(true, false);
+                }
+            }
+        });
+        pin.connect_clicked({
+            let (field, cols, unit, draft, u, win) = (
+                field.clone(),
+                cols.clone(),
+                unit.clone(),
+                draft.clone(),
+                self.clone(),
+                dialog.downgrade(),
+            );
+            move |_| {
+                let mut p = draft.borrow().clone();
+                let c = cols[field.selected() as usize];
+                let n = p.time_panels.len() as i32;
+                if n >= 6 && !p.time_panels.contains_key(&c) {
+                    u.alert(tr("Máximo de seis paneles"));
+                    return;
+                }
+                let pos = (
+                    (u.grid.width() - 390 - 380 * (n / 3)).max(0),
+                    36 + 182 * (n % 3),
+                );
+                p.time_panels.entry(c).or_insert((pos, 4)).1 = unit.selected() as usize + 2;
+                match u.publish_pivot(p, Some(s)) {
+                    Ok(()) => {
+                        if let Some(w) = win.upgrade() {
+                            w.close()
+                        }
+                    }
+                    Err(e) => u.alert(&e),
                 }
             }
         });
@@ -708,6 +743,7 @@ fn linked_excel_timelines() {
     let mut m = sample();
     real_dates(&mut m, 9);
     let mut first = m.settings(1).unwrap().pivot.clone().unwrap();
+    first.time_panels.insert(1, ((410, 70), 4));
     let mut other = first.clone();
     other.row = 3;
     let second = publish(&mut m, other.clone(), None).unwrap();
@@ -723,6 +759,7 @@ fn linked_excel_timelines() {
     let mut copy = decode(&super::tests::native_only(bytes)).unwrap();
     for s in [1, second] {
         let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
+        assert_eq!(p.time_panels.get(&1), Some(&((410, 70), 4)));
         assert_eq!(p.connections.get(&1), Some(&ids));
         assert_eq!(p.timeline[&1].mode, 4);
     }
@@ -737,5 +774,191 @@ fn linked_excel_timelines() {
                 .records,
             count
         );
+    }
+}
+
+impl Ui {
+    fn apply_time(self: &Rc<Self>, s: u32, c: i32, period: Option<Period>) {
+        if self.sheet.get() != s || !self.commit() {
+            return;
+        }
+        let Some(mut p) = self.book.borrow().settings(s).and_then(|d| d.pivot.clone()) else {
+            return;
+        };
+        if let Some(t) = period {
+            if let Some(v) = p.time_panels.get_mut(&c) {
+                v.1 = t.mode;
+            }
+            p.timeline.insert(c, t);
+        } else {
+            p.timeline.remove(&c);
+        }
+        let result = publish(&mut self.book.borrow_mut(), p, Some(s));
+        match result {
+            Ok(_) => {
+                self.modified();
+                self.refresh();
+            }
+            Err(e) => self.alert(&e),
+        }
+        self.rebuild_slicers();
+    }
+
+    pub(super) fn time_panel(
+        self: &Rc<Self>,
+        s: u32,
+        c: i32,
+        mode: usize,
+        name: String,
+        p: &Spec,
+    ) -> Row {
+        let panel = Row::new(Vertical, 3);
+        for class in ["card", "background", "sheet-slicer", "sheet-timeline"] {
+            panel.add_css_class(class);
+        }
+        panel.set_widget_name(&c.to_string());
+        panel.set_halign(gtk::Align::Start);
+        panel.set_valign(gtk::Align::Start);
+        panel.set_width_request(360);
+        let head = Row::new(Horizontal, 3);
+        let grip = label(&format!("⠿  {name}"));
+        grip.set_hexpand(true);
+        grip.set_max_width_chars(12);
+        grip.add_css_class("heading");
+        grip.set_cursor_from_name(Some("move"));
+        self.attach_grip(s, c, true, &grip, &panel);
+        head.append(&grip);
+        let unit = tools::dropdown(&dates::MODES[2..].iter().map(|t| tr(t)).collect::<Vec<_>>());
+        unit.set_selected((mode - 2) as u32);
+        head.append(&unit);
+        let reset = button(tr("Todos"), "edit-clear-symbolic");
+        reset.set_sensitive(p.timeline.contains_key(&c));
+        bind(&reset, self, move |u| u.apply_time(s, c, None));
+        head.append(&reset);
+        let close = button(tr("Quitar panel"), "window-close-symbolic");
+        bind(&close, self, move |u| u.move_panel(s, c, true, None));
+        head.append(&close);
+        panel.append(&head);
+        let caption = label("");
+        caption.add_css_class("caption");
+        panel.append(&caption);
+        let graph = DrawingArea::builder()
+            .content_height(64)
+            .hexpand(true)
+            .build();
+        graph.set_cursor_from_name(Some("crosshair"));
+        graph.set_tooltip_text(Some(tr("Arrastra para seleccionar un intervalo")));
+        panel.append(&graph);
+        let edge = Row::new(Horizontal, 4);
+        let first = label("");
+        let last = label("");
+        first.set_hexpand(true);
+        first.set_xalign(0.);
+        edge.add_css_class("caption");
+        edge.add_css_class("dim-label");
+        edge.append(&first);
+        edge.append(&last);
+        panel.append(&edge);
+        let bins = Rc::new(RefCell::new(Bins::default()));
+        let reload = {
+            let (weak, bins, g, caption) = (
+                Rc::downgrade(self),
+                bins.clone(),
+                graph.downgrade(),
+                caption.clone(),
+            );
+            move |mode| {
+                let (Some(u), Some(graph)) = (weak.upgrade(), g.upgrade()) else {
+                    return;
+                };
+                let m = u.book.borrow();
+                let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
+                    return;
+                };
+                let Ok(src) = p.sheet(&m) else { return };
+                let data = Bins::new(&m, p, src, c, mode);
+                first.set_text(data.keys.first().map_or("", String::as_str));
+                last.set_text(data.keys.last().map_or("", String::as_str));
+                caption.set_text(&p.timeline.get(&c).map_or_else(
+                    || tr("Todos").to_owned(),
+                    |t| {
+                        if t.from == t.to {
+                            t.from.clone()
+                        } else {
+                            format!("{}   —   {}", t.from, t.to)
+                        }
+                    },
+                ));
+                *bins.borrow_mut() = data;
+                graph.queue_draw();
+            }
+        };
+        reload(mode);
+        unit.connect_selected_notify(move |w| reload(w.selected() as usize + 2));
+        graph.set_draw_func({
+            let bins = bins.clone();
+            move |_, cr, w, h| bins.borrow().draw(cr, w, h)
+        });
+        let drag = gtk::GestureDrag::new();
+        let start = Rc::new(Cell::new(0.));
+        let point = Rc::new({
+            let (start, bins, g) = (start.clone(), bins.clone(), graph.downgrade());
+            move |dx: f64| {
+                let g = g.upgrade()?;
+                let mut d = bins.borrow_mut();
+                let a = d.idx(start.get(), g.width());
+                let b = d.idx(start.get() + dx, g.width());
+                d.lo = a.min(b);
+                d.hi = a.max(b);
+                let from = d.keys.get(d.lo)?.clone();
+                let to = d.keys.get(d.hi)?.clone();
+                caption.set_text(&format!("{from}   —   {to}"));
+                g.queue_draw();
+                Some(Period {
+                    mode: unit.selected() as usize + 2,
+                    from,
+                    to,
+                })
+            }
+        });
+        drag.connect_drag_begin({
+            let point = point.clone();
+            move |_, x, _| {
+                start.set(x);
+                point(0.);
+            }
+        });
+        drag.connect_drag_update({
+            let point = point.clone();
+            move |_, dx, _| {
+                point(dx);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, dx, _| {
+            if let (Some(u), Some(t)) = (weak.upgrade(), point(dx)) {
+                u.apply_time(s, c, Some(t));
+            }
+        });
+        graph.add_controller(drag);
+        panel
+    }
+}
+
+#[test]
+fn clear_keeps_native_time_control() {
+    let mut m = sample();
+    real_dates(&mut m, 9);
+    let mut p = m.settings(1).unwrap().pivot.clone().unwrap();
+    p.timeline.clear();
+    p.time_panels.insert(1, ((350, 46), 3));
+    publish(&mut m, p, Some(1)).unwrap();
+    let bytes = encode(&m).unwrap();
+    for data in [&bytes, &super::tests::native_only(bytes.clone())] {
+        let copy = decode(data).unwrap();
+        let p = copy.settings(1).unwrap().pivot.as_ref().unwrap();
+        assert_eq!(p.time_panels[&1], ((350, 46), 3));
+        assert!(p.timeline.is_empty());
+        assert_eq!(summarize(&copy, p).unwrap().records, 8);
     }
 }

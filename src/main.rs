@@ -1259,12 +1259,38 @@ fn editor_smoke() {
             .unwrap();
     }
     find_widget::<Button>(w.upcast_ref(), |b| {
-        b.label().as_deref() == Some(tr("Aplicar"))
+        b.label().as_deref() == Some(tr("Fijar en la hoja"))
     })
     .unwrap()
     .emit_clicked();
     settle();
     assert_eq!(t.book.borrow().get_cell_content(1, 5, 2).unwrap(), "1344");
+    let panel =
+        find_widget::<Row>(t.win.upcast_ref(), |w| w.has_css_class("sheet-timeline")).unwrap();
+    let graph = find_widget::<DrawingArea>(panel.upcast_ref(), |_| true).unwrap();
+    assert!(graph.width() > 0);
+    if let Some(path) = std::env::var_os("SHEETS_FLOAT_SHOT") {
+        let shot = gtk::WidgetPaintable::new(Some(&t.win));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, t.win.width() as f64, t.win.height() as f64);
+        t.win
+            .renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png(path)
+            .unwrap();
+    }
+    let drag = graph
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .flatten()
+        .find_map(|v| v.downcast::<gtk::GestureDrag>().ok())
+        .unwrap();
+    let x = graph.width() as f64;
+    drag.emit_by_name::<()>("drag-begin", &[&(x * 0.2), &0.]);
+    drag.emit_by_name::<()>("drag-end", &[&(x * 0.3), &0.]);
+    settle();
+    assert_eq!(t.book.borrow().get_cell_content(1, 5, 2).unwrap(), "2154");
     t.allow_close.set(true);
     t.win.close();
     u.win.close();

@@ -67,8 +67,8 @@ pub(crate) fn import(
     let mut pivots = BTreeMap::<u32, Vec<String>>::new();
     for (s, path) in paths {
         for (kind, part) in parts(path, read) {
-            if kind == "timeline" {
-                controls.push((kind, part));
+            if kind == "timeline" || kind == "drawing" {
+                controls.push((*s, kind, part));
                 continue;
             }
             if kind == "pivotTable" {

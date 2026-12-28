@@ -1,6 +1,6 @@
 use super::*;
 
-fn position(n: Node) -> Option<Pos> {
+pub(super) fn position(n: Node) -> Option<Pos> {
     let a = n.ancestors().find(|v| {
         matches!(
             v.tag_name().name(),

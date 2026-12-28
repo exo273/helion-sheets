@@ -92,11 +92,11 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
             time::write(m, s, p, &timelines, &fields, parts, &sheets);
             if s == owner
                 && sheets.iter().any(|&i| {
-                    m.settings(i)
-                        .unwrap()
-                        .pivot
-                        .as_ref()
-                        .is_some_and(|q| !q.floating.is_empty() || !q.timeline.is_empty())
+                    m.settings(i).unwrap().pivot.as_ref().is_some_and(|q| {
+                        !q.floating.is_empty()
+                            || !q.timeline.is_empty()
+                            || !q.time_panels.is_empty()
+                    })
                 })
             {
                 slicers::attach_cache(&mut cache, cache_id);
@@ -251,17 +251,17 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         .map(|(&c, &mode)| (c, mode))
         .collect::<BTreeMap<_, _>>();
     let project = native.len() != dates.len();
-    let timelines = p
-        .timeline
-        .iter()
-        .filter_map(|(&c, t)| {
-            (!project
-                && (2..=5).contains(&t.mode)
+    let timelines = (p.data.left..=p.data.right)
+        .filter(|&c| {
+            let eligible = p.timeline.get(&c).map_or_else(
+                || p.time_panels.get(&c).is_some_and(|v| v.1 <= 5),
+                |t| t.mode <= 5 && timeline::bounds(t).is_some(),
+            );
+            !project
+                && eligible
                 && whole_dates(c)
                 && (p.data.top + 1..=p.data.bottom)
                     .all(|r| dates::timestamp(m, source, r, c).is_some())
-                && timeline::bounds(t).is_some())
-            .then_some(c)
         })
         .collect::<Vec<_>>();
     if project {
