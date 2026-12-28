@@ -202,6 +202,7 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     let mut dest = ZipWriter::new(Cursor::new(Vec::new()));
     let mut extra = drawing::Parts::build(m);
+    let caches = crate::pivot::export::build(m, &mut extra);
     for i in 0..src.len() {
         let mut f = src.by_index(i).map_err(err)?;
         let name = f.name().map_err(err)?.into_owned();
@@ -241,8 +242,12 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
                 "es-ES"
             };
             dest.write_all(
-                xml.replacen("</workbook>", &marker.replace("en-US", region), 1)
-                    .as_bytes(),
+                xml.replacen(
+                    "</workbook>",
+                    &(caches.clone() + &marker.replace("en-US", region)),
+                    1,
+                )
+                .as_bytes(),
             )
             .map_err(err)?;
         } else if name == "[Content_Types].xml" && !extra.types.is_empty() {
@@ -400,6 +405,11 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     stage("Comprobando compatibilidad…")?;
     m.compatibility = crate::files::compatibility(src.file_names().flatten());
+    let native_tables = src
+        .file_names()
+        .flatten()
+        .filter(|name| name.starts_with("xl/pivotTables/pivotTable") && name.ends_with(".xml"))
+        .count();
     m.macros = crate::macros::embedded(&mut src);
     let mut read = |name: &str| -> Res<String> {
         let mut t = String::new();
@@ -495,7 +505,30 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     if m.compatibility
         .contains(&"Tablas dinámicas nativas de Excel")
     {
-        crate::pivot::import(m, &paths, &mut read);
+        let own = paths
+            .iter()
+            .filter(|(s, _)| m.settings(*s).is_some_and(|d| d.pivot.is_some()))
+            .count();
+        if own > 0
+            && own == native_tables
+            && wb
+                .descendants()
+                .filter(|n| n.has_tag_name("pivotCache"))
+                .filter(|n| {
+                    n.attribute((
+                        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+                        "id",
+                    ))
+                    .is_some_and(|id| id.starts_with("pivot"))
+                })
+                .count()
+                == own
+        {
+            m.compatibility
+                .retain(|t| *t != "Tablas dinámicas nativas de Excel");
+        } else {
+            crate::pivot::import(m, &paths, &mut read);
+        }
     }
     infer_profile(m, &probes);
     m.loaded();

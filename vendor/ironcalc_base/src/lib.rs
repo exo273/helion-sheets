@@ -93,7 +93,6 @@ pub struct SummaryFields {
     pub totals: bool,
     pub measures: Vec<(String, Option<String>, usize)>,
     pub layout: Vec<i32>,
-    pub detail: Option<String>,
-    pub row: String,
+    pub levels: Vec<String>,
     pub column: Option<String>,
 }

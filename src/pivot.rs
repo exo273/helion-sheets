@@ -1,3 +1,4 @@
+pub(crate) mod export;
 mod native;
 use super::*;
 pub(crate) use native::import;
@@ -37,6 +38,8 @@ pub struct Spec {
     #[serde(default)]
     detail: Option<i32>,
     #[serde(default)]
+    deeper: Vec<i32>,
+    #[serde(default)]
     measures: Vec<Measure>,
     #[serde(default)]
     subtotals: Vec<usize>,
@@ -67,6 +70,12 @@ pub struct Spec {
     pub width: i32,
 }
 impl Spec {
+    fn levels(&self) -> Vec<i32> {
+        std::iter::once(self.row)
+            .chain(self.detail)
+            .chain(self.deeper.iter().copied())
+            .collect()
+    }
     pub fn fields(&self, m: &Book) -> Option<ironcalc::base::SummaryFields> {
         let sheet = self.sheet(m).ok()?;
         let heading = |c| value(m, sheet, self.data.top, c);
@@ -78,8 +87,7 @@ impl Spec {
             headers: 1 + i32::from(self.extra_header),
             totals: self.totals,
 
-            row: heading(self.row),
-            detail: self.detail.map(heading),
+            levels: self.levels().into_iter().map(heading).collect(),
             layout: self.layout.clone(),
             measures: self
                 .all()
@@ -125,6 +133,13 @@ impl Spec {
             && self
                 .detail
                 .is_none_or(|d| field(d) && d != self.row && Some(d) != self.column)
+            && self.deeper.len() <= 2
+            && (self.deeper.is_empty() || self.detail.is_some())
+            && self
+                .deeper
+                .iter()
+                .all(|&d| field(d) && Some(d) != self.column)
+            && self.levels().into_iter().collect::<BTreeSet<_>>().len() == self.levels().len()
             && self.measures.len() <= 2
             && self
                 .measures
@@ -166,6 +181,11 @@ impl Spec {
             for (mut c, rank) in std::mem::take(&mut self.rank) {
                 if shift(&mut c) {
                     self.rank.insert(c, rank);
+                }
+            }
+            for c in &mut self.deeper {
+                if !shift(c) {
+                    return false;
                 }
             }
             for m in &mut self.measures {
@@ -227,6 +247,7 @@ impl Spec {
             data,
             row,
             detail: None,
+            deeper: vec![],
             measures: vec![],
             subtotals: vec![],
             layout: vec![],
@@ -360,7 +381,7 @@ struct Summary {
 struct Branch {
     label: String,
     bucket: Bucket,
-    children: BTreeMap<String, (String, Bucket)>,
+    children: BTreeMap<String, Branch>,
 }
 #[derive(Default)]
 struct Bucket {
@@ -393,6 +414,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         .and_then(|d| d.filter.as_ref())
         .filter(|_| p.visible);
     let all = p.all();
+    let levels = p.levels();
     let mut groups = BTreeMap::<String, Branch>::new();
     let mut grand = Bucket::default();
     let mut records = 0;
@@ -419,15 +441,16 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         {
             continue;
         }
-        let row = value(m, s, r, p.row);
-        let detail = p.detail.map(|d| value(m, s, r, d)).unwrap_or_default();
+        let path = levels
+            .iter()
+            .map(|&c| value(m, s, r, c))
+            .collect::<Vec<_>>();
         let column = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
         let vals = all
             .iter()
             .map(|v| m.get_model().get_cell_value_by_index(s, r, v.field))
             .collect::<Res<Vec<_>>>()?;
-        if row.is_empty()
-            && detail.is_empty()
+        if path.iter().all(String::is_empty)
             && column.is_empty()
             && vals.iter().all(|v| matches!(v, CellValue::None))
         {
@@ -437,27 +460,20 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         let key = column.to_uppercase();
         col_labels.entry(key.clone()).or_insert(column);
         grand.add(&key, &vals);
-        let branch = groups.entry(row.to_uppercase()).or_insert_with(|| {
-            height += 1 + if p.detail.is_some() {
-                p.subtotals.len()
-            } else {
-                0
-            };
-            Branch {
-                label: row,
-                ..Default::default()
-            }
-        });
-        branch.bucket.add(&key, &vals);
-        if p.detail.is_some() {
-            let (_, bucket) = branch
-                .children
-                .entry(detail.to_uppercase())
-                .or_insert_with(|| {
-                    height += 1;
-                    (detail, Bucket::default())
-                });
-            bucket.add(&key, &vals);
+        let mut children = &mut groups;
+        for (depth, label) in path.into_iter().enumerate() {
+            let branch = children.entry(label.to_uppercase()).or_insert_with(|| {
+                height += 1;
+                if depth + 1 < levels.len() {
+                    height += p.subtotals.len();
+                }
+                Branch {
+                    label,
+                    ..Default::default()
+                }
+            });
+            branch.bucket.add(&key, &vals);
+            children = &mut branch.children;
         }
         let width =
             1 + all.len() * (col_labels.len() + usize::from(p.totals && p.column.is_some()));
@@ -478,7 +494,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         if v.is_empty() { col(c) } else { v }
     };
     let mut headings = vec![heading(p.row)];
-    if let Some(d) = p.detail {
+    for &d in &levels[1..] {
         headings[0].push_str(&format!(" / {}", heading(d)));
     }
     let side = p.totals && p.column.is_some();
@@ -539,48 +555,57 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         (Some(x), Some(y)) => x.total_cmp(&y),
         (x, y) => y.is_some().cmp(&x.is_some()),
     };
-    let mut groups = groups.into_values().collect::<Vec<_>>();
-    if let Some(rank) = p.rank.get(&p.row) {
-        groups.sort_by_key(|g| {
-            rank.get(&g.label.to_uppercase())
-                .copied()
-                .unwrap_or(usize::MAX)
-        })
-    }
-    if p.sort != 0 {
-        groups.sort_by(|a, b| compare(&a.bucket, &b.bucket))
-    }
     let mut rows = vec![];
     let mut layout = vec![];
-    for branch in groups {
-        let label = group(&branch.label);
-        if p.detail.is_none() {
-            rows.push((label.into(), numbers(&branch.bucket, None)?));
+    // Depth-first traversal. Negative codes identify a leaf (-1) or a
+    // group (-2-depth). A subtotal stores depth in its upper bits.
+    let mut pending = vec![(0, &groups, None::<(&Branch, bool)>)];
+    while let Some((depth, children, closing)) = pending.pop() {
+        if let Some((branch, opening)) = closing {
+            if opening {
+                let label = format!("{}{}", "    ".repeat(depth), group(&branch.label));
+                if branch.children.is_empty() {
+                    rows.push((label, numbers(&branch.bucket, None)?));
+                    if levels.len() > 1 {
+                        layout.push(-1);
+                    }
+                } else {
+                    rows.push((label, vec![None; headings.len() - 1]));
+                    layout.push(-2 - depth as i32);
+                }
+                continue;
+            }
+            for &op in &p.subtotals {
+                rows.push((
+                    format!(
+                        "{}{} · {}",
+                        "    ".repeat(depth),
+                        group(&branch.label),
+                        tr(OPS[op])
+                    ),
+                    numbers(&branch.bucket, Some(op))?,
+                ));
+                layout.push((depth * 16 + op) as i32);
+            }
             continue;
         }
-        rows.push((label.into(), vec![None; headings.len() - 1]));
-        layout.push(-2);
-        let mut children = branch.children.into_values().collect::<Vec<_>>();
-        if let Some(rank) = p.detail.and_then(|c| p.rank.get(&c)) {
-            children.sort_by_key(|(label, _)| {
-                rank.get(&label.to_uppercase())
+        let mut sorted = children.values().collect::<Vec<_>>();
+        if let Some(rank) = p.rank.get(&levels[depth]) {
+            sorted.sort_by_key(|g| {
+                rank.get(&g.label.to_uppercase())
                     .copied()
                     .unwrap_or(usize::MAX)
-            })
+            });
         }
         if p.sort != 0 {
-            children.sort_by(|a, b| compare(&a.1, &b.1))
+            sorted.sort_by(|a, b| compare(&a.bucket, &b.bucket));
         }
-        for (name, child) in children {
-            rows.push((format!("    {}", group(&name)), numbers(&child, None)?));
-            layout.push(-1)
-        }
-        for &op in &p.subtotals {
-            rows.push((
-                format!("{label} · {}", tr(OPS[op])),
-                numbers(&branch.bucket, Some(op))?,
-            ));
-            layout.push(op as i32)
+        for branch in sorted.into_iter().rev() {
+            if !branch.children.is_empty() {
+                pending.push((depth, &branch.children, Some((branch, false))));
+                pending.push((depth + 1, &branch.children, None));
+            }
+            pending.push((depth, &branch.children, Some((branch, true))));
         }
     }
     if p.totals {
@@ -836,6 +861,26 @@ impl Ui {
             dd
         };
         let detail = picker(&levels, "Subgrupo", Some("Ninguno"), p.detail);
+        let deeper = (0..2)
+            .map(|i| {
+                picker(
+                    &levels,
+                    &format!("{} {}", tr("Subgrupo"), i + 2),
+                    Some("Ninguno"),
+                    p.deeper.get(i).copied(),
+                )
+            })
+            .collect::<Vec<_>>();
+        for (a, b) in [(&detail, &deeper[0]), (&deeper[0], &deeper[1])] {
+            b.set_sensitive(a.selected() > 0);
+            let b = b.clone();
+            a.connect_selected_notify(move |dd| {
+                if dd.selected() == 0 {
+                    b.set_selected(0);
+                }
+                b.set_sensitive(dd.selected() > 0);
+            });
+        }
         let subgrid = gtk::Grid::builder().column_spacing(6).build();
         let subs = OPS
             .iter()
@@ -956,6 +1001,7 @@ impl Ui {
             let totals = totals.clone();
             let extend = extend.clone();
             let detail = detail.clone();
+            let deeper = deeper.clone();
             let extras = extras.clone();
             let subs = subs.clone();
             let initial = p.clone();
@@ -969,6 +1015,10 @@ impl Ui {
                 }
                 spec.op = op.selected() as usize;
                 spec.detail = detail.selected().checked_sub(1).map(|v| b.left + v as i32);
+                spec.deeper = deeper
+                    .iter()
+                    .map_while(|d| d.selected().checked_sub(1).map(|i| b.left + i as i32))
+                    .collect();
                 spec.subtotals = subs
                     .iter()
                     .enumerate()
@@ -1096,6 +1146,7 @@ impl Ui {
             detail,
         ]
         .into_iter()
+        .chain(deeper)
         .chain(extras.into_iter().flat_map(|(a, b)| [a, b]))
         {
             let rebuild = dd == filter;
@@ -1221,7 +1272,7 @@ fn preview(report: &Summary, p: &Spec) -> gtk::Grid {
                 .layout
                 .get(i)
                 .filter(|o| **o >= 0)
-                .map(|o| *o as usize)
+                .map(|o| *o as usize % 16)
                 .unwrap_or_else(|| p.all()[j % (1 + p.measures.len())].op);
             let t = v
                 .map(|x| {
@@ -1251,6 +1302,29 @@ fn preview(report: &Summary, p: &Spec) -> gtk::Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    pub(super) fn native_only(bytes: Vec<u8>) -> Vec<u8> {
+        use std::io::{Cursor, Read, Write};
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..zip.len() {
+            let mut file = zip.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            if name.starts_with("xl/worksheets/sheet") {
+                let mut xml = String::new();
+                file.read_to_string(&mut xml).unwrap();
+                if let Some(start) = xml.find(r#"<ext uri="urn:helion:pivot:1""#) {
+                    let end = start + xml[start..].find("</ext>").unwrap() + 6;
+                    xml.replace_range(start..end, "");
+                }
+                out.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                out.write_all(xml.as_bytes()).unwrap();
+            } else {
+                out.raw_copy_file(file).unwrap();
+            }
+        }
+        out.finish().unwrap().into_inner()
+    }
     fn spec(m: &Book) -> Spec {
         let mut p = Spec::new(m, 0, Block::from(&area(0, 1, 1, 9, 7)));
         assert_eq!((p.row, p.measure), (2, 6));
@@ -1318,6 +1392,53 @@ mod tests {
         p.op = 0;
         p.filter = Some((7, "Pendiente".into()));
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn native_four_levels() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.column = None;
+        p.detail = Some(7);
+        p.deeper = vec![3, 1];
+        p.subtotals = vec![0, 1, 2];
+        p.measures.push(Measure {
+            field: 4,
+            op: 0,
+            caption: Some("Unidades".into()),
+        });
+        let s = publish(&mut m, p, None).unwrap();
+        for (i, suffix) in [r#","Producto","Lámpara","Pedido","P-101""#, r#""#]
+            .iter()
+            .enumerate()
+        {
+            let f = crate::formulas::translate(
+                &m,
+                s,
+                (i as i32 + 1, 10),
+                &format!(
+                    r#"=GETPIVOTDATA("Importe",A1,"Zona","Centro","Estado","Enviado"{suffix})"#
+                ),
+            );
+            m.set_user_input(s, i as i32 + 1, 10, &f).unwrap();
+        }
+        assert_eq!(value(&m, s, 1, 10), "96");
+        assert_eq!(value(&m, s, 2, 10), "636");
+        let encoded = encode(&m).unwrap();
+        assert!(decode(&encoded).unwrap().compatibility.is_empty());
+        let bytes = native_only(encoded);
+        if let Some(path) = std::env::var_os("SHEETS_NATIVE_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        let mut copy = decode(&bytes).unwrap();
+        let p = copy.settings(s).unwrap().pivot.clone().unwrap();
+        assert_eq!(p.levels(), [2, 7, 3, 1]);
+        assert_eq!(p.all().len(), 2);
+        assert_eq!(p.subtotals, [0, 1, 2]);
+        copy.set_user_input(0, 2, 4, "4").unwrap();
+        copy.set_selected_sheet(s).unwrap();
+        publish(&mut copy, p, Some(s)).unwrap();
+        assert_eq!(value(&copy, s, 1, 10), "128");
+        assert_eq!(value(&copy, s, 2, 10), "668");
     }
     #[test]
     fn nested_summary_roundtrip() {

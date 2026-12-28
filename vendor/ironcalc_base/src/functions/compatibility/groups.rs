@@ -262,17 +262,20 @@ impl Model<'_> {
             return Err(missing());
         }
         let mut seen = BTreeSet::new();
-        let (mut r, mut c, mut detail) = (None, None, None);
+        let mut wanted = vec![None; table.levels.len()];
+        let mut c = None;
         for pair in args[2..].chunks_exact(2) {
             let k = self.get_string(&pair[0], cell)?.to_uppercase();
             let v = self.get_string(&pair[1], cell)?.to_uppercase();
             if !seen.insert(k.clone()) {
                 return Err(missing());
             }
-            if k == table.row.to_uppercase() {
-                r = Some(v)
-            } else if table.detail.as_ref().is_some_and(|s| s.to_uppercase() == k) {
-                detail = Some(v)
+            if let Some(idx) = table
+                .levels
+                .iter()
+                .position(|name| name.to_uppercase() == k)
+            {
+                wanted[idx] = Some(v);
             } else if table.column.as_ref().is_some_and(|s| s.to_uppercase() == k) {
                 c = Some(v)
             } else {
@@ -286,43 +289,54 @@ impl Model<'_> {
         };
         let header = table.top + table.headers - 1;
         let last = bottom - i32::from(table.totals);
-        let ri = if let Some(row) = r {
-            let mut parent = false;
+        let depth = wanted.iter().take_while(|v| v.is_some()).count();
+        if wanted[depth..].iter().any(Option::is_some) {
+            return Err(missing());
+        }
+        let ri = if depth == 0 {
+            if !table.totals {
+                return Err(missing());
+            }
+            bottom
+        } else {
+            let mut path = Vec::new();
             let mut found = None;
             for i in header + 1..=last {
-                let role = if table.detail.is_some() {
+                let role = if table.levels.len() == 1 {
+                    -1
+                } else {
                     *table
                         .layout
                         .get((i - header - 1) as usize)
                         .ok_or_else(missing)?
-                } else {
-                    -2
                 };
                 if role >= 0 {
-                    if parent && detail.is_none() && role as usize == table.measures[mi].2 {
+                    let len = role as usize / 16 + 1;
+                    if len == depth
+                        && role as usize % 16 == table.measures[mi].2
+                        && path.get(..len) == Some(&wanted[..depth])
+                    {
                         found = Some(i);
                         break;
                     }
                     continue;
                 }
+                let level = if role == -1 {
+                    table.levels.len() - 1
+                } else {
+                    role.unsigned_abs() as usize - 2
+                };
+                path.truncate(level);
                 let val = self.evaluate_cell(pos(i, table.left));
-                let label = self.cast_to_string(val, cell)?.to_uppercase();
-                if role == -2 {
-                    parent = label == row;
-                    if parent && table.detail.is_none() {
-                        found = Some(i);
-                        break;
-                    }
-                } else if parent && detail.as_deref() == Some(label.trim_start()) {
+                path.push(Some(
+                    self.cast_to_string(val, cell)?.trim_start().to_uppercase(),
+                ));
+                if role == -1 && path == wanted {
                     found = Some(i);
                     break;
                 }
             }
             found.ok_or_else(missing)?
-        } else if table.totals && detail.is_none() {
-            bottom
-        } else {
-            return Err(missing());
         };
         let ci = if let Some(col) = c {
             let mut found = None;

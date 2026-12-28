@@ -1,0 +1,370 @@
+// Emit independent worksheet pivot definitions and workbook caches (SpreadsheetML).
+use super::*;
+use crate::{drawing::Parts, validation::xml};
+const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const OPS_XML: [&str; 9] = [
+    "sum",
+    "count",
+    "average",
+    "min",
+    "max",
+    "countNums",
+    "product",
+    "stdDev",
+    "var",
+];
+const ITEMS: [&str; 9] = [
+    "sum", "countA", "avg", "min", "max", "count", "product", "stdDev", "var",
+];
+
+fn link(parts: &mut Parts, file: String, id: &str, kind: &str, target: &str) {
+    let rels=parts.files.entry(file).or_insert_with(||r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
+    rels.insert_str(
+        rels.len() - "</Relationships>".len(),
+        &format!(r#"<Relationship Id="{id}" Type="{REL}/{kind}" Target="{target}"/>"#),
+    );
+}
+fn part(parts: &mut Parts, path: String, kind: &str, body: String) {
+    parts.types += &format!(
+        r#"<Override PartName="/{path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.{kind}+xml"/>"#
+    );
+    parts.files.insert(path, body);
+}
+pub(crate) fn build(m: &Book, parts: &mut Parts) -> String {
+    let mut caches = String::new();
+    for s in 0..m.get_worksheets_properties().len() as u32 {
+        let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
+            continue;
+        };
+        let id = s + 1;
+        let Some((table, cache, records)) = serialize(m, s, p) else {
+            continue;
+        };
+        caches += &format!(r#"<pivotCache cacheId="{id}" r:id="pivot{id}"/>"#);
+        link(
+            parts,
+            "xl/_rels/workbook.xml.rels".into(),
+            &format!("pivot{id}"),
+            "pivotCacheDefinition",
+            &format!("pivotCache/pivotCacheDefinition{id}.xml"),
+        );
+        link(
+            parts,
+            format!("xl/worksheets/_rels/sheet{id}.xml.rels"),
+            "pivot",
+            "pivotTable",
+            &format!("../pivotTables/pivotTable{id}.xml"),
+        );
+        link(
+            parts,
+            format!("xl/pivotTables/_rels/pivotTable{id}.xml.rels"),
+            "cache",
+            "pivotCacheDefinition",
+            &format!("../pivotCache/pivotCacheDefinition{id}.xml"),
+        );
+        link(
+            parts,
+            format!("xl/pivotCache/_rels/pivotCacheDefinition{id}.xml.rels"),
+            "records",
+            "pivotCacheRecords",
+            &format!("pivotCacheRecords{id}.xml"),
+        );
+        part(
+            parts,
+            format!("xl/pivotTables/pivotTable{id}.xml"),
+            "pivotTable",
+            table,
+        );
+        part(
+            parts,
+            format!("xl/pivotCache/pivotCacheDefinition{id}.xml"),
+            "pivotCacheDefinition",
+            cache,
+        );
+        part(
+            parts,
+            format!("xl/pivotCache/pivotCacheRecords{id}.xml"),
+            "pivotCacheRecords",
+            records,
+        );
+    }
+    if caches.is_empty() {
+        caches
+    } else {
+        format!("<pivotCaches>{caches}</pivotCaches>")
+    }
+}
+#[derive(Default)]
+struct Field {
+    indices: BTreeMap<String, usize>,
+    labels: BTreeMap<String, usize>,
+    hidden: BTreeSet<usize>,
+    items: String,
+    kinds: BTreeSet<char>,
+}
+impl Field {
+    fn add(&mut self, key: String, label: &str, hidden: bool) -> usize {
+        if let Some(&i) = self.indices.get(&key) {
+            return i;
+        }
+        let i = self.indices.len();
+        let kind = key.chars().next().unwrap();
+        self.kinds.insert(kind);
+        let v = &key[1..];
+        self.items += &match kind {
+            'm' => "<m/>".into(),
+            'b' => format!(r#"<b v="{}"/>"#, u8::from(v == "true")),
+            _ => format!(r#"<{kind} v="{}"/>"#, xml(v)),
+        };
+        if hidden {
+            self.hidden.insert(i);
+        }
+        self.labels.entry(group(label).to_uppercase()).or_insert(i);
+        self.indices.insert(key, i);
+        i
+    }
+    fn cache(&self, name: &str) -> String {
+        let has = |k| u8::from(self.kinds.contains(&k));
+        let blank = has('m');
+        let mixed = u8::from(self.kinds.len() > 1 + blank as usize);
+        format!(
+            r#"<cacheField name="{}"><sharedItems count="{}" containsBlank="{blank}" containsString="{}" containsNumber="{}" containsMixedTypes="{mixed}" containsSemiMixedTypes="{}">{}</sharedItems></cacheField>"#,
+            xml(name),
+            self.indices.len(),
+            has('s'),
+            has('n'),
+            u8::from(self.kinds.len() != 1 || has('n') == 0),
+            self.items
+        )
+    }
+}
+fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
+    if !p.valid() || p.height < 2 || p.width < 2 {
+        return None;
+    }
+    let source = p.sheet(m).ok()?;
+    let b = p.data;
+    let id = s + 1;
+    let n = b.right - b.left + 1;
+    let levels = p.levels();
+    let all = p.all();
+    let ix = |c: i32| (c - b.left) as usize;
+    let mut fields = (0..n).map(|_| Field::default()).collect::<Vec<_>>();
+    let sheet = xml(&m.get_worksheets_properties()[source as usize].name);
+    let mut cache = format!(
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{n}">"#,
+        b.bottom - b.top,
+        addr(b.top, b.left),
+        addr(b.bottom, b.right)
+    );
+    let mut records = format!(
+        r#"<pivotCacheRecords xmlns="{NS}" count="{}">"#,
+        b.bottom - b.top
+    );
+    let filter = m
+        .settings(source)
+        .and_then(|d| d.filter.as_ref())
+        .filter(|_| p.visible);
+    for r in b.top + 1..=b.bottom {
+        records += "<r>";
+        for c in b.left..=b.right {
+            let k = native::key(m, source, r, c)?;
+            let v = value(m, source, r, c);
+            let hidden = p.excluded.get(&c).is_some_and(|set| set.contains(&k))
+                || p.filter
+                    .as_ref()
+                    .is_some_and(|(col, w)| *col == c && *w != v)
+                || filter.is_some_and(|f| {
+                    r > f.block.top
+                        && r <= f.block.bottom
+                        && f.keep.get(&c).is_some_and(|set| !set.contains(&v))
+                });
+            let idx = fields[ix(c)].add(k, &v, hidden);
+            records += &format!(r#"<x v="{idx}"/>"#);
+        }
+        records += "</r>";
+    }
+    records += "</pivotCacheRecords>";
+    let (r, c) = p.offset;
+    let headers = 1 + i32::from(p.extra_header);
+    let totals = u8::from(p.totals);
+    let mut table = format!(
+        r#"<pivotTableDefinition xmlns="{NS}" name="HelionPivot{id}" cacheId="{id}" dataCaption="Valores" rowGrandTotals="{totals}" colGrandTotals="{totals}" compact="1" compactData="1" createdVersion="6" updatedVersion="6" minRefreshableVersion="3"><location ref="{}:{}" firstHeaderRow="1" firstDataRow="{headers}" firstDataCol="1"/><pivotFields count="{n}">"#,
+        addr(r + 1, c + 1),
+        addr(r + p.height, c + p.width)
+    );
+    let mut names = BTreeSet::new();
+    let mut pages = vec![];
+    for col in b.left..=b.right {
+        let field = &mut fields[ix(col)];
+        let name = value(m, source, b.top, col);
+        if name.trim().is_empty() || !names.insert(name.to_uppercase()) {
+            return None;
+        }
+        cache += &field.cache(&name);
+        let axis = if levels.contains(&col) {
+            "axisRow"
+        } else if Some(col) == p.column {
+            "axisCol"
+        } else if !field.hidden.is_empty() {
+            pages.push(ix(col));
+            "axisPage"
+        } else {
+            ""
+        };
+        let data = if all.iter().any(|a| a.field == col) {
+            r#" dataField="1""#
+        } else {
+            ""
+        };
+        table += &format!(r#"<pivotField defaultSubtotal="0" showAll="0"{data}"#);
+        if axis.is_empty() {
+            table += "/>";
+            continue;
+        }
+        table += &format!(r#" axis="{axis}" subtotalTop="0""#);
+        if axis == "axisPage" {
+            table += r#" multipleItemSelectionAllowed="1""#;
+        }
+        let mut items = String::new();
+        // Record indices refer to sharedItems. Axis indices instead refer
+        // to the ordered pivotField items, including imported manual order.
+        let mut order = field.labels.iter().collect::<Vec<_>>();
+        if let Some(rank) = p.rank.get(&col) {
+            order.sort_by_key(|(key, _)| rank.get(*key).copied().unwrap_or(usize::MAX));
+        }
+        let mut ordered = order.iter().map(|(_, index)| **index).collect::<Vec<_>>();
+        let known = ordered.iter().copied().collect::<BTreeSet<_>>();
+        ordered.extend((0..field.indices.len()).filter(|i| !known.contains(i)));
+        let mut position = vec![0; ordered.len()];
+        for (pos, i) in ordered.into_iter().enumerate() {
+            position[i] = pos;
+            let h = u8::from(field.hidden.contains(&i));
+            items += &format!(r#"<item x="{i}" h="{h}"/>"#);
+        }
+        for i in field.labels.values_mut() {
+            *i = position[*i];
+        }
+        let mut count = field.indices.len();
+        if axis == "axisRow" && levels.last() != Some(&col) {
+            for &op in &p.subtotals {
+                let kind = ITEMS[op];
+                table += &format!(r#" {kind}Subtotal="1""#);
+                items += &format!(r#"<item t="{kind}"/>"#);
+                count += 1;
+            }
+        }
+        table += &format!(r#"><items count="{count}">{items}</items></pivotField>"#);
+    }
+    cache += "</cacheFields></pivotCacheDefinition>";
+    table += &format!(r#"</pivotFields><rowFields count="{}">"#, levels.len());
+    for &col in &levels {
+        table += &format!(r#"<field x="{}"/>"#, ix(col));
+    }
+    table += &format!(r#"</rowFields><rowItems count="{}">"#, p.height - headers);
+    let mut path = vec![0; levels.len()];
+    for i in 0..p.height - headers {
+        if p.totals && i == p.height - headers - 1 {
+            table += r#"<i t="grand"><x/></i>"#;
+            continue;
+        }
+        let role = p.layout.get(i as usize).copied().unwrap_or(-1);
+        let depth = match role {
+            -1 => levels.len() - 1,
+            d if d < 0 => d.unsigned_abs() as usize - 2,
+            d => d as usize / 16,
+        };
+        let field = &fields[ix(*levels.get(depth)?)];
+        let attr = if role >= 0 {
+            format!(r#" t="{}""#, ITEMS.get(role as usize % 16)?)
+        } else {
+            let label = value(m, s, r + headers + i + 1, c + 1);
+            path[depth] = *field
+                .labels
+                .get(
+                    &label
+                        .strip_prefix(&"    ".repeat(depth))
+                        .unwrap_or(&label)
+                        .to_uppercase(),
+                )
+                .unwrap_or(&0);
+            String::new()
+        };
+        table += &format!(r#"<i r="{depth}"{attr}><x v="{}"/></i>"#, path[depth]);
+    }
+    table += "</rowItems>";
+    let multi = all.len() > 1;
+    let axes = usize::from(p.column.is_some()) + usize::from(multi);
+    if axes > 0 {
+        table += &format!(r#"<colFields count="{axes}">"#);
+        if let Some(col) = p.column {
+            table += &format!(r#"<field x="{}"/>"#, ix(col));
+        }
+        if multi {
+            table += r#"<field x="-2"/>"#;
+        }
+        table += "</colFields>";
+    }
+    table += &format!(r#"<colItems count="{}">"#, p.width - 1);
+    for i in 0..p.width - 1 {
+        let j = i as usize % all.len();
+        let grand = p.column.is_some() && p.totals && i >= p.width - 1 - all.len() as i32;
+        let kind = if grand { r#" t="grand""# } else { "" };
+        table += &format!(r#"<i i="{j}"{kind}>"#);
+        if let Some(col) = p.column {
+            let label = value(m, s, r + headers, c + 2 + i);
+            let text = if multi {
+                label
+                    .rmatch_indices(" · ")
+                    .map(|(i, _)| &label[..i])
+                    .find(|v| fields[ix(col)].labels.contains_key(&v.to_uppercase()))
+                    .unwrap_or(&label)
+            } else {
+                &label
+            };
+            let x = if grand {
+                0
+            } else {
+                *fields[ix(col)]
+                    .labels
+                    .get(&text.to_uppercase())
+                    .unwrap_or(&0)
+            };
+            table += &format!(r#"<x v="{x}"/>"#);
+        }
+        if multi || p.column.is_none() {
+            table += &format!(r#"<x v="{j}"/>"#);
+        }
+        table += "</i>";
+    }
+    table += "</colItems>";
+    if !pages.is_empty() {
+        table += &format!(r#"<pageFields count="{}">"#, pages.len());
+        for col in pages {
+            table += &format!(r#"<pageField fld="{col}" hier="-1"/>"#);
+        }
+        table += "</pageFields>";
+    }
+    table += &format!(r#"<dataFields count="{}">"#, all.len());
+    for a in all {
+        let title = a
+            .caption
+            .unwrap_or_else(|| format!("{} · {}", OPS[a.op], value(m, source, b.top, a.field)));
+        let mut name = title.clone();
+        let mut k = 1;
+        while !names.insert(name.to_uppercase()) {
+            k += 1;
+            name = format!("{title} {k}");
+        }
+        let show = ["normal", "percentOfTotal", "percentOfRow", "percentOfCol"][p.show];
+        table += &format!(
+            r#"<dataField name="{}" fld="{}" subtotal="{}" showDataAs="{show}"/>"#,
+            xml(&name),
+            ix(a.field),
+            OPS_XML[a.op]
+        );
+    }
+    table += "</dataFields></pivotTableDefinition>";
+    Some((table, cache, records))
+}

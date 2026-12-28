@@ -181,28 +181,41 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
             .collect::<Option<Vec<_>>>()
     };
     let rows = axes(child(t, "rowFields")?)?;
-    if !(1..=2).contains(&rows.len()) {
+    if !(1..=4).contains(&rows.len()) {
         return None;
     }
     p.row = field(usize::try_from(rows[0]).ok()?)?;
-    if rows.len() == 2 {
+    if rows.len() >= 2 {
+        for &i in &rows[2..] {
+            p.deeper.push(field(usize::try_from(i).ok()?)?);
+        }
         p.detail = Some(field(usize::try_from(rows[1]).ok()?)?);
         for row in child(t, "rowItems")?
             .children()
             .filter(|n| n.has_tag_name("i"))
         {
+            let depth = index(row, "r").unwrap_or(0);
+            if depth >= rows.len() {
+                return None;
+            }
             match row.attribute("t").unwrap_or("data") {
-                "data" => p
-                    .layout
-                    .push(if index(row, "r") == Some(1) { -1 } else { -2 }),
+                "data" => p.layout.push(if depth + 1 == rows.len() {
+                    -1
+                } else {
+                    -2 - depth as i32
+                }),
                 "grand" => (),
                 kind => {
                     let op = if kind == "default" {
-                        -3
+                        15
                     } else {
-                        operation(kind)? as i32
+                        match kind {
+                            "count" => 5,
+                            "countA" => 1,
+                            _ => operation(kind)? as i32,
+                        }
                     };
-                    p.layout.push(op);
+                    p.layout.push(op + 16 * depth as i32);
                 }
             }
         }
@@ -253,11 +266,11 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
         }
     }
     for role in &mut p.layout {
-        if *role == -3 {
-            *role = p.op as i32
+        if *role % 16 == 15 {
+            *role += p.op as i32 - 15
         }
-        if *role >= 0 && !p.subtotals.contains(&(*role as usize)) {
-            p.subtotals.push(*role as usize)
+        if *role >= 0 && !p.subtotals.contains(&(*role as usize % 16)) {
+            p.subtotals.push(*role as usize % 16)
         }
     }
     p.visible = false;
@@ -480,6 +493,36 @@ mod tests {
                 );
             }
             assert_eq!(count, expected, "{name}");
+            let bytes = crate::pivot::tests::native_only(encode(&m).unwrap());
+            let restored = decode(&bytes).unwrap();
+            for s in 0..m.get_worksheets_properties().len() as u32 {
+                if let Some(original) = m.settings(s).and_then(|d| d.pivot.as_ref()) {
+                    let p = restored.settings(s).unwrap().pivot.as_ref().unwrap();
+                    assert_eq!(p.levels(), original.levels());
+                    assert_eq!(p.all().len(), original.all().len());
+                    assert_eq!(
+                        summarize(&restored, p).unwrap().rows,
+                        summarize(&m, original).unwrap().rows,
+                        "{name}"
+                    );
+                }
+            }
+            let zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+            assert_eq!(
+                zip.file_names()
+                    .flatten()
+                    .filter(|n| n.starts_with("xl/pivotTables/pivotTable"))
+                    .count(),
+                expected,
+                "{name}"
+            );
+            if let Some(dir) = std::env::var_os("SHEETS_PIVOT_EXPORT_DIR") {
+                std::fs::write(
+                    std::path::PathBuf::from(dir).join(format!("{name}.xlsx")),
+                    bytes,
+                )
+                .unwrap();
+            }
         }
     }
 }

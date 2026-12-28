@@ -219,9 +219,9 @@ impl Ui {
                 })
                 .collect::<Vec<_>>();
             if !sheets.is_empty() {
-                lines.push(format!("Resúmenes actualizables en Sheets · {}\nUsa Datos → Actualizar resumen. La copia XLSX guarda la configuración de Sheets y las celdas visibles.",sheets.join(", ")));
+                lines.push(format!("Resúmenes actualizables en Sheets · {}\nUsa Datos → Actualizar resumen. La copia XLSX reconstruye las tablas dinámicas compatibles y sus cachés desde los datos locales.",sheets.join(", ")));
             }
-            lines.push("Las demás tablas conservan solo sus celdas visibles. La copia no incluye las cachés dinámicas de Excel.".into());
+            lines.push("Las demás tablas conservan solo sus celdas visibles. Usa encabezados únicos y completos para exportar tablas dinámicas.".into());
         }
         if !book.compatibility.is_empty() {
             lines.push(format!(
