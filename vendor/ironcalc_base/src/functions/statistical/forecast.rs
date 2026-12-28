@@ -315,6 +315,14 @@ impl<'a> Model<'a> {
             return Ok(CalcResult::Number(if monthly { raw_step } else { step }));
         }
         let model = fit(&data, period);
+        // Approximate deleted-phase residuals for diagnostics. A seasonal mean
+        // fitted on all cycles absorbs p/n of each innovation. The prediction
+        // interval already accounts for fitted parameters independently.
+        let correction = if period > 0 && model.phase_scatter.is_some() && !model.windowed {
+            data.len() as f64 / (data.len() - period) as f64
+        } else {
+            1.
+        };
         let [a, b, g] = model.coeffs;
         let result = match request {
             Request::Stat => match stat {
@@ -333,11 +341,11 @@ impl<'a> Model<'a> {
                     if naive == 0. {
                         return Err(fail(Error::DIV));
                     }
-                    model.mae / naive
+                    model.mae * correction / naive
                 }
-                5. => model.smape,
-                6. => model.mae,
-                7. => model.rmse,
+                5. => (model.smape * correction).min(2.),
+                6. => model.mae * correction,
+                7. => model.rmse * correction,
                 _ => return Err(fail(Error::NUM)),
             },
             Request::Confidence => {
@@ -608,8 +616,16 @@ fn fit(y: &[f64], period: usize) -> Fit {
     } else {
         seasonal
     };
-    let run = |[a, b, g]: [f64; 3], regression: bool| {
-        let (mut level, mut trend, mut season) = if regression {
+    let simulate = |[a, b, g]: [f64; 3], regression: bool, early: bool| {
+        let (mut level, mut trend, mut season) = if early {
+            (
+                initial_level,
+                slope,
+                (0..lag)
+                    .map(|i| y[i] - slope * i as f64 - initial_level)
+                    .collect(),
+            )
+        } else if regression {
             (level, slope, seasonal.clone())
         } else {
             (initial_level, initial_trend, base.clone())
@@ -641,6 +657,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
             smape: symmetric / n,
         }
     };
+    let run = |c, r| simulate(c, r, false);
     let mut best = run([0.25, 0.05, if period > 0 { 0.1 } else { 0. }], false);
     if best.rmse == 0. {
         return best;
@@ -690,7 +707,20 @@ fn fit(y: &[f64], period: usize) -> Fit {
         let neutral = run([0.501, 0.001, 0.001], true);
         let df = (y.len() / period - 1) as f64;
         if neutral.rmse <= best.rmse * (1. + (2. * df).sqrt().recip()) {
-            return neutral;
+            best = neutral;
+        }
+    }
+    // When at least three complete cycles are available, average the
+    // regression forecast with a first-cycle initialization. Decay the
+    // latter's weight with the number of observations per phase. Keep
+    // in-sample diagnostics and uncertainty on the fitted model.
+    if period > 0 && y.len() >= 3 * period && best.phase_scatter.is_some() {
+        let early = simulate(best.coeffs, true, true);
+        let weight = period as f64 / (y.len() as f64 + period as f64);
+        best.level += weight * (early.level - best.level);
+        best.trend += weight * (early.trend - best.trend);
+        for (v, w) in best.season.iter_mut().zip(early.season) {
+            *v += weight * (w - *v);
         }
     }
     best
