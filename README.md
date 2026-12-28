@@ -7,13 +7,16 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC14
+## Helion Sheets 1.0 RC15
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
+- **Segmentaciones flotantes.** En **Datos → Segmentación** elige un campo y pulsa **Fijar en la hoja**. Arrastra el título para mover el panel. Cada selección actualiza el resumen y los gráficos vinculados.
+- **Fechas.** El selector de la tabla dinámica permite agrupar filas y columnas por año, trimestre o mes. También puedes conservar las fechas individuales.
+- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. La actualización en Excel de escritorio sigue pendiente de verificación.
 - **Análisis interactivo.** Crea campos calculados, combina segmentaciones y vincula gráficos a una medida de la tabla dinámica.
 - **Tablas de Excel.** Sheets importa resúmenes con hasta cuatro niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Al guardar, Sheets reconstruye la tabla dinámica y su caché en formato XLSX nativo.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 1,50 % y máxima del 5,81 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 1,26 % y máxima del 5,81 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
@@ -96,6 +99,11 @@ En **Más campos** puedes añadir tres subgrupos de filas y subtotales. Prueba *
 2. Guarda el resumen. En **Datos → Gráfico dinámico** elige la medida y el diseño. Si usas columnas, activa los totales generales. El gráfico sigue la posición de la medida entre los valores y omite los subtotales y el total general en Sheets.
 3. En **Datos → Segmentación**, selecciona **Zona** y marca **Centro** y **Norte**. Cambia a **Estado** y marca **Enviado** y **Listo**. Verás cinco registros. La vista previa muestra el primer gráfico vinculado. **Aplicar** actualiza la tabla y los gráficos en un paso que puedes deshacer.
 4. **Todos** quita la selección del campo actual. **Quitar filtros** dentro de la ventana borra todas las segmentaciones. El filtro de valor de la tabla y los filtros importados se administran por separado.
+5. Pulsa **Fijar en la hoja** para mantener el campo visible al desplazarte. Puedes fijar hasta seis campos. La cruz cierra el panel y conserva el filtro. Para ver todos los datos del campo, pulsa el botón de limpieza antes de cerrarlo.
+
+### Resumir por fechas
+
+Elige una columna de fechas en filas o columnas. En **Fechas**, el modo **Automático** conserva el detalle si todo cae en un mismo mes. Para una distancia entre meses extremos de 1 a 11 usa meses, de 12 a 35 usa trimestres y desde 36 usa años. **Sin agrupar** conserva el detalle aunque el rango crezca. Las etiquetas incluyen el año, por ejemplo `2025 T1` y `2025-02`.
 
 Cada resumen admite un campo de columnas opcional y un filtro por valor. El origen admite hasta 256 columnas y 250.000 celdas. El resultado admite hasta 50.000 celdas y 254 grupos de columnas. Las vistas previas grandes se limitan a 30 filas y 16 columnas.
 
