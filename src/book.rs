@@ -82,8 +82,11 @@ pub fn read_xlsx(data: &[u8], stage: &Progress<'_>) -> Res<Book> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Res<Book> {
         stage("Leyendo hojas y fórmulas…")?;
         let local = crate::external::localize(data)?;
-        let wb = load_from_xlsx_bytes(local.as_deref().unwrap_or(data), "Libro", "es", "UTC")
+        let mut wb = load_from_xlsx_bytes(local.as_deref().unwrap_or(data), "Libro", "es", "UTC")
             .map_err(|e| e.to_string())?;
+        if local.is_none() {
+            crate::external::remove_projections(data, &mut wb);
+        }
         if wb.worksheets.is_empty() {
             return Err("Libro sin hojas".into());
         }

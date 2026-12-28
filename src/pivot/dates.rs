@@ -127,6 +127,8 @@ fn mixed_hours_and_blanks() {
     assert!(text_date("31/02/2024").is_none());
     assert!(text_date("2024-03-01 24:00").is_none());
     let mut m = orders().unwrap();
+    m.set_user_input(0, 1, 1, "Fecha").unwrap();
+
     let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
     p.row = 1;
     p.column = None;
@@ -139,7 +141,7 @@ fn mixed_hours_and_blanks() {
         "",
         "'2024-03-01",
         "Pendiente",
-        "45351.55",
+        "=45351+55/100",
     ]
     .iter()
     .enumerate()
@@ -148,6 +150,8 @@ fn mixed_hours_and_blanks() {
     }
     m.update_range_style(&area(0, 9, 1, 1, 1), "num_fmt", "yyyy-mm-dd hh:mm")
         .unwrap();
+    m.evaluate();
+    assert_eq!(timestamp(&m, 0, 9, 1).unwrap().1, 47520);
     let r = summarize(&m, &p).unwrap();
     assert_eq!(r.records, 8);
     assert!(r.rows.iter().any(|(label, _)| label == "Pendiente"));
@@ -159,8 +163,60 @@ fn mixed_hours_and_blanks() {
     );
     assert_eq!(r.rows.last().unwrap().1[0], Some(3260.));
     let sheet = publish(&mut m, p, None).unwrap();
-    let copy = decode(&encode(&m).unwrap()).unwrap();
+    let data = encode(&m).unwrap();
+    if let Some(path) = std::env::var_os("SHEETS_MIXED_SAMPLE") {
+        std::fs::write(path, &data).unwrap();
+    }
+    let mut native = decode(&super::tests::native_only(data.clone())).unwrap();
+    assert_eq!(native.get_worksheets_properties().len(), 3);
+    for row in 2..=9 {
+        let key = label(
+            &axes(&m, 0, m.settings(sheet).unwrap().pivot.as_ref().unwrap()),
+            &m,
+            0,
+            row,
+            1,
+        );
+        assert_eq!(value(&native, 2, row, 1), group(&key), "row {row}");
+    }
+    native.set_user_input(0, 5, 1, "'2026-07-01T09:45").unwrap();
+    native.evaluate();
+    assert_eq!(value(&native, 2, 5, 1), "2026-07-01 09:00");
+    let imported = native.settings(sheet).unwrap().pivot.clone().unwrap();
+    native.set_selected_sheet(sheet).unwrap();
+    publish(&mut native, imported.clone(), Some(sheet)).unwrap();
+    assert!(
+        summarize(&native, &imported)
+            .unwrap()
+            .rows
+            .iter()
+            .any(|(label, _)| label == "2026-07-01 09:00")
+    );
+    let copy = decode(&data).unwrap();
+    assert_eq!(copy.get_worksheets_properties().len(), 2);
     let q = copy.settings(sheet).unwrap().pivot.as_ref().unwrap();
+    assert_eq!(
+        decode(&encode(&copy).unwrap())
+            .unwrap()
+            .get_worksheets_properties()
+            .len(),
+        2
+    );
+    for (mode, expected) in [
+        (2, "2024"),
+        (3, "2024 T1"),
+        (4, "2024-02"),
+        (5, "2024-02-29"),
+    ] {
+        let mut draft = q.clone();
+        draft.date_mode = mode;
+        m.set_selected_sheet(sheet).unwrap();
+        publish(&mut m, draft, Some(sheet)).unwrap();
+        let raw = decode(&super::tests::native_only(encode(&m).unwrap())).unwrap();
+        assert_eq!(value(&raw, 2, 2, 1), expected);
+        assert_eq!(value(&raw, 2, 5, 1), group(""));
+        assert_eq!(value(&raw, 2, 8, 1), "Pendiente");
+    }
     assert_eq!(q.date_mode, 6);
     assert_eq!(summarize(&copy, q).unwrap().rows, r.rows);
 }
@@ -169,6 +225,7 @@ fn mixed_hours_and_blanks() {
 fn time_buckets() {
     let mut m = orders().unwrap();
     m.set_user_input(0, 1, 1, "Fecha").unwrap();
+
     let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
     p.row = 1;
     p.column = None;
@@ -235,7 +292,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC17-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC18-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();

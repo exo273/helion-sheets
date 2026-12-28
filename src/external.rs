@@ -328,3 +328,50 @@ fn approximate_text_and_deleted_reference() {
     assert_eq!(value(&m, 0, 2, 3), "3");
     assert_eq!(value(&m, 0, 3, 3), "#¡REF!");
 }
+
+// Only discard our own trailing projections when the editor can recreate
+// every pivot from its original range. External/native-only files need them.
+pub(crate) fn remove_projections(data: &[u8], wb: &mut ironcalc::base::types::Workbook) {
+    let Some(last) = wb.worksheets.last() else {
+        return;
+    };
+    if !last.name.starts_with("_HelionDates") {
+        return;
+    }
+    let Ok(mut z) = ZipArchive::new(Cursor::new(data)) else {
+        return;
+    };
+    let Some(rels) = part(&mut z, REL) else {
+        return;
+    };
+    let ids = z
+        .file_names()
+        .flatten()
+        .filter_map(|p| {
+            p.strip_prefix("xl/pivotTables/pivotTable")?
+                .strip_suffix(".xml")?
+                .parse::<u32>()
+                .ok()
+        })
+        .collect::<Vec<_>>();
+    if ids.is_empty()
+        || !ids.iter().all(|id| {
+            part(&mut z, &format!("xl/worksheets/sheet{id}.xml"))
+                .is_some_and(|xml| xml.contains(r#"<hp:summary xmlns:hp="urn:helion:pivot:1">"#))
+        })
+    {
+        return;
+    }
+    while let Some(w) = wb.worksheets.last() {
+        let id = w.sheet_id;
+        if w.name != format!("_HelionDates{id}")
+            || w.state != ironcalc::base::types::SheetState::VeryHidden
+            || !rels.contains(&format!(r#"Target="worksheets/helionDates{id}.xml""#))
+            || z.by_name(&format!("xl/worksheets/helionDates{id}.xml"))
+                .is_err()
+        {
+            break;
+        }
+        wb.worksheets.pop();
+    }
+}

@@ -1,5 +1,6 @@
 // Emit independent worksheet pivot definitions and workbook caches (SpreadsheetML).
 mod calendar;
+mod refresh;
 mod slicers;
 use super::*;
 use crate::{drawing::Parts, validation::xml};
@@ -41,7 +42,7 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
         let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
             continue;
         };
-        let Some(out) = serialize(m, s, p) else {
+        let Some(out) = serialize(m, s, p, parts) else {
             continue;
         };
         // A cache can only be shared when the physical source, grouping and
@@ -57,7 +58,7 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
                     let prior: &Export = &exports[&other];
                     p.data == q.data
                         && p.source == q.source
-                        && p.shared == q.shared
+                        && !q.shared.is_empty()
                         && out.cache == prior.cache
                         && out.records == prior.records
                 })
@@ -226,7 +227,7 @@ struct Export {
     records: String,
     fields: Vec<Field>,
 }
-fn serialize(m: &Book, s: u32, p: &Spec) -> Option<Export> {
+fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
     if !p.valid() || p.height < 2 || p.width < 2 {
         return None;
     }
@@ -239,12 +240,15 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<Export> {
             Ok(CellValue::Number(v)) if v.floor()!=60.)
         })
     };
-    let native = dates
+    let mut native = dates
         .iter()
         .filter(|&(&col, &mode)| mode <= 4 && whole_dates(col))
         .map(|(&c, &mode)| (c, mode))
         .collect::<BTreeMap<_, _>>();
-    let refresh = u8::from(native.len() == dates.len());
+    let project = native.len() != dates.len();
+    if project {
+        native.clear();
+    }
     let b = p.data;
     let id = s + 1;
     let n = b.right - b.left + 1;
@@ -258,12 +262,19 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<Export> {
             .values()
             .map(|&mode| if mode == 2 { 1 } else { 2 })
             .sum::<usize>();
-    let sheet = xml(&m.get_worksheets_properties()[source as usize].name);
+    let (sheet, left) = if project {
+        (refresh::project(m, source, p, &dates, parts)?, 1)
+    } else {
+        (
+            xml(&m.get_worksheets_properties()[source as usize].name),
+            b.left,
+        )
+    };
     let mut cache = format!(
-        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="{refresh}" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
         b.bottom - b.top,
-        addr(b.top, b.left),
-        addr(b.bottom, b.right)
+        addr(b.top, left),
+        addr(b.bottom, left + n - 1)
     );
     let mut records = format!(
         r#"<pivotCacheRecords xmlns="{NS}" count="{}">"#,
@@ -306,9 +317,10 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<Export> {
                     &v,
                     hidden,
                 )
-            } else if dates.contains_key(&c) && !v.is_empty() {
+            } else if dates.contains_key(&c) {
                 let bucket = dates::label(&dates, m, source, r, c);
-                fields[ix(c)].add(format!("s{bucket}"), &bucket, hidden)
+                let bucket = group(&bucket);
+                fields[ix(c)].add(format!("s{bucket}"), bucket, hidden)
             } else {
                 fields[ix(c)].add(k, &v, hidden)
             };

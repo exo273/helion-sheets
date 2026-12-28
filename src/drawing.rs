@@ -83,6 +83,8 @@ fn chart_xml(m: &Book, s: u32, ch: &Chart) -> String {
 }
 #[derive(Default)]
 pub struct Parts {
+    pub date_sheets: String,
+    pub projections: BTreeMap<String, String>,
     pub files: BTreeMap<String, String>,
     pub types: String,
     pub slicer_names: Vec<String>,

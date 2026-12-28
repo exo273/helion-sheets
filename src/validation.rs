@@ -240,6 +240,9 @@ pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
             f.read_to_string(&mut xml).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
                 .map_err(err)?;
+            if !extra.date_sheets.is_empty() {
+                xml = xml.replacen("</sheets>", &(extra.date_sheets.clone() + "</sheets>"), 1);
+            }
             let marker = r#"<extLst><ext uri="{CA46FCE5-75EC-4FD5-97BC-754C07D5DAA8}"><h:textNumbers xmlns:h="urn:helion:sheets" region="en-US"/></ext></extLst></workbook>"#;
             let mut marker = marker.to_string();
             if !extra.slicer_names.is_empty() {
