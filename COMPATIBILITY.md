@@ -1,8 +1,17 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC4
+# Compatibilidad de Excel en Helion Sheets 1.0 RC5
 
 ## Qué se comprobó
 
-Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce 496 de esos nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce 497 de esos nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+
+## AGREGADO en RC5
+
+Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.microsoft.com/en-us/excel/functions/aggregate-function) y cubren las 19 operaciones y las opciones 0 a 7 mediante casos seleccionados. Para repetirlas, ejecuta `cargo test --locked aggregate_tests` y `cargo test --locked filtered_totals_roundtrip`.
+
+- `=AGREGADO(9;3;A2:A100)` suma las celdas numéricas visibles excluyendo errores y totales anidados. Para que un error interrumpa la suma, utiliza la opción 1.
+- `=AGREGADO(14;6;A2:A100;3)` busca el tercer valor más alto omitiendo errores.
+- El cálculo distingue las filas ocultas manualmente de las excluidas por los filtros de valores de Sheets. Las matrices calculadas no conservan esa información de origen. También se comprueba la actualización de `SUBTOTALES` al cambiar la visibilidad.
+- La prueba XLSX verifica el nombre interno `_xlfn.AGGREGATE`, vuelve a abrir el archivo y modifica un dato para comprobar que la fórmula sigue activa. No se han validado en Excel de escritorio las referencias tridimensionales ni los filtros avanzados importados.
 
 ## Comparación con libros públicos
 
@@ -50,13 +59,12 @@ Añade la variable de entorno \`SHEETS_ROUNDTRIP=1\` para guardar y volver a lee
 
 ## Funciones pendientes
 
-Hay **28 nombres ausentes** y **4 reconocidos sin cálculo**. Los otros 492 nombres del índice requieren validación por escenario. Por ejemplo, `SHEETS()` admite contar hojas, pero el motor todavía no admite el argumento de referencia de `SHEETS(A1)`.
+Hay **27 nombres ausentes** y **4 reconocidos sin cálculo**. Los otros 493 nombres del índice requieren validación por escenario. Por ejemplo, `SHEETS()` admite contar hojas, pero el motor todavía no admite el argumento de referencia de `SHEETS(A1)`.
 
 ### Nombres ausentes por área de trabajo
 
 | Área | Cantidad | Funciones | Qué falta comprobar o implementar |
 |---|---:|---|---|
-| Agregación | 1 | AGGREGATE | Las 19 operaciones, filas ocultas, errores y subtotales anidados |
 | Agrupaciones | 2 | GROUPBY, PIVOTBY | Claves, agregadores, filtros, orden, totales y matrices de salida |
 | Tablas dinámicas | 1 | GETPIVOTDATA | Resolver el informe por celda, campos, elementos y totales |
 | Conversión local | 2 | EUROCONVERT, BAHTTEXT | Tipos fijos de conversión, redondeo y escritura de importes en tailandés |
@@ -71,7 +79,7 @@ Hay **28 nombres ausentes** y **4 reconocidos sin cálculo**. Los otros 492 nomb
 
 `FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY` y `FORECAST.ETS.STAT` se traducen a la familia `PRONOSTICO.ETS`. Las cuatro rutas devuelven incondicionalmente el [error de función sin implementar](vendor/ironcalc_base/src/functions/statistical/forecast.rs). La prueba `cargo test --locked formulas::forecast_ets_catalog_limit` reproduce este límite. El pronóstico lineal utiliza otra ruta.
 
-Las 14 muestras públicas anteriores no contienen llamadas directas a estas 32 funciones en las fórmulas XML revisadas. Sus resultados no miden la cobertura de este grupo.
+Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 funciones en las fórmulas XML revisadas. Sus resultados no miden la cobertura de este grupo.
 
 ## Índice de funciones del motor
 
@@ -85,6 +93,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 32 f
 | ACOT | ACOT |
 | ACOTH | ACOTH |
 | ADDRESS | DIRECCION |
+| AGGREGATE | AGREGADO |
 | AMORDEGRC | AMORTIZ.PROGRE |
 | AMORLINC | AMORTIZ.LIN |
 | AND | Y |

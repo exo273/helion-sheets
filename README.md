@@ -7,8 +7,9 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC4
+## Helion Sheets 1.0 RC5
 
+- **AGREGADO.** Elige entre 19 operaciones y ocho opciones para tratar filas ocultas, errores y totales anidados. Los filtros de valores se aplican también al cálculo de SUBTOTALES.
 - **Fórmulas → Funciones.** Busca por nombre en español o inglés. Si pegas una fórmula como `=IF(A1>1.5,SUM(B1:D1),0)`, puedes revisar la traducción antes de insertarla. Comprueba la sintaxis cuando el editor indique que la insertará sin cambios.
 - **Enlaces.** Usa Ctrl + clic o el menú contextual de una celda con enlace. Los enlaces externos permiten copiar el destino y los de web o correo también se pueden abrir tras confirmación.
 - **Macros.** Alt+F8 muestra la guía de lectura, que ahora reconoce más operaciones de libro, hipervínculos y fórmulas literales.
