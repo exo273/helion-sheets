@@ -314,7 +314,10 @@ impl<'a> Model<'a> {
         if stat == 8. {
             return Ok(CalcResult::Number(if monthly { raw_step } else { step }));
         }
-        let model = fit(&data, period);
+        let mut model = fit(&data, period);
+        if season == 1. && period >= 3 && data.len() < 3 * period && !model.windowed {
+            shrink_phases(&mut model.season, model.rmse, data.len());
+        }
         // Approximate deleted-phase residuals for diagnostics. A seasonal mean
         // fitted on all cycles absorbs p/n of each innovation. The prediction
         // interval already accounts for fitted parameters independently.
@@ -385,7 +388,7 @@ impl<'a> Model<'a> {
                 let residual_df = if model.windowed {
                     observations
                 } else {
-                    (observations - period.max(1) as f64).max(1.)
+                    (observations - (if period == 0 { 2 } else { period }) as f64).max(1.)
                 };
                 // For seasonal regression, approximate the uncertainty of the
                 // initial phase means and slope by their average prediction
@@ -412,6 +415,38 @@ impl<'a> Model<'a> {
             return Err(fail(Error::NUM));
         }
         Ok(CalcResult::Number(result))
+    }
+}
+// With fewer than three complete cycles, estimated phase offsets can
+// mostly consist of noise. Leave two-phase cycles alone (only one
+// independent contrast for estimating signal power). Shrink centered effects by their reliability,
+// preserving the mean forecast. Explicit seasonal periods bypass this step.
+fn shrink_phases(phases: &mut [f64], rmse: f64, n: usize) {
+    if rmse <= 0. || phases.is_empty() {
+        return;
+    }
+    let p = phases.len() as f64;
+    let mean = phases.iter().sum::<f64>() / p;
+    let energy = phases
+        .iter()
+        .map(|v| ((v - mean) / rmse).powi(2))
+        .sum::<f64>()
+        / p;
+    let weight = 1. - (p / n as f64) / (energy + p / n as f64);
+    for v in phases {
+        *v = mean + weight * (*v - mean);
+    }
+}
+#[cfg(test)]
+#[test]
+fn seasonal_shrinkage_preserves_mean_and_scale() {
+    let mut a = [-2., 4., 7.];
+    let mut b = a.map(|v| v * 10.);
+    shrink_phases(&mut a, 5., 8);
+    shrink_phases(&mut b, 50., 8);
+    assert!((a.iter().sum::<f64>() - 9.).abs() < 1e-10 && a[0] > -2. && a[2] < 7.);
+    for (v, w) in a.into_iter().zip(b) {
+        assert!((v * 10. - w).abs() < 1e-10);
     }
 }
 #[derive(PartialEq)]

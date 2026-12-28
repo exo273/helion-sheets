@@ -216,10 +216,10 @@ fn compare_books() {
         assert_eq!(compared, 96);
         let forecasts = &metrics["FORECAST.ETS"];
         assert_eq!(forecasts.measured, 33);
-        assert!(forecasts.sum / 33. < 1.21 && forecasts.max < 6.);
+        assert!(forecasts.sum / 33. < 1.18 && forecasts.max < 6.);
         assert_eq!(metrics["ETS.PERIOD"].same, 2);
         assert_eq!(metrics["ETS.CONFINT"].measured, 8);
-        assert!(metrics["ETS.CONFINT"].sum / 8. < 1.7);
+        assert!(metrics["ETS.CONFINT"].sum / 8. < 1.0);
         assert!(metrics["ETS.STAT"].sum / 23. < 2.6);
         assert!(metrics["ETS.EXPR"].sum / 30. < 2.0);
         assert!(metrics.values().all(|v| v.measured == v.total));
