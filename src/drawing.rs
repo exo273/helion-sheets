@@ -1,6 +1,7 @@
 // Native DrawingML charts. Keep the visual finish in a private extension,
 // while the editable series, labels and placement use Excel's own elements.
 use super::*;
+use crate::records::Block;
 use charts::{COLORS, Chart};
 use roxmltree::Document;
 use std::collections::BTreeMap;
@@ -87,6 +88,8 @@ pub struct Parts {
     pub projections: BTreeMap<String, String>,
     pub files: BTreeMap<String, String>,
     pub types: String,
+    pub tables: Vec<(u32, Block, String)>,
+    pub timeline_names: Vec<String>,
     pub slicer_names: Vec<String>,
     pub slicer_sheets: BTreeMap<u32, String>,
     pub pivot_charts: BTreeMap<u32, Vec<(usize, String)>>,

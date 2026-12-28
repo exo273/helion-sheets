@@ -296,7 +296,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC19-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC20-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();

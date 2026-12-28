@@ -2,6 +2,8 @@
 mod calendar;
 mod refresh;
 mod slicers;
+mod source;
+mod time;
 use super::*;
 use crate::{drawing::Parts, validation::xml};
 const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -78,6 +80,7 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
                 mut table,
                 mut cache,
                 records,
+                timelines,
                 fields,
             } = exports.remove(&s).unwrap();
             table = table.replacen(
@@ -86,13 +89,14 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
                 1,
             );
             slicers::write(m, s, p, &fields, parts, &sheets);
+            time::write(m, s, p, &timelines, &fields, parts, cache_id);
             if s == owner
                 && sheets.iter().any(|&i| {
                     m.settings(i)
                         .unwrap()
                         .pivot
                         .as_ref()
-                        .is_some_and(|q| !q.floating.is_empty())
+                        .is_some_and(|q| !q.floating.is_empty() || !q.timeline.is_empty())
                 })
             {
                 slicers::attach_cache(&mut cache, cache_id);
@@ -225,6 +229,7 @@ struct Export {
     table: String,
     cache: String,
     records: String,
+    timelines: Vec<i32>,
     fields: Vec<Field>,
 }
 fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
@@ -246,6 +251,19 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         .map(|(&c, &mode)| (c, mode))
         .collect::<BTreeMap<_, _>>();
     let project = native.len() != dates.len();
+    let timelines = p
+        .timeline
+        .iter()
+        .filter_map(|(&c, t)| {
+            (!project
+                && (2..=5).contains(&t.mode)
+                && whole_dates(c)
+                && (p.data.top + 1..=p.data.bottom)
+                    .all(|r| dates::timestamp(m, source, r, c).is_some())
+                && timeline::bounds(t).is_some())
+            .then_some(c)
+        })
+        .collect::<Vec<_>>();
     if project {
         native.clear();
     }
@@ -279,11 +297,14 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
             b.left,
         )
     };
-    let mut cache = format!(
-        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
-        b.bottom - b.top,
+    let origin = format!(
+        r#"<worksheetSource ref="{}:{}" sheet="{sheet}"/>"#,
         addr(b.top, left),
         addr(b.bottom, left + physical - 1)
+    );
+    let mut cache = format!(
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet">{origin}</cacheSource><cacheFields count="{count}">"#,
+        b.bottom - b.top,
     );
     let mut records = format!(
         r#"<pivotCacheRecords xmlns="{NS}" count="{}">"#,
@@ -298,7 +319,8 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         for c in b.left..=b.right {
             let k = native::key(m, source, r, c)?;
             let v = value(m, source, r, c);
-            let hidden = !finer.contains_key(&c)
+            let hidden = !timelines.contains(&c)
+                && !finer.contains_key(&c)
                 && p.timeline
                     .get(&c)
                     .is_some_and(|t| !t.includes(m, source, r, c))
@@ -312,7 +334,7 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
                         && r <= f.block.bottom
                         && f.keep.get(&c).is_some_and(|set| !set.contains(&v))
                 });
-            let idx = if native.contains_key(&c) {
+            let idx = if native.contains_key(&c) || timelines.contains(&c) {
                 let CellValue::Number(serial) =
                     m.get_model().get_cell_value_by_index(source, r, c).ok()?
                 else {
@@ -374,13 +396,15 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         if name.trim().is_empty() || !names.insert(name.to_uppercase()) {
             return None;
         }
-        if let Some(group) = groups.get(&col) {
+        if groups.contains_key(&col) || timelines.contains(&col) {
+            let min = &field.indices.first_key_value()?.0[1..];
+            let max = &field.indices.last_key_value()?.0[1..];
             cache += &format!(
-                r#"<cacheField name="{}" numFmtId="14"><sharedItems containsDate="1" containsString="0" containsSemiMixedTypes="0" count="{}">{}</sharedItems>{}</cacheField>"#,
+                r#"<cacheField name="{}" numFmtId="14"><sharedItems containsNonDate="0" minDate="{min}" maxDate="{max}" containsDate="1" containsString="0" containsSemiMixedTypes="0" count="{}">{}</sharedItems>{}</cacheField>"#,
                 xml(&name),
                 field.indices.len(),
                 field.items,
-                group.base()
+                groups.get(&col).map(|g| g.base()).unwrap_or_default()
             );
         } else {
             cache += &field.cache(&name);
@@ -635,11 +659,20 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
             OPS_XML[a.op]
         );
     }
-    table += "</dataFields></pivotTableDefinition>";
+    table += "</dataFields>";
+    table += &time::filters(p, &timelines);
+    table += "</pivotTableDefinition>";
+    if !project
+        && !p.fixed_range
+        && let Some(name) = source::register(m, source, b, parts)
+    {
+        cache = cache.replacen(&origin, &format!(r#"<worksheetSource name="{name}"/>"#), 1);
+    }
     Some(Export {
         table,
         cache,
         records,
         fields,
+        timelines,
     })
 }

@@ -1,0 +1,151 @@
+use super::*;
+use ironcalc::base::formatter::dates::from_excel_date;
+
+use timeline::serial;
+pub(super) fn filters(p: &mut Spec, node: Node) -> Option<()> {
+    for f in node.children().filter(|n| n.is_element()) {
+        if f.attribute("type")? != "dateBetween" {
+            return None;
+        }
+        let col = p
+            .data
+            .left
+            .checked_add(i32::try_from(index(f, "fld")?).ok()?)?;
+        let column = child(child(f, "autoFilter")?, "filterColumn")?;
+        let terms = child(column, "customFilters")?;
+        if !yes(terms, "and") {
+            return None;
+        }
+        let values: Vec<_> = terms.children().filter(|n| n.is_element()).collect();
+        let [lo, hi] = values.as_slice() else {
+            return None;
+        };
+        if lo.attribute("operator")? != "greaterThanOrEqual"
+            || hi.attribute("operator")? != "lessThan"
+        {
+            return None;
+        }
+        let date = |n: Node| {
+            Some(
+                from_excel_date(n.attribute("val")?.parse().ok()?)
+                    .ok()?
+                    .to_string(),
+            )
+        };
+        let t = period(&date(*lo)?, &date(*hi)?, 5)?;
+        p.timeline.insert(col, t);
+    }
+    Some(())
+}
+
+fn period(a: &str, b: &str, mode: usize) -> Option<timeline::Period> {
+    // Excel uses an exclusive upper bound, Helion stores inclusive calendar bins.
+    let first = from_excel_date(serial(a)?.into()).ok()?.to_string();
+    let last = from_excel_date(serial(b)?.into())
+        .ok()?
+        .pred_opt()?
+        .to_string();
+    if first > last {
+        return None;
+    }
+    let key = |v: &str| match mode {
+        2 => v[..4].to_string(),
+        3 => format!(
+            "{} T{}",
+            &v[..4],
+            (v[5..7].parse::<u32>().unwrap() - 1) / 3 + 1
+        ),
+        4 => v[..7].to_string(),
+        _ => v.to_string(),
+    };
+    let t = timeline::Period {
+        mode,
+        from: key(&first),
+        to: key(&last),
+    };
+    if timeline::bounds(&t)? != (first.clone(), b.get(..10)?.to_string()) {
+        return Some(timeline::Period {
+            mode: 5,
+            from: first,
+            to: last,
+        });
+    }
+    Some(t)
+}
+pub(super) fn load(
+    m: &Book,
+    s: u32,
+    p: &mut Spec,
+    rels: &[(String, String)],
+    xml: &str,
+    read: &mut impl FnMut(&str) -> Res<String>,
+) -> Option<()> {
+    let pivot = Document::parse(xml).ok()?;
+    let name = pivot.root_element().attribute("name")?;
+    let source = p.sheet(m).ok()?;
+    let mut levels = BTreeMap::new();
+    for (_, path) in rels.iter().filter(|(kind, _)| kind == "timeline") {
+        let body = read(path).ok()?;
+        let doc = Document::parse(&body).ok()?;
+        for t in doc.descendants().filter(|n| n.has_tag_name("timeline")) {
+            let level = index(t, "selectionLevel")?;
+            if level <= 3 {
+                levels.insert(t.attribute("cache")?.to_owned(), level + 2);
+            }
+        }
+    }
+    if levels.is_empty() {
+        return None;
+    }
+    for (_, path) in parts("xl/workbook.xml", read)
+        .into_iter()
+        .filter(|(kind, _)| kind == "timelineCache")
+    {
+        let body = read(&path).ok()?;
+        let doc = Document::parse(&body).ok()?;
+        let root = doc.root_element();
+        let Some(&mode) = levels.get(root.attribute("name")?) else {
+            continue;
+        };
+        if !root.descendants().any(|n| {
+            n.has_tag_name("pivotTable")
+                && n.attribute("name") == Some(name)
+                && index(n, "tabId") == Some(m.id(s) as usize)
+        }) {
+            continue;
+        }
+        let label = root.attribute("sourceName")?;
+        let c = (p.data.left..=p.data.right).find(|&c| value(m, source, p.data.top, c) == label)?;
+        let state = child(root, "state")?;
+        if let Some(selection) = child(state, "selection") {
+            let t = period(
+                selection.attribute("startDate")?,
+                selection.attribute("endDate")?,
+                mode,
+            )?;
+            p.excluded.remove(&c);
+            p.timeline.insert(c, t);
+        } else if state.attribute("filterType") == Some("unknown") {
+            p.timeline.remove(&c);
+        }
+    }
+    Some(())
+}
+
+#[test]
+fn native_calendar_levels_and_partial_selection() {
+    for (mode, a, b, first, last) in [
+        (2, "2025-01-01", "2027-01-01", "2025", "2026"),
+        (3, "2025-10-01", "2026-04-01", "2025 T4", "2026 T1"),
+        (4, "2024-02-01", "2024-03-01", "2024-02", "2024-02"),
+        (5, "2024-02-29", "2024-03-01", "2024-02-29", "2024-02-29"),
+    ] {
+        let t = period(a, b, mode).unwrap();
+        assert_eq!(t.from, first);
+        assert_eq!(t.to, last);
+        assert_eq!(timeline::bounds(&t).unwrap(), (a.into(), b.into()));
+    }
+    assert_eq!(period("2024-01-03", "2024-02-14", 4).unwrap().mode, 5);
+    assert!(period("2024-02-01", "2024-02-01", 5).is_none());
+    assert!(period("2024-02-31", "2024-03-02", 5).is_none());
+}

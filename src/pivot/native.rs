@@ -1,4 +1,5 @@
 mod slicers;
+mod time;
 // Read only local OOXML parts. Leave Excel's saved grid intact until explicit refresh.
 use super::*;
 use roxmltree::{Document, Node};
@@ -74,6 +75,13 @@ pub(crate) fn import(
                 && let Ok(d) = Document::parse(&xml)
             {
                 let t = d.root_element();
+                if t.attribute("name")
+                    .is_some_and(|name| name.starts_with("HelionData"))
+                    && child(t, "autoFilter").is_some()
+                    && m.settings(*s).is_none_or(|d| d.filter.is_none())
+                {
+                    let _ = crate::validation::parse_sheet(m, *s, &xml);
+                }
                 if let Some(mut b) = t.attribute("ref").and_then(block)
                     && t.attribute("headerRowCount") != Some("0")
                 {
@@ -91,7 +99,7 @@ pub(crate) fn import(
         }
     }
     for (s, paths) in pivots {
-        if paths.len() != 1 || m.settings(s).is_some_and(|d| d.pivot.is_some()) {
+        if paths.len() != 1 {
             continue;
         }
         let path = &paths[0];
@@ -101,11 +109,35 @@ pub(crate) fn import(
         else {
             continue;
         };
-        if let (Ok(xml), Ok(cache)) = (read(path), read(&cache))
-            && let Some(mut spec) = definition(m, &xml, &cache, &tables)
-        {
+        let (Ok(xml), Ok(cache)) = (read(path), read(&cache)) else {
+            continue;
+        };
+        // Excel may have extended the table or changed the selection while
+        // preserving our extension. Only merge a matching local source.
+        if let Some(mut p) = m.settings(s).and_then(|d| d.pivot.clone()) {
+            if !p.fixed_range
+                && let Ok(doc) = Document::parse(&cache)
+                && let Some(name) = doc
+                    .descendants()
+                    .find(|n| n.has_tag_name("worksheetSource"))
+                    .and_then(|n| n.attribute("name"))
+                && let Some(&(sheet, b)) = tables.get(&name.to_uppercase())
+                && p.sheet(m) == Ok(sheet)
+                && b.top == p.data.top
+                && b.left == p.data.left
+                && b.right == p.data.right
+                && b.bottom > p.data.bottom
+            {
+                p.data.bottom = b.bottom;
+            }
+            if let Some((_, ws)) = sheet_paths.iter().find(|(sheet, _)| *sheet == s) {
+                let _ = time::load(m, s, &mut p, &parts(ws, read), &xml, read);
+            }
+            m.settings_mut(s).pivot = Some(p);
+        } else if let Some(mut spec) = definition(m, &xml, &cache, &tables) {
             if let Some((_, ws)) = sheet_paths.iter().find(|(sheet, _)| *sheet == s) {
                 let rels = parts(ws, read);
+                let _ = time::load(m, s, &mut spec, &rels, &xml, read);
                 let _ = slicers::load(m, s, &mut spec, &rels, &xml, &cache, read);
             }
             m.settings_mut(s).pivot = Some(spec);
@@ -142,10 +174,7 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
     let cd = Document::parse(cache).ok()?;
     let root = cd.root_element();
     let source = child(root, "cacheSource")?;
-    if source.attribute("type")? != "worksheet"
-        || child(t, "filters").is_some()
-        || child(t, "calculatedItems").is_some()
-    {
+    if source.attribute("type")? != "worksheet" || child(t, "calculatedItems").is_some() {
         return None;
     }
     let ws = child(source, "worksheetSource")?;
@@ -172,6 +201,9 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
         return None;
     }
     let mut p = Spec::new(m, s, b);
+    if let Some(filters) = child(t, "filters") {
+        time::filters(&mut p, filters)?;
+    }
     p.date_mode = 1;
     p.offset = (dest.top - 1, dest.left - 1);
     p.height = dest.bottom - dest.top + 1;
@@ -442,12 +474,14 @@ fn cache_key(n: Node) -> Option<String> {
         "n" => format!("n{}", v.parse::<f64>().ok()?),
         "b" => format!("b{}", yes(n, "v")),
         "d" => {
-            let date = v.strip_suffix("T00:00:00").unwrap_or(v);
-            let mut it = date.split('-');
-            let y = it.next()?.parse().ok()?;
-            let m = it.next()?.parse().ok()?;
-            let d = it.next()?.parse().ok()?;
-            let serial = ironcalc::base::formatter::dates::date_to_serial_number(d, m, y).ok()?;
+            let mut serial = f64::from(timeline::serial(v)?);
+            if let Some((_, stamp)) = v.split_once('T') {
+                let mut parts = stamp.split(':');
+                let h = parts.next()?.parse::<f64>().ok()?;
+                let m = parts.next()?.parse::<f64>().ok()?;
+                let sec = parts.next()?.parse::<f64>().ok()?;
+                serial += (3600. * h + 60. * m + sec) / 86400.;
+            }
             format!("n{serial}")
         }
         _ => return None,

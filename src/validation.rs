@@ -71,7 +71,8 @@ pub fn reference(m: &Book, s: u32, id: u32, b: Block) -> Option<String> {
         b.bottom
     ))
 }
-fn patch(m: &Book, s: u32, mut text: String, slicer: Option<&String>) -> String {
+fn patch(m: &Book, s: u32, mut text: String, extra: &mut drawing::Parts) -> String {
+    let slicer = extra.slicer_sheets.get(&s);
     let Some(d) = m.settings(s) else { return text };
     if let Some(f) = &d.filter {
         let mut filter = format!("<autoFilter ref=\"{}\">", span(f.block));
@@ -101,7 +102,23 @@ fn patch(m: &Book, s: u32, mut text: String, slicer: Option<&String>) -> String 
             filter += "</filters></filterColumn>";
         }
         filter += "</autoFilter>";
-        text = text.replacen("</sheetData>", &format!("</sheetData>{filter}"), 1);
+        // Excel cannot have a worksheet filter overlapping a ListObject.
+        if let Some((i, (_, b, _))) = extra.tables.iter().enumerate().find(|(_, (sheet, b, _))| {
+            *sheet == s
+                && b.left == f.block.left
+                && b.top == f.block.top
+                && b.right == f.block.right
+                && b.bottom >= f.block.bottom
+        }) {
+            let body = extra
+                .files
+                .get_mut(&format!("xl/tables/table{}.xml", i + 1))
+                .unwrap();
+            let filter = filter.replacen(&span(f.block), &span(*b), 1);
+            body.insert_str(body.find("<tableColumns").unwrap(), &filter);
+        } else {
+            text = text.replacen("</sheetData>", &format!("</sheetData>{filter}"), 1);
+        }
         if !f.keep.is_empty() {
             let mut result = String::new();
             let mut rest = text.as_str();
@@ -263,6 +280,24 @@ pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
                 );
                 marker = marker.replace("</extLst>", &(extension + "</extLst>"));
             }
+            if !extra.timeline_names.is_empty() {
+                let mut refs = String::new();
+                for (i, key) in extra.timeline_names.iter().enumerate() {
+                    refs += &format!(r#"<x15:timelineCacheRef r:id="timeCache{}"/>"#, i + 1);
+                    if !xml.contains(&format!(r#"name="{key}""#))
+                        && let Some(pos) = xml.find("</definedNames>")
+                    {
+                        xml.insert_str(
+                            pos,
+                            &format!(r#"<definedName name="{key}">#N/A</definedName>"#),
+                        );
+                    }
+                }
+                let extension = format!(
+                    r#"<ext uri="{{D0CA8CA8-9F24-4464-BF8E-62219DCF47F9}}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:timelineCacheRefs>{refs}</x15:timelineCacheRefs></ext>"#
+                );
+                marker = marker.replace("</extLst>", &(extension + "</extLst>"));
+            }
             let region = if m.us_text_numbers() {
                 "en-US"
             } else {
@@ -306,8 +341,24 @@ pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
             f.read_to_string(&mut t).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
                 .map_err(err)?;
-            dest.write_all(patch(m, s, t, extra.slicer_sheets.get(&s)).as_bytes())
-                .map_err(err)?;
+            let mut t = patch(m, s, t, &mut extra);
+            let mut refs = String::new();
+            let mut count = 0;
+            for (i, (sheet, _, _)) in extra.tables.iter().enumerate() {
+                if *sheet == s {
+                    count += 1;
+                    refs += &format!(r#"<tablePart r:id="data{}"/>"#, i + 1);
+                }
+            }
+            if count > 0
+                && let Some(pos) = t.rfind("<extLst").or_else(|| t.rfind("</worksheet>"))
+            {
+                t.insert_str(
+                    pos,
+                    &format!(r#"<tableParts count="{count}">{refs}</tableParts>"#),
+                );
+            }
+            dest.write_all(t.as_bytes()).map_err(err)?;
         } else {
             dest.raw_copy_file(f).map_err(err)?
         }
@@ -319,7 +370,7 @@ pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
     }
     Ok(dest.finish().map_err(err)?.into_inner())
 }
-fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
+pub(crate) fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
     let doc = Document::parse(t).map_err(err)?;
     for n in doc
         .descendants()
@@ -581,9 +632,8 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             {
                 m.compatibility.retain(|t| *t != "Segmentaciones de datos");
             }
-        } else {
-            crate::pivot::import(m, &paths, &mut read);
         }
+        crate::pivot::import(m, &paths, &mut read);
     }
     // Resolve measure slots only after importing the native pivot definitions.
     for (s, index) in pending {

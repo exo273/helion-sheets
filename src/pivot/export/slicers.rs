@@ -4,11 +4,23 @@ const MSREL: &str = "http://schemas.microsoft.com/office/2007/relationships";
 const SLE: &str = "http://schemas.microsoft.com/office/drawing/2010/slicer";
 const DRAW: &str = "http://schemas.openxmlformats.org/drawingml/2006";
 
-fn add(parts: &mut Parts, owner: &str, id: &str, kind: &str, target: &str, content: String) {
+pub(super) fn add(
+    parts: &mut Parts,
+    owner: &str,
+    id: &str,
+    kind: &str,
+    target: &str,
+    content: String,
+) {
+    let msrel = if kind.starts_with("timeline") {
+        "http://schemas.microsoft.com/office/2011/relationships"
+    } else {
+        MSREL
+    };
     let rels=parts.files.entry(format!("xl/{owner}.rels")).or_insert_with(||r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
     rels.insert_str(
         rels.len() - "</Relationships>".len(),
-        &format!(r#"<Relationship Id="{id}" Type="{MSREL}/{kind}" Target="{target}"/>"#),
+        &format!(r#"<Relationship Id="{id}" Type="{msrel}/{kind}" Target="{target}"/>"#),
     );
     let path = format!("xl/{}", target.trim_start_matches("../"));
     parts.types += &format!(
@@ -102,6 +114,11 @@ pub(super) fn write(
         &format!("../slicers/slicer{id}.xml"),
         format!(r#"<slicers xmlns="{X14}">{controls}</slicers>"#),
     );
+    draw(parts, id, &anchors);
+    parts.slicer_sheets.insert(s,format!(r#"<ext uri="{{A8765BA9-456A-4dab-B4F3-ACF838C121DE}}" xmlns:x14="{X14}" xmlns:r="{REL}"><x14:slicerList><x14:slicer r:id="slices"/></x14:slicerList></ext>"#));
+}
+pub(super) fn draw(parts: &mut Parts, id: u32, anchors: &str) {
+    let owner = format!("worksheets/_rels/sheet{id}.xml");
     let path = format!("xl/drawings/drawing{id}.xml");
     if !parts.files.contains_key(&path) {
         link(
@@ -117,8 +134,7 @@ pub(super) fn write(
         parts.files.insert(path.clone(),format!(r#"<xdr:wsDr xmlns:xdr="{DRAW}/spreadsheetDrawing" xmlns:a="{DRAW}/main"></xdr:wsDr>"#));
     }
     let drawing = parts.files.get_mut(&path).unwrap();
-    drawing.insert_str(drawing.len() - "</xdr:wsDr>".len(), &anchors);
-    parts.slicer_sheets.insert(s,format!(r#"<ext uri="{{A8765BA9-456A-4dab-B4F3-ACF838C121DE}}" xmlns:x14="{X14}" xmlns:r="{REL}"><x14:slicerList><x14:slicer r:id="slices"/></x14:slicerList></ext>"#));
+    drawing.insert_str(drawing.len() - "</xdr:wsDr>".len(), anchors);
 }
 pub(super) fn attach_cache(cache: &mut String, id: u32) {
     cache.insert_str(cache.len()-"</pivotCacheDefinition>".len(),&format!(r#"<extLst><ext uri="{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}" xmlns:x14="{X14}"><x14:pivotCacheDefinition pivotCacheId="{id}"/></ext></extLst>"#));

@@ -1,0 +1,87 @@
+use super::*;
+const X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+const TS: &str = "http://schemas.microsoft.com/office/drawing/2012/timeslicer";
+
+use timeline::bounds;
+pub(super) fn filters(p: &Spec, cols: &[i32]) -> String {
+    if cols.is_empty() {
+        return String::new();
+    }
+    let mut xml = format!(r#"<filters count="{}">"#, cols.len());
+    for (i, c) in cols.iter().enumerate() {
+        let (a, b) = bounds(&p.timeline[c]).unwrap();
+        let lo = timeline::serial(&a).unwrap();
+        let hi = timeline::serial(&b).unwrap();
+        // Apply a range, never a list of the dates present when saving.
+        xml += &format!(
+            r#"<filter fld="{}" type="dateBetween" id="{}"><autoFilter><filterColumn colId="0"><customFilters and="1"><customFilter operator="greaterThanOrEqual" val="{lo}"/><customFilter operator="lessThan" val="{hi}"/></customFilters></filterColumn></autoFilter></filter>"#,
+            c - p.data.left,
+            i + 1
+        );
+    }
+    xml + "</filters>"
+}
+
+pub(super) fn write(
+    m: &Book,
+    s: u32,
+    p: &Spec,
+    cols: &[i32],
+    fields: &[Field],
+    parts: &mut Parts,
+    cache_id: u32,
+) {
+    if cols.is_empty() {
+        return;
+    }
+    let id = s + 1;
+    let mut controls = String::new();
+    let mut anchors = String::new();
+    for (i, &c) in cols.iter().enumerate() {
+        let field = &fields[(c - p.data.left) as usize];
+        let t = &p.timeline[&c];
+        let (a, b) = bounds(t).unwrap();
+        let first = &field.indices.first_key_value().unwrap().0[1..5];
+        let last = &field.indices.last_key_value().unwrap().0[1..5];
+        let lo = first.min(&a[..4]);
+        let hi = (last.parse::<u32>().unwrap() + 1)
+            .max(b[..4].parse::<u32>().unwrap() + u32::from(!b.ends_with("-01-01")));
+        let level = t.mode - 2;
+        let key = format!("NativeTimeline_Helion_{id}_{c}");
+        let name = format!("HelionTime{id}_{c}");
+        let tab = m.id(s);
+        let caption = xml(&value(m, p.sheet(m).unwrap(), p.data.top, c));
+        let n = parts.timeline_names.len() + 1;
+        let body = format!(
+            r#"<timelineCacheDefinition xmlns="{X15}" name="{key}" sourceName="{caption}"><pivotTables><pivotTable tabId="{tab}" name="HelionPivot{id}"/></pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="{cache_id}" filterType="dateBetween"><selection startDate="{a}T00:00:00" endDate="{b}T00:00:00"/><bounds startDate="{lo}-01-01T00:00:00" endDate="{hi}-01-01T00:00:00"/></state></timelineCacheDefinition>"#
+        );
+        slicers::add(
+            parts,
+            "_rels/workbook.xml",
+            &format!("timeCache{n}"),
+            "timelineCache",
+            &format!("timelineCaches/timelineCache{n}.xml"),
+            body,
+        );
+        parts.timeline_names.push(key.clone());
+        controls += &format!(
+            r#"<timeline name="{name}" cache="{key}" caption="{caption}" level="{level}" selectionLevel="{level}" scrollPosition="{a}T00:00:00"/>"#
+        );
+        let shape = 200000 + c;
+        let x = i64::from(p.width + 2) * 80 * 9525;
+        let y = 190500 + i * 1428750;
+        anchors += &format!(
+            r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/><xdr:ext cx="4572000" cy="1238250"/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:tsle="{TS}"><mc:Choice Requires="tsle"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{shape}" name="{name}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{TS}"><tsle:timeslicer xmlns:tsle="{TS}" name="{name}"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="{shape}" name="{name}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:absoluteAnchor>"#
+        );
+    }
+    slicers::add(
+        parts,
+        &format!("worksheets/_rels/sheet{id}.xml"),
+        "times",
+        "timeline",
+        &format!("../timelines/timeline{id}.xml"),
+        format!(r#"<timelines xmlns="{X15}">{controls}</timelines>"#),
+    );
+    slicers::draw(parts, id, &anchors);
+    parts.slicer_sheets.entry(s).or_default().push_str(&format!(r#"<ext uri="{{7E03D99C-DC04-49d9-9315-930204A7B6E9}}" xmlns:x15="{X15}" xmlns:r="{REL}"><x15:timelineRefs><x15:timelineRef r:id="times"/></x15:timelineRefs></ext>"#));
+}

@@ -21,6 +21,48 @@ struct Bins {
     lo: usize,
     hi: usize,
 }
+pub(super) fn bounds(t: &Period) -> Option<(String, String)> {
+    let begin = |k: &str| {
+        Some(match t.mode {
+            2 => format!("{k}-01-01"),
+            3 => format!(
+                "{}-{:02}-01",
+                k.get(..4)?,
+                k.get(6..)?
+                    .parse::<i32>()
+                    .ok()?
+                    .checked_mul(3)?
+                    .checked_sub(2)?
+            ),
+            4 => format!("{k}-01"),
+            _ => k.to_owned(),
+        })
+    };
+    let a = begin(&t.from)?;
+    let b = begin(&next_period(&t.to, t.mode)?)?;
+    if a.len() != 10 || b.len() != 10 || serial(&a)? >= serial(&b)? {
+        return None;
+    }
+    Some((a, b))
+}
+
+pub(super) fn serial(v: &str) -> Option<i32> {
+    use ironcalc::base::formatter::dates::date_to_serial_number;
+    if !v.get(..10)?.bytes().enumerate().all(|(i, x)| {
+        if i == 4 || i == 7 {
+            x == b'-'
+        } else {
+            x.is_ascii_digit()
+        }
+    }) {
+        return None;
+    }
+    let y = v.get(..4)?.parse().ok()?;
+    let m = v.get(5..7)?.parse().ok()?;
+    let d = v.get(8..10)?.parse().ok()?;
+    date_to_serial_number(d, m, y).ok()
+}
+
 // Keep empty calendar periods visible, but avoid allocating millions of
 // hourly bins when two observations are decades apart.
 fn next_period(key: &str, mode: usize) -> Option<String> {
@@ -502,7 +544,27 @@ fn calendar_range_survives_append_and_reload() {
     let report = |m: &Book| summarize(m, m.settings(1).unwrap().pivot.as_ref().unwrap()).unwrap();
     assert_eq!(report(&m).records, 5);
     paste(&mut m,0,10,1,"'2026-03-10 17:30\tSur\tSilla\t1\t50\t50\tEnviado\n'2026-05-15\tSur\tSilla\t1\t30\t30\tListo",9).unwrap();
-    m.record(1);
+    for r in 2..=11 {
+        let (date, sec) = dates::timestamp(&m, 0, r, 1).unwrap();
+        let serial = ironcalc::base::formatter::dates::date_to_serial_number(
+            date[8..].parse().unwrap(),
+            date[5..7].parse().unwrap(),
+            2026,
+        )
+        .unwrap();
+        m.set_user_input(
+            0,
+            r,
+            1,
+            &(serial as f64 + sec as f64 / 86400.)
+                .to_string()
+                .replace('.', ","),
+        )
+        .unwrap();
+    }
+    m.update_range_style(&area(0, 2, 1, 10, 1), "num_fmt", "yyyy-mm-dd hh:mm")
+        .unwrap();
+    m.record(12);
     assert_eq!(report(&m).records, 6);
     let data = encode(&m).unwrap();
     if let Some(path) = std::env::var_os("SHEETS_TIMELINE_SAMPLE") {
@@ -514,8 +576,42 @@ fn calendar_range_survives_append_and_reload() {
     assert_eq!((d.lo, d.hi), (1, 3));
     assert_eq!(d.counts, vec![1, 2, 1, 3, 1, 1, 1]);
     assert_eq!(report(&copy).records, 6);
-    let native = decode(&super::tests::native_only(data)).unwrap();
+    let mut native = decode(&super::tests::native_only(data)).unwrap();
     assert_eq!(report(&native).records, 6);
+    let p = native.settings(1).unwrap().pivot.as_ref().unwrap();
+    assert_eq!(p.timeline[&1].to, "2026-04");
+    assert_eq!(p.timeline[&1].from, "2026-02");
+    assert_eq!(p.data.bottom, 11);
+    native.set_selected_sheet(0).unwrap();
+    paste(
+        &mut native,
+        0,
+        12,
+        1,
+        "46100\tSur\tSilla\t1\t25\t25\tListo\n46250\tSur\tSilla\t1\t80\t80\tListo",
+        9,
+    )
+    .unwrap();
+    native
+        .update_range_style(&area(0, 12, 1, 2, 1), "num_fmt", "yyyy-mm-dd")
+        .unwrap();
+    native.record(2);
+    assert_eq!(
+        native
+            .settings(1)
+            .unwrap()
+            .pivot
+            .as_ref()
+            .unwrap()
+            .data
+            .bottom,
+        13
+    );
+    assert_eq!(report(&native).records, 7);
+    assert_eq!(
+        report(&decode(&encode(&native).unwrap()).unwrap()).records,
+        7
+    );
     m.travel(true).unwrap();
     assert_eq!(report(&m).records, 5);
 }
