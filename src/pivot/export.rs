@@ -35,83 +35,140 @@ fn part(parts: &mut Parts, path: String, kind: &str, body: String) {
 }
 pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
     let mut caches = String::new();
-    for s in 0..m.get_worksheets_properties().len() as u32 {
+    let mut exports = BTreeMap::new();
+    let mut members = BTreeMap::<u32, Vec<u32>>::new();
+    for s in 0..m.get_model().workbook.worksheets.len() as u32 {
         let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
             continue;
         };
-        let id = s + 1;
-        let Some((mut table, cache, records)) = serialize(m, s, p, parts) else {
+        let Some(out) = serialize(m, s, p) else {
             continue;
         };
-        if let Some(charts) = parts.pivot_charts.get(&s) {
-            let mut formats = String::new();
-            for (fmt, path) in charts {
-                let xml = parts.files.get_mut(path).expect("registered chart part");
-                let book = validation::xml(filename);
-                let sheet = validation::xml(&m.get_worksheets_properties()[s as usize].name);
-                let source = format!(
-                    r#"<c:pivotSource><c:name>[{book}]{sheet}!HelionPivot{id}</c:name><c:fmtId val="{fmt}"/></c:pivotSource><c:chart>"#
-                );
-                *xml=xml.replacen("<c:chart>",&source,1).replacen("<c:plotArea>",r#"<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts><c:plotArea>"#,1);
-                formats += &format!(
-                    r#"<chartFormat chart="{fmt}" format="0" series="1"><pivotArea type="all"/></chartFormat>"#
-                );
+        // A cache can only be shared when the physical source, grouping and
+        // calculated field definitions agree. Filters belong to each table.
+        let owner = if p.shared.is_empty() {
+            s
+        } else {
+            members
+                .keys()
+                .copied()
+                .find(|&other| {
+                    let q = m.settings(other).unwrap().pivot.as_ref().unwrap();
+                    let prior: &Export = &exports[&other];
+                    p.data == q.data
+                        && p.source == q.source
+                        && p.shared == q.shared
+                        && out.cache == prior.cache
+                        && out.records == prior.records
+                })
+                .unwrap_or(s)
+        };
+        members.entry(owner).or_default().push(s);
+        exports.insert(s, out);
+    }
+    for (owner, sheets) in members {
+        let cache_id = owner + 1;
+        for &s in &sheets {
+            let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
+                continue;
+            };
+            let id = s + 1;
+            let Export {
+                mut table,
+                mut cache,
+                records,
+                fields,
+            } = exports.remove(&s).unwrap();
+            table = table.replacen(
+                &format!(r#"cacheId="{id}""#),
+                &format!(r#"cacheId="{cache_id}""#),
+                1,
+            );
+            slicers::write(m, s, p, &fields, parts, &sheets);
+            if s == owner
+                && sheets.iter().any(|&i| {
+                    m.settings(i)
+                        .unwrap()
+                        .pivot
+                        .as_ref()
+                        .is_some_and(|q| !q.floating.is_empty())
+                })
+            {
+                slicers::attach_cache(&mut cache, cache_id);
             }
-            table = table.replace(
+            if let Some(charts) = parts.pivot_charts.get(&s) {
+                let mut formats = String::new();
+                for (fmt, path) in charts {
+                    let xml = parts.files.get_mut(path).expect("registered chart part");
+                    let book = validation::xml(filename);
+                    let sheet = validation::xml(&m.get_worksheets_properties()[s as usize].name);
+                    let source = format!(
+                        r#"<c:pivotSource><c:name>[{book}]{sheet}!HelionPivot{id}</c:name><c:fmtId val="{fmt}"/></c:pivotSource><c:chart>"#
+                    );
+                    *xml=xml.replacen("<c:chart>",&source,1).replacen("<c:plotArea>",r#"<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts><c:plotArea>"#,1);
+                    formats += &format!(
+                        r#"<chartFormat chart="{fmt}" format="0" series="1"><pivotArea type="all"/></chartFormat>"#
+                    );
+                }
+                table = table.replace(
                 "</pivotTableDefinition>",
                 &format!(
                     r#"<chartFormats count="{}">{formats}</chartFormats></pivotTableDefinition>"#,
                     charts.len()
                 ),
             );
+            }
+            link(
+                parts,
+                format!("xl/worksheets/_rels/sheet{id}.xml.rels"),
+                "pivot",
+                "pivotTable",
+                &format!("../pivotTables/pivotTable{id}.xml"),
+            );
+            link(
+                parts,
+                format!("xl/pivotTables/_rels/pivotTable{id}.xml.rels"),
+                "cache",
+                "pivotCacheDefinition",
+                &format!("../pivotCache/pivotCacheDefinition{cache_id}.xml"),
+            );
+            part(
+                parts,
+                format!("xl/pivotTables/pivotTable{id}.xml"),
+                "pivotTable",
+                table,
+            );
+            if owner != s {
+                continue;
+            }
+            caches += &format!(r#"<pivotCache cacheId="{id}" r:id="pivot{id}"/>"#);
+            link(
+                parts,
+                "xl/_rels/workbook.xml.rels".into(),
+                &format!("pivot{id}"),
+                "pivotCacheDefinition",
+                &format!("pivotCache/pivotCacheDefinition{id}.xml"),
+            );
+            link(
+                parts,
+                format!("xl/pivotCache/_rels/pivotCacheDefinition{id}.xml.rels"),
+                "records",
+                "pivotCacheRecords",
+                &format!("pivotCacheRecords{id}.xml"),
+            );
+            part(
+                parts,
+                format!("xl/pivotCache/pivotCacheDefinition{id}.xml"),
+                "pivotCacheDefinition",
+                cache,
+            );
+            part(
+                parts,
+                format!("xl/pivotCache/pivotCacheRecords{id}.xml"),
+                "pivotCacheRecords",
+                records,
+            );
         }
-        caches += &format!(r#"<pivotCache cacheId="{id}" r:id="pivot{id}"/>"#);
-        link(
-            parts,
-            "xl/_rels/workbook.xml.rels".into(),
-            &format!("pivot{id}"),
-            "pivotCacheDefinition",
-            &format!("pivotCache/pivotCacheDefinition{id}.xml"),
-        );
-        link(
-            parts,
-            format!("xl/worksheets/_rels/sheet{id}.xml.rels"),
-            "pivot",
-            "pivotTable",
-            &format!("../pivotTables/pivotTable{id}.xml"),
-        );
-        link(
-            parts,
-            format!("xl/pivotTables/_rels/pivotTable{id}.xml.rels"),
-            "cache",
-            "pivotCacheDefinition",
-            &format!("../pivotCache/pivotCacheDefinition{id}.xml"),
-        );
-        link(
-            parts,
-            format!("xl/pivotCache/_rels/pivotCacheDefinition{id}.xml.rels"),
-            "records",
-            "pivotCacheRecords",
-            &format!("pivotCacheRecords{id}.xml"),
-        );
-        part(
-            parts,
-            format!("xl/pivotTables/pivotTable{id}.xml"),
-            "pivotTable",
-            table,
-        );
-        part(
-            parts,
-            format!("xl/pivotCache/pivotCacheDefinition{id}.xml"),
-            "pivotCacheDefinition",
-            cache,
-        );
-        part(
-            parts,
-            format!("xl/pivotCache/pivotCacheRecords{id}.xml"),
-            "pivotCacheRecords",
-            records,
-        );
     }
     if caches.is_empty() {
         caches
@@ -163,22 +220,28 @@ impl Field {
         )
     }
 }
-fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<(String, String, String)> {
+struct Export {
+    table: String,
+    cache: String,
+    records: String,
+    fields: Vec<Field>,
+}
+fn serialize(m: &Book, s: u32, p: &Spec) -> Option<Export> {
     if !p.valid() || p.height < 2 || p.width < 2 {
         return None;
     }
     let source = p.sheet(m).ok()?;
     let dates = dates::axes(m, source, p);
-    // Text dates, partial days and blanks cannot be reliably refreshed as Excel date groups.
+    // Text dates and blanks cannot be reliably refreshed as Excel date groups.
     let whole_dates = |col| {
         (p.data.top + 1..=p.data.bottom).all(|r| {
             matches!(m.get_model().get_cell_value_by_index(source,r,col),
-            Ok(CellValue::Number(v)) if v.fract()==0. && v!=60.)
+            Ok(CellValue::Number(v)) if v.floor()!=60.)
         })
     };
     let native = dates
         .iter()
-        .filter(|&(&col, _)| whole_dates(col))
+        .filter(|&(&col, &mode)| mode <= 4 && whole_dates(col))
         .map(|(&c, &mode)| (c, mode))
         .collect::<BTreeMap<_, _>>();
     let refresh = u8::from(native.len() == dates.len());
@@ -232,7 +295,17 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<(String, S
                     return None;
                 };
                 let date = ironcalc::base::formatter::dates::from_excel_date(serial as i64).ok()?;
-                fields[ix(c)].add(format!("d{date}T00:00:00"), &v, hidden)
+                let sec = ((serial.fract() * 86400.).round() as u32).min(86399);
+                fields[ix(c)].add(
+                    format!(
+                        "d{date}T{:02}:{:02}:{:02}",
+                        sec / 3600,
+                        sec / 60 % 60,
+                        sec % 60
+                    ),
+                    &v,
+                    hidden,
+                )
             } else if dates.contains_key(&c) && !v.is_empty() {
                 let bucket = dates::label(&dates, m, source, r, c);
                 fields[ix(c)].add(format!("s{bucket}"), &bucket, hidden)
@@ -509,6 +582,10 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<(String, S
         );
     }
     table += "</dataFields></pivotTableDefinition>";
-    slicers::write(m, s, p, &fields, parts, &mut cache);
-    Some((table, cache, records))
+    Some(Export {
+        table,
+        cache,
+        records,
+        fields,
+    })
 }

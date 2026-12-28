@@ -58,8 +58,44 @@ impl Ui {
             .iter()
             .find(|c| c.pivot.is_some())
             .cloned();
+        let connected = peers(&m, &p);
+        let share = gtk::CheckButton::with_label(tr("Compartir con el mismo origen"));
+        share.set_visible(connected.len() > 1 || !p.shared.is_empty());
+        share.set_tooltip_text(Some(
+            &connected
+                .iter()
+                .map(|&i| m.get_model().workbook.worksheets[i as usize].name.as_str())
+                .collect::<Vec<_>>()
+                .join(" · "),
+        ));
+        side.append(&share);
+        share.set_active(p.shared.contains(&(b.left + field.selected() as i32)));
         drop(m);
         let state = Rc::new(RefCell::new(p));
+        share.connect_toggled({
+            let state = state.clone();
+            let field = field.downgrade();
+            move |btn| {
+                if let Some(field) = field.upgrade() {
+                    let c = b.left + field.selected() as i32;
+                    if btn.is_active() {
+                        state.borrow_mut().shared.insert(c);
+                    } else {
+                        state.borrow_mut().shared.remove(&c);
+                    }
+                }
+            }
+        });
+        field.connect_selected_notify({
+            let state = state.clone();
+            move |f| {
+                let checked = state
+                    .borrow()
+                    .shared
+                    .contains(&(b.left + f.selected() as i32));
+                share.set_active(checked);
+            }
+        });
         let update = {
             let state = state.clone();
             let u = self.clone();

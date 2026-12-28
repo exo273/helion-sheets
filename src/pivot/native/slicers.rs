@@ -17,7 +17,7 @@ fn position(n: Node) -> Option<Pos> {
     Some((cell("col", 64)?, cell("row", 20)?))
 }
 
-// Read local, single-pivot tabular slicers. Shared dashboard caches and
+// Read local tabular slicers. External dashboard caches and
 // timelines cannot be represented by independent per-sheet filters.
 pub(super) fn load(
     m: &Book,
@@ -55,9 +55,7 @@ pub(super) fn load(
             }
         }
     }
-    if controls.is_empty() {
-        return None;
-    }
+
     let src = p.sheet(m).ok()?;
     for (kind, path) in parts("xl/workbook.xml", read) {
         if kind != "slicerCache" || p.floating.len() >= 6 {
@@ -66,16 +64,16 @@ pub(super) fn load(
         let text = read(&path).ok()?;
         let doc = Document::parse(&text).ok()?;
         let root = doc.root_element();
-        let Some(name) = root.attribute("name").and_then(|n| controls.get(n)) else {
-            continue;
-        };
-        let mut tables = doc.descendants().filter(|t| t.has_tag_name("pivotTable"));
-        let pt = tables.next()?;
-        if tables.next().is_some()
-            || pt.attribute("name") != Some(title)
-            || index(pt, "tabId")?
-                != m.get_model().workbook.worksheets[s as usize].sheet_id as usize
-        {
+        let name = root.attribute("name").and_then(|n| controls.get(n));
+        let tables = doc
+            .descendants()
+            .filter(|t| t.has_tag_name("pivotTable"))
+            .collect::<Vec<_>>();
+        if !tables.iter().any(|t| {
+            t.attribute("name") == Some(title)
+                && index(*t, "tabId")
+                    == Some(m.get_model().workbook.worksheets[s as usize].sheet_id as usize)
+        }) {
             continue;
         }
         let Some(tab) = doc
@@ -120,6 +118,12 @@ pub(super) fn load(
             p.slices.insert(col, labels);
             p.excluded.remove(&col);
         }
+        if tables.len() > 1 {
+            p.shared.insert(col);
+        }
+        let Some(name) = name else {
+            continue;
+        };
         let pos = positions
             .get(name)
             .copied()

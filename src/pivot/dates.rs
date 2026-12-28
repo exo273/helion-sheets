@@ -1,9 +1,42 @@
 use super::*;
 use ironcalc::base::formatter::dates::{date_to_serial_number, from_excel_date};
-pub(super) const MODES: [&str; 5] = ["Automático", "Sin agrupar", "Años", "Trimestres", "Meses"];
+pub(super) const MODES: [&str; 7] = [
+    "Automático",
+    "Sin agrupar",
+    "Años",
+    "Trimestres",
+    "Meses",
+    "Días",
+    "Horas",
+];
 type Axes = BTreeMap<i32, usize>;
 
-fn month(m: &Book, s: u32, r: i32, c: i32) -> Option<i32> {
+fn text_date(input: &str) -> Option<f64> {
+    let t = input.trim();
+    let (date, time) = t.split_once(['T', ' ']).unwrap_or((t, "00:00"));
+    let fields = date.split(['-', '/', '.']).collect::<Vec<_>>();
+    let [a, b, c] = fields.as_slice() else {
+        return None;
+    };
+    let (year, day) = if a.len() == 4 {
+        (a, c)
+    } else if c.len() == 4 {
+        (c, a)
+    } else {
+        return None;
+    };
+    let serial =
+        date_to_serial_number(day.parse().ok()?, b.parse().ok()?, year.parse().ok()?).ok()?;
+    let mut parts = time.trim().split(':');
+    let hour = parts.next()?.parse::<u32>().ok()?;
+    let min = parts.next()?.parse::<u32>().ok()?;
+    let sec = parts.next().unwrap_or("0").parse::<f64>().ok()?;
+    if parts.next().is_some() || hour >= 24 || min >= 60 || !(0.0..60.).contains(&sec) {
+        return None;
+    }
+    Some(serial as f64 + ((hour * 60 + min) as f64 * 60. + sec) / 86400.)
+}
+fn timestamp(m: &Book, s: u32, r: i32, c: i32) -> Option<(String, u32)> {
     let serial = match m.get_model().get_cell_value_by_index(s, r, c).ok()? {
         CellValue::Number(n) => {
             let fmt = m.get_cell_style(s, r, c).ok()?.num_fmt;
@@ -23,21 +56,15 @@ fn month(m: &Book, s: u32, r: i32, c: i32) -> Option<i32> {
                     _ => {}
                 }
             }
-            n.floor() as i64
+            n
         }
-        CellValue::String(t)
-            if t.len() == 10 && t.is_ascii() && &t[4..5] == "-" && &t[7..8] == "-" =>
-        {
-            date_to_serial_number(
-                t[8..].parse().ok()?,
-                t[5..7].parse().ok()?,
-                t[..4].parse().ok()?,
-            )
-            .ok()? as i64
-        }
+        CellValue::String(t) => text_date(&t)?,
         _ => return None,
     };
-    let dt = from_excel_date(serial).ok()?.to_string();
+    let dt = from_excel_date(serial.floor() as i64).ok()?.to_string();
+    Some((dt, ((serial.fract() * 86400. + 0.00001) as u32).min(86399)))
+}
+fn month(dt: &str) -> Option<i32> {
     Some(dt[..4].parse::<i32>().ok()? * 12 + dt[5..7].parse::<i32>().ok()? - 1)
 }
 pub(super) fn axes(m: &Book, s: u32, p: &Spec) -> Axes {
@@ -50,10 +77,10 @@ pub(super) fn axes(m: &Book, s: u32, p: &Spec) -> Axes {
         .filter_map(|c| {
             let (mut low, mut high) = (i32::MAX, i32::MIN);
             for r in p.data.top + 1..=p.data.bottom {
-                if let Some(n) = month(m, s, r, c) {
+                if let Some(n) = timestamp(m, s, r, c).and_then(|(dt, _)| month(&dt)) {
                     low = low.min(n);
                     high = high.max(n);
-                } else if !value(m, s, r, c).is_empty() {
+                } else if p.date_mode == 0 && !value(m, s, r, c).trim().is_empty() {
                     return None;
                 }
             }
@@ -76,17 +103,68 @@ pub(super) fn axes(m: &Book, s: u32, p: &Spec) -> Axes {
 }
 pub(super) fn label(a: &Axes, m: &Book, s: u32, r: i32, c: i32) -> String {
     if let Some(mode) = a.get(&c)
-        && let Some(n) = month(m, s, r, c)
+        && let Some((dt, sec)) = timestamp(m, s, r, c)
+        && let Some(n) = month(&dt)
     {
         let year = n / 12;
         return match mode {
             2 => year.to_string(),
             3 => format!("{year} T{}", n % 12 / 3 + 1),
+            5 => dt,
+            6 => format!("{dt} {:02}:00", sec / 3600),
             _ => format!("{year}-{:02}", n % 12 + 1),
         };
     }
-    value(m, s, r, c)
+    let raw = value(m, s, r, c);
+    if a.contains_key(&c) && raw.trim().is_empty() {
+        String::new()
+    } else {
+        raw
+    }
 }
+#[test]
+fn mixed_hours_and_blanks() {
+    assert!(text_date("31/02/2024").is_none());
+    assert!(text_date("2024-03-01 24:00").is_none());
+    let mut m = orders().unwrap();
+    let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
+    p.row = 1;
+    p.column = None;
+    p.date_mode = 6;
+    for (r, v) in [
+        "'2024-02-29T13:55:00",
+        "'29/02/2024 13:00",
+        "'29.02.2024 14:00",
+        "",
+        "",
+        "'2024-03-01",
+        "Pendiente",
+        "45351.55",
+    ]
+    .iter()
+    .enumerate()
+    {
+        m.set_user_input(0, r as i32 + 2, 1, v).unwrap();
+    }
+    m.update_range_style(&area(0, 9, 1, 1, 1), "num_fmt", "yyyy-mm-dd hh:mm")
+        .unwrap();
+    let r = summarize(&m, &p).unwrap();
+    assert_eq!(r.records, 8);
+    assert!(r.rows.iter().any(|(label, _)| label == "Pendiente"));
+    assert!(r.rows.iter().any(|(label, _)| label == group("")));
+    assert!(
+        r.rows
+            .iter()
+            .any(|(label, v)| label == "2024-02-29 13:00" && v[0].unwrap() >= 546.)
+    );
+    assert_eq!(r.rows.last().unwrap().1[0], Some(3260.));
+    let sheet = publish(&mut m, p, None).unwrap();
+    let copy = decode(&encode(&m).unwrap()).unwrap();
+    let q = copy.settings(sheet).unwrap().pivot.as_ref().unwrap();
+    assert_eq!(q.date_mode, 6);
+    assert_eq!(summarize(&copy, q).unwrap().rows, r.rows);
+}
+
 #[test]
 fn time_buckets() {
     let mut m = orders().unwrap();
@@ -157,7 +235,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC16-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC17-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();

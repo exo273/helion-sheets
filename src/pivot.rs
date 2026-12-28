@@ -69,6 +69,8 @@ pub struct Spec {
     #[serde(default)]
     floating: BTreeMap<i32, (i32, i32)>,
     #[serde(default)]
+    shared: BTreeSet<i32>,
+    #[serde(default)]
     date_mode: usize,
     filter: Option<(i32, String)>,
     visible: bool,
@@ -174,6 +176,7 @@ impl Spec {
             && self.show < SHOW.len()
             && self.sort < ORDER.len()
             && self.date_mode < dates::MODES.len()
+            && self.shared.iter().all(|c| field(*c))
             && self.floating.len() <= 6
             && self.floating.keys().all(|c| field(*c))
             && field(self.row)
@@ -233,6 +236,11 @@ impl Spec {
                     return false;
                 }
                 self.slices.insert(c, set);
+            }
+            for mut c in std::mem::take(&mut self.shared) {
+                if shift(&mut c) {
+                    self.shared.insert(c);
+                }
             }
             for (mut c, pos) in std::mem::take(&mut self.floating) {
                 if shift(&mut c) {
@@ -327,6 +335,7 @@ impl Spec {
             sort: 0,
             slices: BTreeMap::new(),
             floating: BTreeMap::new(),
+            shared: BTreeSet::new(),
             date_mode: 0,
             filter: None,
             visible: true,
@@ -799,7 +808,96 @@ impl Summary {
         String::from_utf8(w.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }
+fn peers(m: &Book, p: &Spec) -> Vec<u32> {
+    (0..m.get_model().workbook.worksheets.len() as u32)
+        .filter(|&s| {
+            m.settings(s)
+                .and_then(|d| d.pivot.as_ref())
+                .is_some_and(|q| q.source == p.source && q.data == p.data)
+        })
+        .collect()
+}
+
 fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
+    let active = m.get_selected_sheet();
+    let mut ops = 0;
+    let others = peers(m, &p);
+    if target.is_none() {
+        for &s in &others {
+            let q = m.settings(s).unwrap().pivot.as_ref().unwrap();
+            for &c in &q.shared {
+                p.shared.insert(c);
+                p.copy_filter(q, c);
+            }
+        }
+    }
+    let mut jobs = vec![];
+    if let Some(s) = target
+        && let Some(before) = m.settings(s).and_then(|d| d.pivot.as_ref())
+    {
+        let affected = p.shared.union(&before.shared).copied().collect::<Vec<_>>();
+        if !affected.is_empty() {
+            for other in others.into_iter().filter(|&v| v != s) {
+                let mut q = m.settings(other).unwrap().pivot.clone().unwrap();
+                for &c in &affected {
+                    if p.shared.contains(&c) {
+                        q.shared.insert(c);
+                        q.copy_filter(&p, c);
+                    } else {
+                        q.shared.remove(&c);
+                    }
+                }
+                jobs.push((other, q));
+            }
+        }
+    }
+    // Check every dependent range before changing cells or the undo stack.
+    for (sheet, draft) in &jobs {
+        publish_one(m, draft.clone(), Some(*sheet), &mut ops, true)?;
+    }
+    let mut backups = Vec::new();
+    if let Some(s) = target
+        && !jobs.is_empty()
+    {
+        backups.push((s, m.settings(s).unwrap().clone()));
+    }
+    let id = publish_one(m, p, target, &mut ops, false)?;
+    for (other, q) in jobs {
+        backups.push((other, m.settings(other).unwrap().clone()));
+        let result = m
+            .set_selected_sheet(other)
+            .and_then(|_| publish_one(m, q, Some(other), &mut ops, false));
+        m.set_selected_sheet(active)?;
+        if let Err(e) = result {
+            for _ in 0..ops {
+                m.undo()?;
+            }
+            for (s, d) in backups {
+                *m.settings_mut(s) = d;
+            }
+            m.set_selected_sheet(active)?;
+            return Err(e);
+        }
+    }
+    m.record(ops);
+    Ok(id)
+}
+impl Spec {
+    fn copy_filter(&mut self, from: &Self, c: i32) {
+        if let Some(set) = from.slices.get(&c) {
+            self.slices.insert(c, set.clone());
+        } else {
+            self.slices.remove(&c);
+        }
+    }
+}
+fn publish_one(
+    m: &mut Book,
+    mut p: Spec,
+    target: Option<u32>,
+    total: &mut usize,
+    check_only: bool,
+) -> Res<u32> {
     let result = summarize(m, &p)?;
     p.extra_header &= p.column.is_some();
     let extra = if p.extra_header {
@@ -817,7 +915,11 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
     let headers = 1 + i32::from(p.extra_header);
     let h = result.rows.len() as i32 + headers;
     let w = result.headings.len() as i32;
-    let active = m.get_selected_sheet();
+    let active = if check_only {
+        target.unwrap()
+    } else {
+        m.get_selected_sheet()
+    };
     let (dr, dc) = p.offset;
     let a = area(target.unwrap_or(active), dr + 1, dc + 1, h, w);
     check(&a)?;
@@ -888,6 +990,9 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
             }
         }
     }
+    if check_only {
+        return Ok(active);
+    }
     let mut ops = 0;
     let applied = (|| -> Res<u32> {
         if target.is_none() {
@@ -938,7 +1043,7 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
     })();
     match applied {
         Ok(s) => {
-            m.record(ops);
+            *total += ops;
             Ok(s)
         }
         Err(e) => {
@@ -1659,6 +1764,56 @@ mod tests {
         p.op = 0;
         p.filter = Some((7, "Pendiente".into()));
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn shared_filters_roundtrip_and_rollback() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.column = None;
+        let first = publish(&mut m, p.clone(), None).unwrap();
+        p.row = 3;
+        let second = publish(&mut m, p, None).unwrap();
+        m.set_selected_sheet(first).unwrap();
+        let get = |book: &Book, s| book.settings(s).unwrap().pivot.clone().unwrap();
+        let mut p = get(&m, first);
+        p.shared.insert(7);
+        p.floating.insert(7, (540, 36));
+        p.slices.insert(7, BTreeSet::from(["Enviado".to_string()]));
+        publish(&mut m, p, Some(first)).unwrap();
+        assert_eq!(m.get_selected_sheet(), first);
+        assert_eq!(get(&m, second).slices, get(&m, first).slices);
+        assert_eq!(get(&m, second).height, 4);
+        m.travel(true).unwrap();
+        assert_eq!(get(&m, second).height, 6);
+        assert!(get(&m, first).shared.is_empty());
+        m.travel(false).unwrap();
+        assert_eq!(get(&m, second).height, 4);
+        let data = encode_named(&m, "Helion-Sheets-RC17-Compartido.xlsx").unwrap();
+        if let Some(path) = std::env::var_os("SHEETS_SHARED_SAMPLE") {
+            std::fs::write(path, &data).unwrap();
+        }
+        for bytes in [data.clone(), native_only(data)] {
+            let mut copy = decode(&bytes).unwrap();
+            copy.set_selected_sheet(first).unwrap();
+            let mut p = get(&copy, first);
+            assert!(p.shared.contains(&7));
+            assert!(get(&copy, second).shared.contains(&7));
+            p.slices.clear();
+            copy.set_user_input(second, 5, 1, "Reserva").unwrap();
+            let prior = value(&copy, first, 2, 2);
+            assert!(publish(&mut copy, p.clone(), Some(first)).is_err());
+            assert_eq!(value(&copy, first, 2, 2), prior);
+            assert_eq!(value(&copy, second, 5, 1), "Reserva");
+            assert!(!get(&copy, first).slices.is_empty());
+            copy.range_clear_all(&area(second, 5, 1, 1, 1)).unwrap();
+            assert_eq!(copy.get_cell_content(first, 5, 1).unwrap(), "");
+            assert_eq!(copy.get_cell_content(second, 5, 1).unwrap(), "");
+            publish(&mut copy, p, Some(first)).unwrap();
+            for s in [first, second] {
+                assert_eq!(get(&copy, s).height, if s == first { 5 } else { 6 });
+                assert_eq!(summarize(&copy, &get(&copy, s)).unwrap().records, 8);
+            }
+        }
     }
     #[test]
     fn two_native_slicers_without_chart() {

@@ -553,7 +553,10 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
                     .is_some_and(|id| id.starts_with("pivot"))
                 })
                 .count()
-                == own
+                == wb
+                    .descendants()
+                    .filter(|n| n.has_tag_name("pivotCache"))
+                    .count()
         {
             m.compatibility
                 .retain(|t| *t != "Tablas dinámicas nativas de Excel");
@@ -563,14 +566,15 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
                 .map(crate::pivot::Spec::panel_count)
                 .sum::<usize>();
             if pinned > 0
-                && pinned == native_slicers
+                && pinned >= native_slicers
+                && native_slicers > 0
                 && wb
                     .descendants()
                     .filter(|n| n.has_tag_name("slicerCache"))
                     .filter_map(|n| n.attributes().find(|a| a.name() == "id"))
                     .filter(|v| v.value().starts_with("sliceCache"))
                     .count()
-                    == pinned
+                    == native_slicers
             {
                 m.compatibility.retain(|t| *t != "Segmentaciones de datos");
             }
