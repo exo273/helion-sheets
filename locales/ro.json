@@ -1,4 +1,8 @@
 {
+  "Separadores": "Separatoare",
+  "Coma decimal": "Virgulă zecimală",
+  "Punto decimal": "Punct zecimal",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Recalculează conversiile de text, numere și monedă în tot registrul.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Deschide un fișier de cod sau un registru cu macrocomenzi.",
   "Abrir": "Deschide",
   "Abrir código…": "Deschide codul…",

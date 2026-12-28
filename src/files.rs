@@ -153,7 +153,12 @@ pub fn start(
                         now.elapsed().as_secs_f64()
                     ));
                     drop(book);
-                    recovery::offer(&u);
+                    let warning = u.book.borrow_mut().number_warning.take();
+                    if warning.is_some() {
+                        u.number_dialog(warning)
+                    } else {
+                        recovery::offer(&u);
+                    }
                 }
             }
             Err(e) => {

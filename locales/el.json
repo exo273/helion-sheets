@@ -1,4 +1,8 @@
 {
+  "Separadores": "Διαχωριστικά",
+  "Coma decimal": "Δεκαδικό κόμμα",
+  "Punto decimal": "Δεκαδική τελεία",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Επανυπολογίζει τις μετατροπές κειμένου, αριθμών και νομισμάτων σε όλο το βιβλίο.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Ανοίξτε ένα αρχείο κώδικα ή ένα βιβλίο με μακροεντολές.",
   "Abrir": "Άνοιγμα",
   "Abrir código…": "Άνοιγμα κώδικα…",

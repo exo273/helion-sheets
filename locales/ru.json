@@ -1,4 +1,8 @@
 {
+  "Separadores": "Разделители",
+  "Coma decimal": "Десятичная запятая",
+  "Punto decimal": "Десятичная точка",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Пересчитывает преобразования текста, чисел и валют во всей книге.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Откройте файл кода или книгу с макросами.",
   "Abrir": "Открыть",
   "Abrir código…": "Открыть код…",

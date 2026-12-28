@@ -1,4 +1,8 @@
 {
+  "Separadores": "Scheidingstekens",
+  "Coma decimal": "Decimale komma",
+  "Punto decimal": "Decimale punt",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Herbereken tekst-, getal- en valutaconversies in de hele werkmap.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Open een codebestand of een werkmap met macro’s.",
   "Abrir": "Open",
   "Abrir código…": "Code openen…",

@@ -6,6 +6,7 @@ fn compare_books() {
     let path = std::env::var("SHEETS_AUDIT").unwrap();
     let mut compared = 0;
     let mut failures = 0;
+    let mut discrepancies = 0;
     for entry in fs::read_dir(path).unwrap().flatten() {
         let path = entry.path();
         if !matches!(
@@ -16,7 +17,7 @@ fn compare_books() {
         }
         let name = path.file_name().unwrap().to_string_lossy();
         let data = fs::read(&path).unwrap();
-        let m = match decode(&data) {
+        let mut m = match decode(&data) {
             Ok(m) => m,
             Err(e) => {
                 failures += 1;
@@ -24,6 +25,10 @@ fn compare_books() {
                 continue;
             }
         };
+        if std::env::var_os("SHEETS_AUDIT_US").is_some() {
+            m.set_us_text_numbers(true);
+            m.refilter();
+        }
         let m = if std::env::var_os("SHEETS_ROUNDTRIP").is_some() {
             decode(&encode(&m).unwrap()).unwrap()
         } else {
@@ -118,6 +123,7 @@ fn compare_books() {
             }
         }
         compared += total;
+        discrepancies += bad;
         println!(
             "BOOK {name} {total} {bad} {links} {}",
             m.macros
@@ -128,4 +134,10 @@ fn compare_books() {
     }
     assert!(compared > 0);
     assert_eq!(failures, 0);
+    if std::env::var_os("SHEETS_AUDIT_STRICT").is_some() {
+        assert_eq!(
+            discrepancies, 0,
+            "Formula results differ from workbook caches"
+        );
+    }
 }

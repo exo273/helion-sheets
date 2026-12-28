@@ -1,4 +1,8 @@
 {
+  "Separadores": "Роздільники",
+  "Coma decimal": "Десяткова кома",
+  "Punto decimal": "Десяткова крапка",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Перераховує перетворення тексту, чисел і валют у всій книзі.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Відкрийте файл коду або книгу з макросами.",
   "Abrir": "Відкрито",
   "Abrir código…": "Відкрити код…",

@@ -173,15 +173,18 @@ pub struct Settings {
 }
 type Meta = Arc<BTreeMap<u32, Settings>>;
 struct Step {
+    us_numbers: bool,
     ops: usize,
     meta: Meta,
 }
 pub struct Book {
+    pub number_warning: Option<String>,
     pub compatibility: Vec<&'static str>,
     pub macros: Option<crate::macros::Project>,
     inner: UserModel<'static>,
     meta: Meta,
     previous: Meta,
+    previous_us_numbers: bool,
     undo_stack: Vec<Step>,
     redo_stack: Vec<Step>,
     pub hidden: BTreeSet<i32>,
@@ -203,8 +206,10 @@ impl Book {
         Self {
             inner,
             compatibility: Vec::new(),
+            number_warning: None,
             macros: None,
             previous: meta.clone(),
+            previous_us_numbers: false,
             meta,
             undo_stack: vec![],
             redo_stack: vec![],
@@ -215,12 +220,17 @@ impl Book {
     pub fn snapshot(&self) -> impl FnOnce() -> Res<Vec<u8>> + Send + 'static {
         let workbook = self.get_model().workbook.clone();
         let meta = self.meta.clone();
+        let us = self.us_text_numbers();
         move || {
             let mut copy = Book::new(UserModel::from_model(ironcalc::base::Model::from_workbook(
                 workbook, "es",
             )?));
             copy.meta = meta;
-            copy.evaluate();
+            if us {
+                copy.set_us_text_numbers(true)
+            } else {
+                copy.evaluate()
+            }
             copy.refilter();
             encode(&copy)
         }
@@ -290,12 +300,14 @@ impl Book {
     }
     pub fn loaded(&mut self) {
         self.previous = self.meta.clone();
+        self.previous_us_numbers = self.us_text_numbers();
     }
     pub fn record(&mut self, ops: usize) {
         self.inner.flush_send_queue();
         self.undo_stack.push(Step {
             ops,
             meta: self.previous.clone(),
+            us_numbers: self.previous_us_numbers,
         });
         self.loaded();
         self.redo_stack.clear();
@@ -327,6 +339,7 @@ impl Book {
         let other = Step {
             ops: step.ops,
             meta: self.meta.clone(),
+            us_numbers: self.us_text_numbers(),
         };
         if back {
             self.redo_stack.push(other)
@@ -334,6 +347,7 @@ impl Book {
             self.undo_stack.push(other)
         }
         self.meta = step.meta;
+        self.set_us_text_numbers(step.us_numbers);
         self.loaded();
         self.refilter();
         Ok(())

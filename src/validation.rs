@@ -199,7 +199,7 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
 }
 pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     let sheets = m.get_worksheets_properties().len() as u32;
-    if !(0..sheets).any(|s| m.settings(s).is_some()) {
+    if !m.us_text_numbers() && !(0..sheets).any(|s| m.settings(s).is_some()) {
         return Ok(bytes);
     }
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
@@ -208,7 +208,15 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     for i in 0..src.len() {
         let mut f = src.by_index(i).map_err(err)?;
         let name = f.name().map_err(err)?.into_owned();
-        if name == "[Content_Types].xml" && !extra.types.is_empty() {
+        if name == "xl/workbook.xml" && m.us_text_numbers() {
+            let mut xml = String::new();
+            f.read_to_string(&mut xml).map_err(err)?;
+            dest.start_file(name, SimpleFileOptions::default())
+                .map_err(err)?;
+            let marker = r#"<extLst><ext uri="{CA46FCE5-75EC-4FD5-97BC-754C07D5DAA8}"><h:textNumbers xmlns:h="urn:helion:sheets" region="en-US"/></ext></extLst></workbook>"#;
+            dest.write_all(xml.replacen("</workbook>", marker, 1).as_bytes())
+                .map_err(err)?;
+        } else if name == "[Content_Types].xml" && !extra.types.is_empty() {
             let mut t = String::new();
             f.read_to_string(&mut t).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
@@ -376,6 +384,12 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     let rels = read("xl/_rels/workbook.xml.rels")?;
     let rels = Document::parse(&rels).map_err(err)?;
     let wb = Document::parse(&workbook).map_err(err)?;
+    if wb.descendants().any(|n| {
+        n.has_tag_name(("urn:helion:sheets", "textNumbers"))
+            && n.attribute("region") == Some("en-US")
+    }) {
+        m.set_us_text_numbers(true);
+    }
     for (i, sheet) in wb
         .descendants()
         .filter(|n| n.has_tag_name("sheet"))
@@ -399,6 +413,9 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             format!("xl/{path}")
         };
         let t = read(&path)?;
+        if m.number_warning.is_none() && (t.contains("VALUE(") || t.contains("value(")) {
+            m.number_warning = number_warning(m, i as u32, &t);
+        }
         if t.contains("urn:helion:pivot:1") {
             crate::pivot::read(m, i as u32, &t);
         }
@@ -443,4 +460,49 @@ fn range_lists_roundtrip() {
     assert!(m.validate(1, 2, 3, "Arroz").is_err());
     m.restructure(&area(0, 1, 1, 1, 1), true, true).unwrap();
     assert_eq!(m.rule(1, 4, 3).unwrap().options(&m), ["Pan", "Queso"]);
+}
+
+// Cached results are evidence of a possible region mismatch, never inputs to
+// the calculation. Only flag direct VALUE calls with a numeric cache.
+fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
+    let doc = Document::parse(xml).ok()?;
+    let name = &m.get_model().workbook.worksheets.get(sheet as usize)?.name;
+    doc.descendants()
+        .filter(|n| n.has_tag_name("c"))
+        .find_map(|c| {
+            let f = c.children().find(|n| n.has_tag_name("f"))?.text()?.trim();
+            if !f.get(..6)?.eq_ignore_ascii_case("VALUE(") || !f.ends_with(')') {
+                return None;
+            }
+            let saved = c
+                .children()
+                .find(|n| n.has_tag_name("v"))?
+                .text()?
+                .parse::<f64>()
+                .ok()?;
+            let address = c.attribute("r")?;
+            let (r, col) = parse(address)?;
+            let current = match m.get_model().get_cell_value_by_index(sheet, r, col).ok()? {
+                CellValue::Number(n) if (n - saved).abs() <= 1e-12 * saved.abs().max(1.) => {
+                    return None;
+                }
+                CellValue::Number(n) => n.to_string(),
+                _ => value(m, sheet, r, col),
+            };
+            Some(format!(
+                "{name}!{address} · VALOR\n{}   {saved}\nHelion Sheets   {current}",
+                tr("Original")
+            ))
+        })
+}
+
+#[test]
+fn warn_on_value_mismatch() {
+    let mut m = empty();
+    m.set_user_input(0, 1, 1, r#"=VALOR("$1,000")"#).unwrap();
+    let xml = r#"<worksheet><c r="A1"><f>VALUE("$1,000")</f><v>1000</v></c></worksheet>"#;
+    assert!(number_warning(&m, 0, xml).unwrap().contains("!A1"));
+    assert_eq!(value(&m, 0, 1, 1), "1");
+    m.set_us_text_numbers(true);
+    assert!(number_warning(&m, 0, xml).is_none());
 }

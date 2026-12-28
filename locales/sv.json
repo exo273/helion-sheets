@@ -1,4 +1,8 @@
 {
+  "Separadores": "Avgränsare",
+  "Coma decimal": "Decimalkomma",
+  "Punto decimal": "Decimalpunkt",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Räknar om text-, tal- och valutaomvandlingar i hela arbetsboken.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Öppna en kodfil eller en arbetsbok med makron.",
   "Abrir": "Öppna Öppet Öppen Öppning",
   "Abrir código…": "Öppna kod…",

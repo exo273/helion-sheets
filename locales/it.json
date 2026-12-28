@@ -1,4 +1,8 @@
 {
+  "Separadores": "Separatori",
+  "Coma decimal": "Virgola decimale",
+  "Punto decimal": "Punto decimale",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Ricalcola i formati di testo e valuta e le conversioni numeriche in tutta la cartella di lavoro.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Apri un file di codice o una cartella di lavoro con macro.",
   "Abrir": "Aprire",
   "Abrir código…": "Apri codice…",

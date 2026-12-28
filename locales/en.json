@@ -1,4 +1,8 @@
 {
+  "Separadores": "Separators",
+  "Coma decimal": "Decimal comma",
+  "Punto decimal": "Decimal point",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Recalculate TEXT, VALUE and DOLLAR throughout this workbook.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Open a code file or a workbook with macros to begin.",
   "Abriendo libro…": "Opening workbook…",
   "Abrir": "Open",

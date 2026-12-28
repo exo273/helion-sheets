@@ -1,4 +1,8 @@
 {
+  "Separadores": "Oddělovače",
+  "Coma decimal": "Desetinná čárka",
+  "Punto decimal": "Desetinná tečka",
+  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Přepočítá převody textu, čísel a měny v celém sešitu.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Otevřete soubor s kódem nebo sešit s makry.",
   "Abrir": "Otevřít",
   "Abrir código…": "Otevřít kód…",

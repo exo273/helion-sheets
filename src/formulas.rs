@@ -363,3 +363,75 @@ mod aggregate_tests {
         check(&m, 2, 12.);
     }
 }
+
+#[cfg(test)]
+mod compatibility_rc6 {
+    use super::*;
+    fn formula(m: &mut Book, row: i32, expr: &str) {
+        let local = translate(m, 0, (row, 5), expr);
+        m.set_user_input(0, row, 5, &local).unwrap();
+    }
+
+    #[test]
+    fn numeric_text_region_follows_book() {
+        let mut m = empty();
+        formula(&mut m, 1, r#"=VALUE("$1,000")"#);
+        formula(&mut m, 2, r#"=TEXT(534,"$#,##0.00")"#);
+        formula(&mut m, 3, r#"=DOLLAR(DOLLAR(1))"#);
+        assert_eq!(value(&m, 0, 1, 5), "1");
+        assert_eq!(value(&m, 0, 2, 5), "$534,00");
+        assert_eq!(value(&m, 0, 3, 5), "$1.00");
+        m.set_us_text_numbers(true);
+        m.record(0);
+        assert_eq!(value(&m, 0, 1, 5), "1000");
+        m.travel(true).unwrap();
+        assert_eq!(value(&m, 0, 1, 5), "1");
+        m.travel(false).unwrap();
+        let mut copy = decode(&m.snapshot()().unwrap()).unwrap();
+        assert!(copy.us_text_numbers());
+        assert_eq!(value(&copy, 0, 1, 5), "1000");
+        assert_eq!(value(&copy, 0, 2, 5), "$534.00");
+        copy.set_user_input(0, 4, 5, "=SUMA(1,5;2)").unwrap();
+        assert_eq!(value(&copy, 0, 4, 5), "3,5");
+    }
+
+    #[test]
+    fn scalar_and_area_rules() {
+        let mut m = empty();
+        for (r, c, v) in [
+            (1, 1, "texto"),
+            (2, 1, "2"),
+            (1, 2, "1"),
+            (2, 2, "4"),
+            (1, 3, "0"),
+            (2, 3, "0"),
+        ] {
+            m.set_user_input(0, r, c, v).unwrap();
+        }
+        let cases = [
+            (r#"="a"&(2<3)&"b""#, "aTRUEb"),
+            ("=SUMPRODUCT(A1:A1,B1:B1)", "#¡VALOR!"),
+            ("=SUMPRODUCT(A1:A2,B1:B2)", "8"),
+            ("=MODE(A2,2,D2)", "#¡VALOR!"),
+            ("=MODE(A2,2,D2:D3)", "2"),
+            ("=SUMX2MY2(A1:A1,B1:B1)", "#¡DIV/0!"),
+            ("=SUMX2PY2(A1:A1,B1:B1)", "#¡DIV/0!"),
+            ("=SUMXMY2(A1:A1,B1:B1)", "#¡DIV/0!"),
+            ("=SUMXMY2(C1:C2,C1:C2)", "0"),
+            ("=SUMX2PY2(A1:A2,B1:B2)", "20"),
+            ("=T(A1:B2)", "texto"),
+            ("=T(B1:B2)", ""),
+            ("=SUMIF(A1:A2,2,B1)", "4"),
+            ("=SUMIF(A1:A1,\"texto\",B1:B2)", "1"),
+        ];
+        for (i, (expr, _)) in cases.iter().enumerate() {
+            formula(&mut m, i as i32 + 1, expr)
+        }
+        let n = decode(&encode(&m).unwrap()).unwrap();
+        for book in [&m, &n] {
+            for (i, (expr, want)) in cases.iter().enumerate() {
+                assert_eq!(value(book, 0, i as i32 + 1, 5), *want, "{expr}");
+            }
+        }
+    }
+}

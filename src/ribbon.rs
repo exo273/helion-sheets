@@ -56,6 +56,7 @@ pub(crate) const TABS: &[(&str, &[&str])] = &[
             "|",
             "Funciones",
             "Recalcular",
+            "Separadores",
             "Macros",
         ],
     ),
@@ -171,6 +172,41 @@ pub(crate) fn icon(t: &str) -> &'static str {
     }
 }
 impl Ui {
+    pub fn number_dialog(self: &Rc<Self>, warning: Option<String>) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let current = u.book.borrow().us_text_numbers();
+            let comma = tr("Coma decimal");
+            let point = tr("Punto decimal");
+            let label = if current { point } else { comma };
+            let detail = tr("Recalcula TEXTO, VALOR y MONEDA en todo el libro.");
+            let imported = warning.is_some();
+            let notice = warning
+                .map(|text| format!("{text}\n\n"))
+                .unwrap_or_default();
+            let prompt = gtk::AlertDialog::builder()
+                .message(format!("{} · {label}", tr("Separadores")))
+                .detail(format!(
+                    "{notice}{detail}\n\n{comma}   1,000 → 1\n{point}   1,000 → 1000"
+                ))
+                .buttons([tr("Cancelar"), comma, point])
+                .default_button(if current { 2 } else { 1 })
+                .cancel_button(0)
+                .build();
+            if let Ok(i @ (1 | 2)) = prompt.choose_future(Some(&u.win)).await
+                && (i == 2) != current
+            {
+                u.modify(0, move |m, _| {
+                    m.set_us_text_numbers(i == 2);
+                    Ok(())
+                });
+            }
+            if imported && u.win.is_visible() {
+                recovery::offer(&u);
+            }
+        });
+    }
+
     fn tool(self: &Rc<Self>, key: &'static str) -> Button {
         let b = button(tr(key), icon(key));
         if let Some(keys) = commands::hint(key) {
@@ -711,6 +747,7 @@ impl Ui {
             "Área de impresión" | "Quitar área" => self.set_print_area(k == "Quitar área"),
             "Macros" => macros::show(self),
             "Compatibilidad" => self.compatibility_report(),
+            "Separadores" => self.number_dialog(None),
             "Recalcular" => {
                 let now = std::time::Instant::now();
                 let mut m = self.book.borrow_mut();
