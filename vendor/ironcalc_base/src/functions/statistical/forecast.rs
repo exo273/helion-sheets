@@ -792,7 +792,9 @@ fn fit(y: &[f64], period: usize) -> Fit {
         if scale > 0. {
             let x = initial_trend / scale;
             let z = slope / scale;
-            let agreement = (2. * x * z / (x * x + z * z)).max(0.);
+            // The geometric-to-arithmetic mean ratio tolerates noisy magnitudes
+            // while smoothly rejecting flat or opposing slopes.
+            let agreement = 2. * (x * z).max(0.).sqrt() / (x.abs() + z.abs());
             let delta = (initial_trend - slope) * agreement * lag as f64 / (y.len() - lag) as f64;
             best.trend += delta;
             best.level += delta * (y.len() - 1) as f64 / 2.;
