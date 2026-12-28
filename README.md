@@ -9,7 +9,7 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ## Helion Sheets 1.0 RC23.1
 
-Las tablas dinámicas exportadas conservan la caché al abrir. En Excel, usa **Datos → Actualizar todo** después de modificar el origen. La [prueba de apertura en Excel para la Web](COMPATIBILITY.md) sigue pendiente tras el aviso de reparación de RC23.
+Las tablas dinámicas exportadas conservan la caché al abrir. En Excel, usa **Datos → Actualizar todo** después de modificar el origen. Los ejemplos [Conexiones y Rango](COMPATIBILITY.md) funcionaron en la prueba manual de RC23.1 en Excel para la Web.
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 

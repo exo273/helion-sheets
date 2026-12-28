@@ -10,7 +10,7 @@ Al abrir Conexiones de RC23, Excel para la Web reparó las definiciones de cach�
 
 RC23.1 guarda los registros de la caché y evita forzar la actualización al abrir. Para obtener datos nuevos, usar Datos → Actualizar todo. Las referencias por nombre incluyen la hoja de origen. Los campos numéricos incluyen mínimo, máximo y el indicador de enteros. Véanse las [notas de Microsoft sobre sharedItems](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/e6bf5edd-aa4c-40b5-8f43-b3da6b664823).
 
-Comparar `Helion-Sheets-RC23.1-Conexiones.xlsx` con `Helion-Sheets-RC23.1-Rango.xlsx`. El segundo usa Pedidos!A1:G9 fijo y conserva las mismas tres tablas dinámicas. En cada copia, registrar por separado si se abre sin reparación, si se actualiza y si se mantienen los filtros del paso 7. Falta confirmar el resultado en Excel para la Web.
+La prueba manual en Excel para la Web confirmó que ambos ejemplos de RC23.1 funcionan correctamente. `Helion-Sheets-RC23.1-Conexiones.xlsx` usa la tabla `HelionData1` y `Helion-Sheets-RC23.1-Rango.xlsx` usa el intervalo fijo `Pedidos!A1:G9`. Ambos conservan los mismos tres informes. El paso 7 describe cómo repetir la prueba de filtros.
 
 ## RC23 · Importación y exportación de tablas dinámicas
 
@@ -57,7 +57,7 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 
 8. En una copia de `Helion-Sheets-RC23.1-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
 
-La actualización en Excel para la Web queda pendiente. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
+Queda pendiente comprobar en Excel para la Web la ampliación con fechas mixtas del paso 8. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
 
 ## RC23 · Comparación ETS
 
