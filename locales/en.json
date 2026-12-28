@@ -1,4 +1,13 @@
 {
+  "Fechas": "Dates",
+  "Automático": "Automatic",
+  "Sin agrupar": "Ungrouped",
+  "Años": "Years",
+  "Trimestres": "Quarters",
+  "Meses": "Months",
+  "Fijar en la hoja": "Pin to sheet",
+  "Quitar panel": "Remove panel",
+  "Máximo de seis paneles": "Up to six panels",
   "Segmentación": "Slicer",
   "Gráfico dinámico": "Pivot chart",
   "Cálculos": "Calculations",

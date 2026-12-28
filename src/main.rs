@@ -46,6 +46,7 @@ struct Ui {
     dirty: Cell<bool>,
     recovery: recovery::Recovery,
     title: Label,
+    layer: gtk::Overlay,
     grid: DrawingArea,
     h: Adjustment,
     v: Adjustment,
@@ -328,6 +329,7 @@ impl Ui {
         self.select((1, 1), false);
     }
     fn tabs(self: &Rc<Self>) {
+        self.rebuild_slicers();
         while let Some(w) = self.sheets.first_child() {
             self.sheets.remove(&w)
         }
@@ -405,6 +407,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         dirty: Default::default(),
         recovery: Default::default(),
         title: label(""),
+        layer: gtk::Overlay::new(),
         grid: DrawingArea::builder()
             .accessible_role(gtk::AccessibleRole::Grid)
             .focusable(true)
@@ -503,8 +506,14 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     let center = Row::new(Vertical, 0);
     body.append(&center);
     let cells = Row::new(Horizontal, 0);
-    let layer = gtk::Overlay::new();
+    let layer = u.layer.clone();
     layer.set_child(Some(&u.grid));
+    let weak = Rc::downgrade(&u);
+    u.grid.connect_resize(move |_, _, _| {
+        if let Some(u) = weak.upgrade() {
+            u.position_slicers();
+        }
+    });
     u.inline.set_buffer(&u.fx.buffer());
     u.inline.add_css_class("cell-editor");
     layer.add_overlay(&u.inline);
@@ -1111,10 +1120,20 @@ fn editor_smoke() {
     .set_active(true);
     settle();
     find_widget::<Button>(slicer.upcast_ref(), |b| {
-        b.label().as_deref() == Some("Aplicar")
+        b.label().as_deref() == Some("Fijar en la hoja")
     })
     .unwrap()
     .emit_clicked();
+    settle();
+    assert_eq!(u.book.borrow().settings(sheet).unwrap().charts[0].end, 2);
+    let toggle = find_widget::<gtk::ToggleButton>(u.layer.upcast_ref(), |b| {
+        b.tooltip_text().as_deref() == Some("Norte")
+    })
+    .unwrap();
+    toggle.set_active(true);
+    settle();
+    assert_eq!(u.book.borrow().settings(sheet).unwrap().charts[0].end, 3);
+    u.action("Deshacer");
     settle();
     assert_eq!(u.book.borrow().settings(sheet).unwrap().charts[0].end, 2);
     u.action("Deshacer");

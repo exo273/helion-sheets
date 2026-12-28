@@ -1,4 +1,13 @@
 {
+  "Fechas": "Dates",
+  "Automático": "Automatique",
+  "Sin agrupar": "Sans regroupement",
+  "Años": "Années",
+  "Trimestres": "Trimestres",
+  "Meses": "Mois",
+  "Fijar en la hoja": "Épingler à la feuille",
+  "Quitar panel": "Retirer le panneau",
+  "Máximo de seis paneles": "Six panneaux maximum",
   "Segmentación": "Segment",
   "Gráfico dinámico": "Graphique croisé dynamique",
   "Cálculos": "Calculs",

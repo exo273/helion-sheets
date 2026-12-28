@@ -1,0 +1,186 @@
+use super::*;
+use ironcalc::base::formatter::dates::{date_to_serial_number, from_excel_date};
+pub(super) const MODES: [&str; 5] = ["Automático", "Sin agrupar", "Años", "Trimestres", "Meses"];
+type Axes = BTreeMap<i32, usize>;
+
+fn month(m: &Book, s: u32, r: i32, c: i32) -> Option<i32> {
+    let serial = match m.get_model().get_cell_value_by_index(s, r, c).ok()? {
+        CellValue::Number(n) => {
+            let fmt = m.get_cell_style(s, r, c).ok()?.num_fmt;
+            let mut quoted = false;
+            let mut chars = fmt.chars();
+            loop {
+                match chars.next()? {
+                    '"' => quoted = !quoted,
+                    '\\' | '_' | '*' => {
+                        chars.next()?;
+                    }
+                    '[' if !quoted => {
+                        chars.by_ref().find(|v| *v == ']')?;
+                    }
+                    'd' | 'D' | 'y' | 'Y' if !quoted => break,
+                    ';' if !quoted => return None,
+                    _ => {}
+                }
+            }
+            n.floor() as i64
+        }
+        CellValue::String(t)
+            if t.len() == 10 && t.is_ascii() && &t[4..5] == "-" && &t[7..8] == "-" =>
+        {
+            date_to_serial_number(
+                t[8..].parse().ok()?,
+                t[5..7].parse().ok()?,
+                t[..4].parse().ok()?,
+            )
+            .ok()? as i64
+        }
+        _ => return None,
+    };
+    let dt = from_excel_date(serial).ok()?.to_string();
+    Some(dt[..4].parse::<i32>().ok()? * 12 + dt[5..7].parse::<i32>().ok()? - 1)
+}
+pub(super) fn axes(m: &Book, s: u32, p: &Spec) -> Axes {
+    if p.date_mode == 1 {
+        return Axes::new();
+    }
+    p.levels()
+        .into_iter()
+        .chain(p.column)
+        .filter_map(|c| {
+            let (mut low, mut high) = (i32::MAX, i32::MIN);
+            for r in p.data.top + 1..=p.data.bottom {
+                if let Some(n) = month(m, s, r, c) {
+                    low = low.min(n);
+                    high = high.max(n);
+                } else if !value(m, s, r, c).is_empty() {
+                    return None;
+                }
+            }
+            if high < low {
+                return None;
+            }
+            let mode = if p.date_mode != 0 {
+                p.date_mode
+            } else {
+                match high - low {
+                    0 => return None,
+                    1..=11 => 4,
+                    12..=35 => 3,
+                    _ => 2,
+                }
+            };
+            Some((c, mode))
+        })
+        .collect()
+}
+pub(super) fn label(a: &Axes, m: &Book, s: u32, r: i32, c: i32) -> String {
+    if let Some(mode) = a.get(&c)
+        && let Some(n) = month(m, s, r, c)
+    {
+        let year = n / 12;
+        return match mode {
+            2 => year.to_string(),
+            3 => format!("{year} T{}", n % 12 / 3 + 1),
+            _ => format!("{year}-{:02}", n % 12 + 1),
+        };
+    }
+    value(m, s, r, c)
+}
+#[test]
+fn time_buckets() {
+    let mut m = orders().unwrap();
+    m.set_user_input(0, 1, 1, "Fecha").unwrap();
+    let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
+    p.row = 1;
+    p.column = None;
+    for (i, (year, month)) in [
+        (2023, 12),
+        (2024, 1),
+        (2024, 2),
+        (2024, 3),
+        (2024, 4),
+        (2024, 5),
+        (2024, 6),
+        (2025, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        m.set_user_input(
+            0,
+            2 + i as i32,
+            1,
+            &date_to_serial_number(1, month, year).unwrap().to_string(),
+        )
+        .unwrap();
+    }
+    assert!(axes(&m, 0, &p).is_empty());
+    m.update_range_style(&area(0, 2, 1, 8, 1), "num_fmt", "yyyy-mm-dd")
+        .unwrap();
+    assert_eq!(axes(&m, 0, &p)[&1], 3);
+    for (mode, first, count) in [
+        (0, "2023 T4", 4),
+        (2, "2023", 3),
+        (4, "2023-12", 8),
+        (1, "2023-12-01", 8),
+    ] {
+        p.date_mode = mode;
+        let report = summarize(&m, &p).unwrap();
+        assert_eq!(report.rows[0].0, first);
+        assert_eq!(report.rows.len(), count + usize::from(p.totals));
+        assert_eq!(report.rows.last().unwrap().1[0], Some(3260.));
+    }
+    let mut quarterly = p.clone();
+    quarterly.date_mode = 0;
+    quarterly.floating.insert(2, (795, 42));
+    let sheet = publish(&mut m, quarterly, None).unwrap();
+    let (b, values) = m
+        .settings(sheet)
+        .unwrap()
+        .pivot
+        .as_ref()
+        .unwrap()
+        .chart_area()
+        .unwrap();
+    m.settings_mut(sheet).charts.push(charts::Chart {
+        pivot: Some(0),
+        title: "Ventas por trimestre".into(),
+        kind: 0,
+        palette: 0,
+        finish: 1,
+        depth: false,
+        labels: true,
+        start: b.top + 1,
+        end: b.bottom,
+        category: b.left,
+        values,
+        anchor: (2, 4),
+    });
+    let bytes = encode(&m).unwrap();
+    let mut reopened = decode(&bytes).unwrap();
+    let mut q = reopened.settings(sheet).unwrap().pivot.clone().unwrap();
+    q.slices.insert(2, BTreeSet::from(["Norte".into()]));
+    reopened.set_selected_sheet(sheet).unwrap();
+    publish(&mut reopened, q, Some(sheet)).unwrap();
+    let points = reopened.settings(sheet).unwrap().charts[0].points(&reopened, sheet, false);
+    assert_eq!(
+        points,
+        vec![
+            ("2024 T1".into(), Some(706.)),
+            ("2024 T2".into(), Some(470.))
+        ]
+    );
+    if let Some(path) = std::env::var_os("SHEETS_QUARTERLY_SAMPLE") {
+        std::fs::write(path, bytes).unwrap();
+    }
+    m.set_selected_sheet(0).unwrap();
+    p.row = 2;
+    p.column = Some(1);
+    p.date_mode = 2;
+    let s = publish(&mut m, p, None).unwrap();
+    let copy = decode(&encode(&m).unwrap()).unwrap();
+    let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
+    assert_eq!(p.date_mode, 2);
+    assert_eq!(summarize(&copy, p).unwrap().headings.len(), 5);
+}

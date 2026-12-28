@@ -457,6 +457,7 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
         .and_then(|n| n.attribute("region"))
         .filter(|r| matches!(*r, "en-US" | "es-ES"));
     let mut paths = vec![];
+    let mut pending = vec![];
     let mut probes = Vec::new();
     if profile == Some("en-US") {
         m.set_us_text_numbers(true);
@@ -496,7 +497,7 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             crate::pivot::read(m, i as u32, &t);
         }
         if t.contains("drawing") {
-            drawing::read(m, i as u32, &path, &t, &mut read)
+            drawing::read(m, i as u32, &mut pending, &path, &t, &mut read)
         }
         if t.contains("dataValidation") || t.contains("autoFilter") {
             parse_sheet(m, i as u32, &t)?
@@ -528,6 +529,18 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
                 .retain(|t| *t != "Tablas dinámicas nativas de Excel");
         } else {
             crate::pivot::import(m, &paths, &mut read);
+        }
+    }
+    // Resolve measure slots only after importing the native pivot definitions.
+    for (s, index) in pending {
+        let d = m.settings_mut(s);
+        if let Some(p) = &d.pivot
+            && let Ok((area, first)) = p.chart_area()
+            && let Some(ch) = d.charts.get_mut(index)
+            && (ch.category, ch.start, ch.end) == (area.left, area.top + 1, area.bottom)
+            && (first..=area.right).contains(&ch.values)
+        {
+            ch.pivot = Some((ch.values - first) as usize);
         }
     }
     infer_profile(m, &probes);

@@ -1,4 +1,13 @@
 {
+  "Fechas": "Date",
+  "Automático": "Automatico",
+  "Sin agrupar": "Non raggruppate",
+  "Años": "Anni",
+  "Trimestres": "Trimestri",
+  "Meses": "Mesi",
+  "Fijar en la hoja": "Fissa al foglio",
+  "Quitar panel": "Rimuovi pannello",
+  "Máximo de seis paneles": "Massimo sei pannelli",
   "Segmentación": "Filtro dati",
   "Gráfico dinámico": "Grafico pivot",
   "Cálculos": "Calcoli",

@@ -1,4 +1,13 @@
 {
+  "Fechas": "Datum",
+  "Automático": "Automatiskt",
+  "Sin agrupar": "Ogrupperade",
+  "Años": "År",
+  "Trimestres": "Kvartal",
+  "Meses": "Månader",
+  "Fijar en la hoja": "Fäst på bladet",
+  "Quitar panel": "Ta bort panelen",
+  "Máximo de seis paneles": "Högst sex paneler",
   "Segmentación": "Utsnitt",
   "Gráfico dinámico": "Pivotdiagram",
   "Cálculos": "Beräkningar",

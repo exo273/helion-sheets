@@ -193,6 +193,7 @@ impl Ui {
             move |_| f()
         });
         clear.connect_clicked({
+            let field = field.clone();
             let f = rebuild.clone();
             let state = state.clone();
             move |_| {
@@ -211,6 +212,34 @@ impl Ui {
             }
         });
         let u = self.clone();
+        let pin = Button::with_label(tr("Fijar en la hoja"));
+        side.append(&pin);
+        pin.connect_clicked({
+            let state = state.clone();
+            let u = u.clone();
+            let win = dialog.downgrade();
+            move |_| {
+                let mut p = state.borrow().clone();
+                let c = b.left + field.selected() as i32;
+                let count = p.floating.len() as i32;
+                if count >= 6 && !p.floating.contains_key(&c) {
+                    u.alert(tr("Máximo de seis paneles"));
+                    return;
+                }
+                p.floating.entry(c).or_insert((
+                    (u.grid.width() - 220 - 215 * (count % 3)).max(0),
+                    36 + 240 * (count / 3),
+                ));
+                match u.publish_pivot(p, Some(s)) {
+                    Ok(()) => {
+                        if let Some(w) = win.upgrade() {
+                            w.close()
+                        }
+                    }
+                    Err(e) => u.alert(&e),
+                }
+            }
+        });
         tools::apply(&dialog, &body, "Aplicar", move || {
             u.publish_pivot(state.borrow().clone(), Some(s))
         });

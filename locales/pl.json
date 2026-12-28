@@ -1,4 +1,13 @@
 {
+  "Fechas": "Daty",
+  "Automático": "Automatycznie",
+  "Sin agrupar": "Bez grupowania",
+  "Años": "Lata",
+  "Trimestres": "Kwartały",
+  "Meses": "Miesiące",
+  "Fijar en la hoja": "Przypnij do arkusza",
+  "Quitar panel": "Usuń panel",
+  "Máximo de seis paneles": "Maksymalnie sześć paneli",
   "Segmentación": "Fragmentator",
   "Gráfico dinámico": "Wykres przestawny",
   "Cálculos": "Obliczenia",

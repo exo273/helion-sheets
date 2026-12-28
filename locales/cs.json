@@ -1,4 +1,13 @@
 {
+  "Fechas": "Data",
+  "Automático": "Automaticky",
+  "Sin agrupar": "Bez seskupení",
+  "Años": "Roky",
+  "Trimestres": "Čtvrtletí",
+  "Meses": "Měsíce",
+  "Fijar en la hoja": "Připnout k listu",
+  "Quitar panel": "Odebrat panel",
+  "Máximo de seis paneles": "Nejvýše šest panelů",
   "Segmentación": "Průřez",
   "Gráfico dinámico": "Kontingenční graf",
   "Cálculos": "Výpočty",

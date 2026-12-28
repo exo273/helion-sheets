@@ -38,9 +38,29 @@ pub(crate) fn build(m: &Book, parts: &mut Parts) -> String {
             continue;
         };
         let id = s + 1;
-        let Some((table, cache, records)) = serialize(m, s, p) else {
+        let Some((mut table, cache, records)) = serialize(m, s, p) else {
             continue;
         };
+        if let Some(charts) = parts.pivot_charts.get(&s) {
+            let mut formats = String::new();
+            for (fmt, path) in charts {
+                let xml = parts.files.get_mut(path).expect("registered chart part");
+                let source = format!(
+                    r#"<c:pivotSource><c:name>HelionPivot{id}</c:name><c:fmtId val="{fmt}"/></c:pivotSource><c:chart>"#
+                );
+                *xml=xml.replacen("<c:chart>",&source,1).replacen("<c:plotArea>",r#"<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts><c:plotArea>"#,1);
+                formats += &format!(
+                    r#"<chartFormat chart="{fmt}" format="0" series="1"><pivotArea type="all"/></chartFormat>"#
+                );
+            }
+            table = table.replace(
+                "</pivotTableDefinition>",
+                &format!(
+                    r#"<chartFormats count="{}">{formats}</chartFormats></pivotTableDefinition>"#,
+                    charts.len()
+                ),
+            );
+        }
         caches += &format!(r#"<pivotCache cacheId="{id}" r:id="pivot{id}"/>"#);
         link(
             parts,
@@ -144,6 +164,8 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         return None;
     }
     let source = p.sheet(m).ok()?;
+    let dates = dates::axes(m, source, p);
+    let refresh = u8::from(dates.is_empty());
     let b = p.data;
     let id = s + 1;
     let n = b.right - b.left + 1;
@@ -154,7 +176,7 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
     let count = n as usize + all.iter().filter(|m| m.calc.is_some()).count();
     let sheet = xml(&m.get_worksheets_properties()[source as usize].name);
     let mut cache = format!(
-        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="{refresh}" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
         b.bottom - b.top,
         addr(b.top, b.left),
         addr(b.bottom, b.right)
@@ -182,7 +204,12 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
                         && r <= f.block.bottom
                         && f.keep.get(&c).is_some_and(|set| !set.contains(&v))
                 });
-            let idx = fields[ix(c)].add(k, &v, hidden);
+            let idx = if dates.contains_key(&c) && !v.is_empty() {
+                let bucket = dates::label(&dates, m, source, r, c);
+                fields[ix(c)].add(format!("s{bucket}"), &bucket, hidden)
+            } else {
+                fields[ix(c)].add(k, &v, hidden)
+            };
             records += &format!(r#"<x v="{idx}"/>"#);
         }
         records += "</r>";

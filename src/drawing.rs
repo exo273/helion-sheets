@@ -85,6 +85,7 @@ fn chart_xml(m: &Book, s: u32, ch: &Chart) -> String {
 pub struct Parts {
     pub files: BTreeMap<String, String>,
     pub types: String,
+    pub pivot_charts: BTreeMap<u32, Vec<(usize, String)>>,
 }
 impl Parts {
     pub fn build(m: &Book) -> Self {
@@ -100,8 +101,14 @@ impl Parts {
                 r#"<xdr:wsDr xmlns:xdr="{DRAW}/spreadsheetDrawing" xmlns:a="{DRAW}/main" xmlns:c="{DRAW}/chart" xmlns:r="{OFFICE}">"#
             );
             let mut links = format!(r#"<Relationships xmlns="{PKG}">"#);
-            for ch in &d.charts {
+            for (index, ch) in d.charts.iter().enumerate() {
                 id += 1;
+                if ch.pivot.is_some() {
+                    out.pivot_charts
+                        .entry(s)
+                        .or_default()
+                        .push((index + 1, format!("xl/charts/chart{id}.xml")));
+                }
                 let (r, c) = (ch.anchor.0 - 1, ch.anchor.1 - 1);
                 drawing += &format!(
                     r#"<xdr:oneCellAnchor><xdr:from><xdr:col>{c}</xdr:col><xdr:colOff>57150</xdr:colOff><xdr:row>{r}</xdr:row><xdr:rowOff>57150</xdr:rowOff></xdr:from><xdr:ext cx="5143500" cy="2647950"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{id}" name="Gráfico {id}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{DRAW}/chart"><c:chart r:id="rId{id}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>"#
@@ -226,6 +233,7 @@ fn parse_chart(t: &str, anchor: Pos, sheet: &str) -> Option<Chart> {
 pub fn read(
     m: &mut Book,
     s: u32,
+    pending: &mut Vec<(u32, usize)>,
     sheet_path: &str,
     t: &str,
     read: &mut impl FnMut(&str) -> Res<String>,
@@ -277,7 +285,20 @@ pub fn read(
                 &m.get_model().workbook.worksheets[s as usize].name,
             )
         {
-            m.settings_mut(s).charts.push(ch)
+            let charts = &mut m.settings_mut(s).charts;
+            if ch.pivot.is_none()
+                && t.contains("pivotSource")
+                && let Ok(doc) = Document::parse(&t)
+                && let Some(name) = doc
+                    .descendants()
+                    .find(|x| x.has_tag_name("pivotSource"))
+                    .and_then(|n| n.children().find(|v| v.has_tag_name("name")))
+                    .and_then(|v| v.text())
+                && name.rsplit('!').next() == Some(format!("HelionPivot{}", s + 1).as_str())
+            {
+                pending.push((s, charts.len()));
+            }
+            charts.push(ch)
         }
     }
 }

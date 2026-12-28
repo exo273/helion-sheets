@@ -1,4 +1,13 @@
 {
+  "Fechas": "Ημερομηνίες",
+  "Automático": "Αυτόματα",
+  "Sin agrupar": "Χωρίς ομαδοποίηση",
+  "Años": "Έτη",
+  "Trimestres": "Τρίμηνα",
+  "Meses": "Μήνες",
+  "Fijar en la hoja": "Καρφίτσωμα στο φύλλο",
+  "Quitar panel": "Αφαίρεση πλαισίου",
+  "Máximo de seis paneles": "Έως έξι πλαίσια",
   "Segmentación": "Αναλυτής",
   "Gráfico dinámico": "Συγκεντρωτικό γράφημα",
   "Cálculos": "Υπολογισμοί",

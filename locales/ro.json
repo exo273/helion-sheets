@@ -1,4 +1,13 @@
 {
+  "Fechas": "Date",
+  "Automático": "Automat",
+  "Sin agrupar": "Fără grupare",
+  "Años": "Ani",
+  "Trimestres": "Trimestre",
+  "Meses": "Luni",
+  "Fijar en la hoja": "Fixează pe foaie",
+  "Quitar panel": "Elimină panoul",
+  "Máximo de seis paneles": "Maximum șase panouri",
   "Segmentación": "Segmentare",
   "Gráfico dinámico": "Diagramă pivot",
   "Cálculos": "Calcule",

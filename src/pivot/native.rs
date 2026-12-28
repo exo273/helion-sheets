@@ -166,6 +166,7 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
         return None;
     }
     let mut p = Spec::new(m, s, b);
+    p.date_mode = 1;
     p.offset = (dest.top - 1, dest.left - 1);
     p.height = dest.bottom - dest.top + 1;
     p.width = dest.right - dest.left + 1;

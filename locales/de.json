@@ -1,4 +1,13 @@
 {
+  "Fechas": "Datumswerte",
+  "Automático": "Automatisch",
+  "Sin agrupar": "Ungruppiert",
+  "Años": "Jahre",
+  "Trimestres": "Quartale",
+  "Meses": "Monate",
+  "Fijar en la hoja": "Am Blatt anheften",
+  "Quitar panel": "Bereich entfernen",
+  "Máximo de seis paneles": "Maximal sechs Bereiche",
   "Segmentación": "Datenschnitt",
   "Gráfico dinámico": "Pivotdiagramm",
   "Cálculos": "Berechnungen",

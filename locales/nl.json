@@ -1,4 +1,13 @@
 {
+  "Fechas": "Datums",
+  "Automático": "Automatisch",
+  "Sin agrupar": "Niet groeperen",
+  "Años": "Jaren",
+  "Trimestres": "Kwartalen",
+  "Meses": "Maanden",
+  "Fijar en la hoja": "Vastmaken aan werkblad",
+  "Quitar panel": "Paneel verwijderen",
+  "Máximo de seis paneles": "Maximaal zes panelen",
   "Segmentación": "Slicer",
   "Gráfico dinámico": "Draaigrafiek",
   "Cálculos": "Berekeningen",

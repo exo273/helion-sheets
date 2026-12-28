@@ -1,4 +1,6 @@
+mod dates;
 pub(crate) mod export;
+mod floating;
 mod native;
 mod slice;
 use super::*;
@@ -64,6 +66,10 @@ pub struct Spec {
     sort: usize,
     #[serde(default)]
     slices: BTreeMap<i32, BTreeSet<String>>,
+    #[serde(default)]
+    floating: BTreeMap<i32, (i32, i32)>,
+    #[serde(default)]
+    date_mode: usize,
     filter: Option<(i32, String)>,
     visible: bool,
     totals: bool,
@@ -164,6 +170,9 @@ impl Spec {
             && self.op < OPS.len()
             && self.show < SHOW.len()
             && self.sort < ORDER.len()
+            && self.date_mode < dates::MODES.len()
+            && self.floating.len() <= 6
+            && self.floating.keys().all(|c| field(*c))
             && field(self.row)
             && field(self.measure)
             && self
@@ -221,6 +230,11 @@ impl Spec {
                     return false;
                 }
                 self.slices.insert(c, set);
+            }
+            for (mut c, pos) in std::mem::take(&mut self.floating) {
+                if shift(&mut c) {
+                    self.floating.insert(c, pos);
+                }
             }
             let mut excluded = BTreeMap::new();
             for (mut c, set) in std::mem::take(&mut self.excluded) {
@@ -309,6 +323,8 @@ impl Spec {
             show: 0,
             sort: 0,
             slices: BTreeMap::new(),
+            floating: BTreeMap::new(),
+            date_mode: 0,
             filter: None,
             visible: true,
             totals: true,
@@ -519,6 +535,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         }
     }
     let levels = p.levels();
+    let dates = dates::axes(m, s, p);
     let mut groups = BTreeMap::<String, Branch>::new();
     let mut grand = Bucket::default();
     let mut records = 0;
@@ -553,9 +570,12 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         }
         let path = levels
             .iter()
-            .map(|&c| value(m, s, r, c))
+            .map(|&c| dates::label(&dates, m, s, r, c))
             .collect::<Vec<_>>();
-        let column = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
+        let column = p
+            .column
+            .map(|c| dates::label(&dates, m, s, r, c))
+            .unwrap_or_default();
         let vals = all
             .iter()
             .map(|v| {
@@ -1164,6 +1184,13 @@ impl Ui {
             controls.append(dd);
         }
         right.append(&controls);
+        let dates = tools::dropdown(&dates::MODES.map(tr));
+        dates.set_selected(p.date_mode as u32);
+        let line = Row::new(Horizontal, 8);
+        line.append(&label(tr("Fechas")));
+        dates.set_hexpand(true);
+        line.append(&dates);
+        right.append(&line);
         let scroll = gtk::ScrolledWindow::builder()
             .hexpand(true)
             .vexpand(true)
@@ -1188,6 +1215,7 @@ impl Ui {
             let op = op.clone();
             let show = show.clone();
             let sort = sort.clone();
+            let dates = dates.clone();
             let filter = filter.clone();
             let options = options.clone();
             let choices = choices.clone();
@@ -1261,6 +1289,7 @@ impl Ui {
                     .collect();
                 spec.show = show.selected() as usize;
                 spec.sort = sort.selected() as usize;
+                spec.date_mode = dates.selected() as usize;
                 spec.filter = filter.selected().checked_sub(1).and_then(|i| {
                     choices
                         .borrow()
@@ -1370,6 +1399,7 @@ impl Ui {
             op,
             show,
             sort,
+            dates,
             options,
             filter.clone(),
             detail,
@@ -1538,9 +1568,14 @@ mod tests {
         for i in 0..zip.len() {
             let mut file = zip.by_index(i).unwrap();
             let name = file.name().unwrap().into_owned();
-            if name.starts_with("xl/worksheets/sheet") {
+            if name.starts_with("xl/worksheets/sheet") || name.starts_with("xl/charts/chart") {
                 let mut xml = String::new();
                 file.read_to_string(&mut xml).unwrap();
+                if let Some(start) = xml.find("<c:extLst>") {
+                    let end =
+                        start + xml[start..].find("</c:extLst>").unwrap() + "</c:extLst>".len();
+                    xml.replace_range(start..end, "");
+                }
                 if let Some(start) = xml.find(r#"<ext uri="urn:helion:pivot:1""#) {
                     let end = start + xml[start..].find("</ext>").unwrap() + 6;
                     xml.replace_range(start..end, "");
@@ -1658,12 +1693,30 @@ mod tests {
             values: first + 1,
             anchor: (7, 1),
         });
+        p.floating.insert(2, (520, 36));
         p.slices
             .insert(7, BTreeSet::from(["Enviado".into(), "Listo".into()]));
         p.slices
             .insert(2, BTreeSet::from(["Centro".into(), "Norte".into()]));
         publish(&mut m, p, Some(sheet)).unwrap();
         let bytes = encode(&m).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("xl/charts/chart1.xml").unwrap(), &mut xml)
+            .unwrap();
+        assert!(xml.contains("<c:name>HelionPivot2</c:name>"));
+        drop(zip);
+        assert_eq!(
+            decode(&bytes)
+                .unwrap()
+                .settings(sheet)
+                .unwrap()
+                .pivot
+                .as_ref()
+                .unwrap()
+                .floating[&2],
+            (520, 36)
+        );
         if let Some(path) = std::env::var_os("SHEETS_CALC_SAMPLE") {
             std::fs::write(path, &bytes).unwrap();
         }

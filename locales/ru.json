@@ -1,4 +1,13 @@
 {
+  "Fechas": "Даты",
+  "Automático": "Автоматически",
+  "Sin agrupar": "Без группировки",
+  "Años": "Годы",
+  "Trimestres": "Кварталы",
+  "Meses": "Месяцы",
+  "Fijar en la hoja": "Закрепить на листе",
+  "Quitar panel": "Убрать панель",
+  "Máximo de seis paneles": "Не более шести панелей",
   "Segmentación": "Срез",
   "Gráfico dinámico": "Сводная диаграмма",
   "Cálculos": "Вычисления",
