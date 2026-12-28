@@ -129,7 +129,7 @@ impl<'a> Model<'a> {
         if !(min..=max).contains(&args.len()) {
             return Err(CalcResult::new_args_number_error(cell));
         }
-        let mut vector = |i: usize| -> Result<Vec<f64>, CalcResult> {
+        let mut vector = |i: usize| -> Result<Vec<Option<f64>>, CalcResult> {
             let arr = self.bounded_array(&args[i], cell)?;
             if arr.len() > 1 && arr.iter().any(|r| r.len() != 1) {
                 return Err(fail(Error::NA));
@@ -137,14 +137,15 @@ impl<'a> Model<'a> {
             arr.into_iter()
                 .flatten()
                 .map(|a| match a {
-                    ArrayNode::Number(n) if n.is_finite() => Ok(n),
+                    ArrayNode::Number(n) if n.is_finite() => Ok(Some(n)),
+                    ArrayNode::Empty if i == start => Ok(None),
                     ArrayNode::Error(e) => Err(fail(e)),
                     _ => Err(fail(Error::VALUE)),
                 })
                 .collect()
         };
         let y = vector(start)?;
-        let x = vector(start + 1)?;
+        let x = vector(start + 1)?.into_iter().flatten().collect::<Vec<_>>();
         if x.len() != y.len() {
             return Err(fail(Error::NA));
         }
@@ -173,10 +174,16 @@ impl<'a> Model<'a> {
         let mut pairs = x.into_iter().zip(y).collect::<Vec<_>>();
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut unique = Vec::new();
+        let mut missing = std::collections::BTreeSet::new();
         for batch in pairs.chunk_by(|a, b| a.0 == b.0) {
-            let mut vals = batch.iter().map(|v| v.1).collect::<Vec<_>>();
+            let mut vals = batch.iter().filter_map(|v| v.1).collect::<Vec<_>>();
             vals.sort_by(f64::total_cmp);
             let n = vals.len();
+            if n == 0 {
+                missing.insert(unique.len());
+                unique.push((batch[0].0, 0.));
+                continue;
+            }
             let value = match aggregation as u8 {
                 2 | 3 => n as f64,
                 4 => vals[n - 1],
@@ -187,7 +194,7 @@ impl<'a> Model<'a> {
             };
             unique.push((batch[0].0, value));
         }
-        if unique.len() < 2 {
+        if unique.len() - missing.len() < 2 {
             return Err(fail(Error::NUM));
         }
         let mut target = if start == 1 {
@@ -198,9 +205,12 @@ impl<'a> Model<'a> {
         // For a calendar series, month boundaries have unequal day counts.
         // Keep regularly spaced numeric axes on their original scale.
         if unique.len() >= 3
-            && unique
+            && (unique
                 .windows(2)
                 .any(|w| w[1].0 - w[0].0 != unique[1].0 - unique[0].0)
+                || target.is_some_and(|t| {
+                    ((t - unique.last().unwrap().0) / (unique[1].0 - unique[0].0)).fract() != 0.
+                }))
         {
             if let Some(months) = calendar_axis(&unique, target) {
                 if start == 1 {
@@ -218,24 +228,45 @@ impl<'a> Model<'a> {
         if !step.is_finite() || step <= 0. {
             return Err(fail(Error::NUM));
         }
-        let mut data = vec![unique[0].1];
-        for w in unique.windows(2) {
-            let gap = (w[1].0 - w[0].0) / step;
-            if gap > 100000.
-                || (gap - gap.round()).abs() > 1e-6
-                || data.len() + gap.round() as usize > unique.len() * 10 / 7
+        // Empty values and absent timestamps share the same completion budget.
+        let mut data = Vec::new();
+        let mut previous = None;
+        for (i, &(stamp, v)) in unique.iter().enumerate() {
+            let offset = (stamp - unique[0].0) / step;
+            if !offset.is_finite()
+                || (offset - offset.round()).abs() > 1e-6
+                || offset.round() as usize >= (unique.len() - missing.len()) * 10 / 7
             {
                 return Err(fail(Error::NUM));
             }
-            for j in 1..gap.round() as usize {
+            if missing.contains(&i) {
+                continue;
+            }
+            let pos = offset.round() as usize;
+            if pos < data.len() {
+                return Err(fail(Error::NUM));
+            }
+            let length = pos - data.len();
+            let left = previous.unwrap_or(v);
+            for j in 1..=length {
                 data.push(if completion == 0. {
                     0.
                 } else {
-                    w[0].1 + (w[1].1 - w[0].1) * j as f64 / gap.round()
+                    left + (v - left) * j as f64 / (length + 1) as f64
                 });
             }
-            data.push(w[1].1)
+            data.push(v);
+            previous = Some(v);
         }
+        let length = ((unique.last().unwrap().0 - unique[0].0) / step).round() as usize + 1;
+        data.resize(
+            length,
+            if completion == 0. {
+                0.
+            } else {
+                previous.unwrap()
+            },
+        );
         let period = if season == 1. {
             detect(&data)
         } else {
@@ -356,19 +387,44 @@ fn detect(y: &[f64]) -> usize {
         return 0;
     }
     let mut best = 0;
-    let mut score = 0.6;
-    for lag in 2..=(y.len() / 2).min(8760).min(4_000_000 / y.len()) {
-        let (mut dot, mut xx, mut yy) = (0., 0., 0.);
-        for (x, y) in differences.iter().zip(differences.iter().skip(lag)) {
-            let (x, y) = (x - mean, y - mean);
-            dot += x * y;
-            xx += x * x;
-            yy += y * y;
+    // Compare detrended cycles directly. Penalize long harmonics and short overlaps.
+    // Sample evenly across long series instead of ignoring all longer periods.
+    let mut score = 0.52;
+    let limit = (y.len() / 2).min(8760);
+    let count = y.len() as f64;
+    let mid = (count - 1.) / 2.;
+    let avg = y.iter().map(|v| v - y[0]).sum::<f64>() / count;
+    let slope = y
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (i as f64 - mid) * (v - y[0]))
+        .sum::<f64>()
+        * 12.
+        / (count * (count * count - 1.));
+    let energy = y
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (v - y[0] - avg - slope * (i as f64 - mid)).powi(2))
+        .sum::<f64>()
+        / y.len() as f64;
+    if energy <= f64::EPSILON * var / y.len() as f64 {
+        return 0;
+    }
+    for lag in 2..=limit {
+        let n = y.len() - lag;
+        let samples = n.min(4_000_000 / limit);
+        let (mut avg, mut m2) = (0., 0.);
+        for k in 0..samples {
+            let i = k * n / samples;
+            let d = y[i + lag] - y[i];
+            let delta = d - avg;
+            avg += delta / (k + 1) as f64;
+            m2 += delta * (d - avg);
         }
-        let correlation = dot / (xx * yy).sqrt();
-        if correlation > score + 1e-8 {
-            score = correlation;
-            best = lag
+        let quality = 1. - m2 / (2. * samples as f64 * energy) - 0.25 * lag as f64 / n as f64;
+        if quality > score + 1e-8 {
+            score = quality;
+            best = lag;
         }
     }
     best
@@ -390,8 +446,31 @@ fn fit(y: &[f64], period: usize) -> Fit {
     let base = (0..lag)
         .map(|i| y[i] - initial_level - initial_trend * i as f64)
         .collect::<Vec<_>>();
-    let run = |[a, b, g]: [f64; 3]| {
-        let (mut level, mut trend, mut season) = (initial_level, initial_trend, base.clone());
+    // Estimate a common trend within each phase using all complete cycles.
+    let cycles = y.len() / lag;
+    let center = (cycles - 1) as f64 / 2.;
+    let denom = (cycles as f64) * ((cycles as f64).powi(2) - 1.) / 12.;
+    let slope = y[..cycles * lag]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| ((i / lag) as f64 - center) * (v - y[0]))
+        .sum::<f64>()
+        / (denom * (lag as f64).powi(2));
+    let phases = (0..lag)
+        .map(|i| {
+            let vals = y.iter().enumerate().skip(i).step_by(lag);
+            let count = vals.len();
+            vals.map(|(k, v)| v - slope * k as f64).sum::<f64>() / count as f64
+        })
+        .collect::<Vec<_>>();
+    let level = phases.iter().sum::<f64>() / lag as f64;
+    let seasonal = phases.iter().map(|v| v - level).collect::<Vec<_>>();
+    let run = |[a, b, g]: [f64; 3], regression: bool| {
+        let (mut level, mut trend, mut season) = if regression {
+            (level, slope, seasonal.clone())
+        } else {
+            (initial_level, initial_trend, base.clone())
+        };
         let (mut squared, mut absolute, mut symmetric) = (0., 0., 0.);
         for (i, &v) in y.iter().enumerate().skip(1) {
             let predicted = level + trend + season[i % lag];
@@ -417,7 +496,25 @@ fn fit(y: &[f64], period: usize) -> Fit {
             smape: symmetric / n,
         }
     };
-    let mut best = run([0.25, 0.05, if period > 0 { 0.1 } else { 0. }]);
+    let mut best = run([0.25, 0.05, if period > 0 { 0.1 } else { 0. }], false);
+    if best.rmse == 0. {
+        return best;
+    }
+    let mut regression = false;
+    for params in [
+        [0.001, 0., 0.],
+        best.coeffs,
+        [0.85, 0.15, 0.],
+        [0.1, 0.01, if period > 0 { 0.8 } else { 0. }],
+    ] {
+        for init in [true, false] {
+            let candidate = run(params, init);
+            if candidate.rmse < best.rmse {
+                best = candidate;
+                regression = init;
+            }
+        }
+    }
     for scale in [0.25, 0.1, 0.03, 0.01, 0.003, 0.001] {
         for _ in 0..3 {
             for i in 0..if period == 0 { 2 } else { 3 } {
@@ -433,7 +530,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
                     {
                         continue;
                     }
-                    let trial = run(params);
+                    let trial = run(params, regression);
                     if trial.rmse < best.rmse {
                         best = trial
                     }

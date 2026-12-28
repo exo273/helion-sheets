@@ -186,3 +186,51 @@ fn providers_are_explicit_and_inert() {
     }
     assert_eq!(model.notices.len(), names.len());
 }
+
+#[test]
+fn ets_gaps_and_dates() {
+    let mut m = new_empty_model();
+    m._set("E1", "=DATE(2024,12,28)");
+    m._set("E2", "=DATE(2025,1,28)");
+    m._set("E3", "=DATE(2025,2,28)");
+    for i in 1..=10 {
+        m._set(&format!("A{i}"), &i.to_string());
+        if !matches!(i, 3 | 4 | 7) {
+            m._set(&format!("B{i}"), &(10 * i).to_string());
+        }
+    }
+    for (a, f) in [
+        ("D1", "=FORECAST.ETS(11,B1:B10,A1:A10,0)"),
+        ("D2", "=FORECAST.ETS(11,B1:B9,A1:A9,0)"),
+        ("D3", "=FORECAST.ETS(DATE(2025,3,28),{10,20,30},E1:E3,0)"),
+        ("D4", "=FORECAST.ETS(6,{10,20,40,50},{1,2,4,5},0,0)"),
+    ] {
+        m._set(a, f);
+    }
+    m.evaluate();
+    assert_eq!(m._get_text("D1"), "110");
+    assert_eq!(m._get_text("D2"), "#NUM!");
+    assert_eq!(m._get_text("D3"), "40");
+    assert_ne!(m._get_text("D4"), "60");
+    assert!(m._get_text("D4").parse::<f64>().is_ok());
+}
+
+#[test]
+fn ets_seasonal_trend_and_uncertainty() {
+    let mut m = new_empty_model();
+    for i in 0..48 {
+        m._set(&format!("A{}", i + 1), &(i + 1).to_string());
+        let v = 100 + i * 2 + [10, -8, 0, 6, -7, -1][(i % 6) as usize];
+        m._set(&format!("B{}", i + 1), &v.to_string());
+        m._set(&format!("C{}", i + 1), &(v + (i * 7 % 5)).to_string());
+    }
+    m._set("D1", "=FORECAST.ETS.SEASONALITY(C1:C48,A1:A48)");
+    m._set("D2", "=FORECAST.ETS(49,B1:B48,A1:A48)");
+    m._set("D3", "=FORECAST.ETS.CONFINT(49,C1:C48,A1:A48,0.8,6)");
+    m._set("D4", "=FORECAST.ETS.CONFINT(60,C1:C48,A1:A48,0.95,6)");
+    m.evaluate();
+    assert_eq!(m._get_text("D1"), "6");
+    assert_eq!(m._get_text("D2"), "206");
+    let width = |a| m._get_text(a).parse::<f64>().unwrap();
+    assert!(width("D3") > 0. && width("D4") > width("D3"));
+}
