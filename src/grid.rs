@@ -49,6 +49,66 @@ fn ink(m: &Book, c: &Color, default: &str) -> String {
         m.resolve_color(c)
     }
 }
+fn cell_text(m: &Book, font: &Color, bg: &str, paper: &str, fg: &str, dark: bool) -> String {
+    if bg != paper && matches!(font, Color::None | Color::Theme(1, 0.0)) {
+        return crate::styles::contrast(bg).into();
+    }
+    let tone = ink(m, font, fg);
+    if dark && bg == paper && tone.eq_ignore_ascii_case("#000000") {
+        fg.into()
+    } else {
+        tone
+    }
+}
+
+fn edges(
+    cr: &Context,
+    m: &Book,
+    border: &ironcalc::base::types::Border,
+    bounds: (f64, f64, f64, f64),
+    auto: &str,
+) {
+    use ironcalc::base::types::BorderStyle::*;
+    let (x, y, w, h) = bounds;
+    for (side, vertical, end) in [
+        (&border.left, true, false),
+        (&border.right, true, true),
+        (&border.top, false, false),
+        (&border.bottom, false, true),
+    ] {
+        let Some(edge) = side else { continue };
+        let thickness = match edge.style {
+            Thick => 3.,
+            Medium | MediumDashed | MediumDashDot | MediumDashDotDot => 2.,
+            _ => 1.,
+        };
+        let _ = cr.save();
+        color(cr, &ink(m, &edge.color, auto));
+        cr.set_line_width(thickness);
+        match edge.style {
+            Dotted => cr.set_dash(&[1., 2.], 0.),
+            MediumDashed => cr.set_dash(&[6., 3.], 0.),
+            MediumDashDot | SlantDashDot => cr.set_dash(&[6., 3., 2., 3.], 0.),
+            MediumDashDotDot => cr.set_dash(&[6., 3., 2., 3., 2., 3.], 0.),
+            _ => {}
+        }
+        let double = matches!(edge.style, Double);
+        for step in 0..=u8::from(double) {
+            let offset = thickness / 2. + f64::from(step) * 2.;
+            if vertical {
+                let xx = x + if end { w - offset } else { offset };
+                cr.move_to(xx, y);
+                cr.line_to(xx, y + h);
+            } else {
+                let yy = y + if end { h - offset } else { offset };
+                cr.move_to(x, yy);
+                cr.line_to(x + w, yy)
+            }
+            let _ = cr.stroke();
+        }
+        let _ = cr.restore();
+    }
+}
 impl Ui {
     fn axes(&self) -> (Axis, Axis) {
         let m = self.book.borrow();
@@ -377,6 +437,17 @@ impl Ui {
                     rect(cr, x + width - 1., y, 1., height);
                     rect(cr, x, y + height - 1., width, 1.);
                 }
+                edges(
+                    cr,
+                    &m,
+                    &st.border,
+                    (x, y, width, height),
+                    if bg == paper {
+                        fg
+                    } else {
+                        crate::styles::contrast(&bg)
+                    },
+                );
                 if screen
                     && inrow
                     && col >= a.column
@@ -421,10 +492,7 @@ impl Ui {
                     continue;
                 }
                 let f = &st.font;
-                let mut fc = ink(&m, &f.color, fg);
-                if dark && bg == paper && fc.eq_ignore_ascii_case("#000000") {
-                    fc = fg.into()
-                }
+                let mut fc = cell_text(&m, &f.color, &bg, paper, fg, dark);
                 if !m.get_model().workbook.worksheets[s as usize]
                     .conditional_formatting
                     .is_empty()
@@ -750,4 +818,14 @@ impl Ui {
         );
         Stop
     }
+}
+
+#[test]
+fn automatic_text_on_filled_cells() {
+    let m = empty();
+    let tone = |font: &Color, bg: &str| cell_text(&m, font, bg, "#202225", "#e8eaec", true);
+    assert_eq!(tone(&Color::None, "#F2F2F2"), "#172333");
+    assert_eq!(tone(&Color::None, "#202225"), "#e8eaec");
+    assert_eq!(tone(&Color::Theme(1, 0.), "#162333"), "#ffffff");
+    assert_eq!(tone(&Color::Rgb("#CC0000".into()), "#F2F2F2"), "#CC0000");
 }
