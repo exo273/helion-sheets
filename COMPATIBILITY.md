@@ -1,4 +1,4 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC5
+# Compatibilidad de Excel en Helion Sheets 1.0 RC6
 
 ## Qué se comprobó
 
@@ -15,12 +15,12 @@ Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.m
 
 ## Comparación con libros públicos
 
-Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. De 8.670 celdas de fórmula con resultado almacenado, 8.651 coincidieron y 19 difirieron. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con punto decimal, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con la configuración española predeterminada coinciden 8.667 al abrirlos. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
 
 | Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
 |---|---:|---:|---:|---:|
 | 50755_workday_formula_example.xlsx | 3 | 0 | 0 | 0 |
-| FormulaEvalTestData_Copy.xlsx | 1295 | 19 | 2 | 0 |
+| FormulaEvalTestData_Copy.xlsx | 1295 | 0 | 2 | 0 |
 | FormulaSheetRange.xlsx | 2 | 0 | 0 | 0 |
 | MatrixFormulaEvalTestData.xlsx | 36 | 0 | 0 | 0 |
 | NewlineInFormulas.xlsx | 9 | 0 | 0 | 0 |
@@ -34,22 +34,35 @@ Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-da
 | sharedhyperlink.xlsx | 0 | 0 | 4 | 0 |
 | xlookup.xlsx | 4 | 0 | 0 | 0 |
 
-### Diferencias en la primera hoja de FormulaEvalTestData_Copy.xlsx
+### Las 19 diferencias de RC5 en FormulaEvalTestData_Copy.xlsx
 
-- F27, L420, E1372, F1372 y E1444 incluyen texto, moneda y separadores regionales.
-- M936, E1324 y J1328 usan MODE, SUMIF y SUMPRODUCT.
-- E1336, G1336, F1340, G1340, K1340, G1344, I1344 y J1344 usan SUMX2MY2, SUMX2PY2 y SUMXMY2. Los valores guardados indican división por cero. Conviene verificar el libro recalculado en Excel antes de cambiar la lógica de los pares sin números.
-- M1352, N1352 y O1352 contienen cadenas vacías guardadas.
+| Celdas | Cambio en RC6 |
+|---|---|
+| F27 | Conserva los paréntesis de la comparación dentro de una concatenación durante la conversión de referencias y la exportación. |
+| L420 | MONEDA reconoce la salida de otra llamada a MONEDA con signo de dólar y punto decimal. |
+| M936 y J1328 | Distingue un argumento escalar vacío de un rango de datos en MODE y un producto escalar con texto de una matriz en SUMPRODUCT. |
+| E1324 | SUMIF usa el inicio del rango que se suma y las dimensiones del rango de criterios. Recupera la intersección implícita del criterio en fórmulas escalares antiguas. |
+| E1336, G1336, F1340, G1340, K1340, G1344, I1344 y J1344 | Las tres funciones SUMX devuelven el error de división por cero cuando no existe ningún par numérico. Un par de ceros sigue siendo válido. |
+| M1352, N1352 y O1352 | T sobre un rango toma su celda superior izquierda en la evaluación escalar clásica. |
+| E1372, F1372 y E1444 | El libro de prueba usa punto decimal para TEXT y VALUE. En español las dos cadenas llevan coma y el texto monetario da 1 en vez de 1000. |
+
+Los casos límite de las sumas por pares siguen los valores del libro y el [comportamiento de Apache POI](https://github.com/apache/poi/blob/trunk/poi/src/main/java/org/apache/poi/ss/formula/functions/XYNumericFunction.java). Al recalcular una copia con LibreOffice, algunos resultados difirieron de los que guarda el archivo, entre ellos los ocho casos sin pares numéricos. Se conserva como referencia el XLSX original.
+
+### Separadores por libro
+
+En **Fórmulas → Separadores**, elige coma o punto decimal para las conversiones de TEXTO, VALOR y MONEDA. Sheets mantiene la sintaxis española del editor. Al importar, si detecta una diferencia en una llamada directa a VALUE con resultado numérico almacenado, muestra el primer caso para que puedas revisar el importe. El valor guardado puede estar desactualizado. Sheets nunca lo usa para sustituir el cálculo. Este aviso no cubre todas las expresiones anidadas ni los libros sin resultados almacenados.
+
+El cambio se puede deshacer. Sheets guarda la selección de punto decimal como extensión del libro XLSX. Otras aplicaciones pueden ignorarla o eliminarla al guardar.
 
 ### Repetir el diagnóstico
 
-Coloca las muestras en una carpeta y ejecuta el siguiente comando desde el proyecto.
+Coloca las 14 muestras originales en una carpeta. Para reproducir la tabla con el formato estadounidense y fallar ante cualquier discrepancia, usa este comando.
 
-\`\`\`sh
-SHEETS_AUDIT=/ruta/a/muestras cargo test --locked audit::compare_books -- --ignored --nocapture
-\`\`\`
+~~~sh
+SHEETS_AUDIT=/ruta/a/muestras SHEETS_AUDIT_US=1 SHEETS_AUDIT_STRICT=1 cargo test --locked audit::compare_books -- --ignored --nocapture
+~~~
 
-Añade la variable de entorno \`SHEETS_ROUNDTRIP=1\` para guardar y volver a leer una copia en memoria antes de comparar. Las líneas DIFF indican las celdas que hay que revisar. El diagnóstico informa de las diferencias sin considerarlas automáticamente fallos del motor.
+Añade `SHEETS_ROUNDTRIP=1` para guardar y volver a leer una copia en memoria. Omite `SHEETS_AUDIT_US` para usar la configuración propia de cada libro. Sin `SHEETS_AUDIT_STRICT`, el diagnóstico enumera las diferencias sin detener la prueba. Las pruebas locales `cargo test --locked compatibility_rc6` no requieren descargas.
 
 ## Límites del intercambio
 

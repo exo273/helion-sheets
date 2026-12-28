@@ -7,7 +7,10 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC5
+## Helion Sheets 1.0 RC6
+
+- **Fórmulas → Separadores.** Elige cómo interpretar el texto numérico en cada libro. Con coma decimal, `1,000` equivale a 1. Con punto decimal, equivale a 1000. Revisa el aviso de VALOR si la cantidad calculada difiere de la guardada.
+- **Compatibilidad XLSX.** Se corrigieron las comparaciones dentro de concatenaciones, los rangos de SUMAR.SI, los pares sin números de la familia SUMX y los casos escalares de MODE, T y SUMAPRODUCTO.
 
 - **AGREGADO.** Elige entre 19 operaciones y ocho opciones para tratar filas ocultas, errores y totales anidados. Los filtros de valores se aplican también al cálculo de SUBTOTALES.
 - **Fórmulas → Funciones.** Busca por nombre en español o inglés. Si pegas una fórmula como `=IF(A1>1.5,SUM(B1:D1),0)`, puedes revisar la traducción antes de insertarla. Comprueba la sintaxis cuando el editor indique que la insertará sin cambios.
