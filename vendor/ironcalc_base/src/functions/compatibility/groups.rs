@@ -234,26 +234,34 @@ impl Model<'_> {
         let missing = || err(cell, Error::REF);
         let measure = self.get_string(&args[0], cell)?.to_uppercase();
         let anchor = self.get_reference(&args[1], cell)?.left;
-        let (height, width, field, row, col) = self
+        let table = self
             .summaries
             .get(&anchor.sheet)
             .cloned()
             .ok_or_else(missing)?;
-        if anchor.row > height || anchor.column > width || field.to_uppercase() != measure {
+        let bottom = table.top + table.height - 1;
+        let right = table.left + table.width - 1;
+        if !(table.top..=bottom).contains(&anchor.row)
+            || !(table.left..=right).contains(&anchor.column)
+            || (table.measure.to_uppercase() != measure
+                && !table
+                    .caption
+                    .as_ref()
+                    .is_some_and(|v| v.to_uppercase() == measure))
+        {
             return Err(missing());
         }
         let mut seen = BTreeSet::new();
-        let mut r = "TOTAL GENERAL".to_string();
-        let mut c = if col.is_some() { Some(r.clone()) } else { None };
+        let (mut r, mut c) = (None, None);
         for pair in args[2..].chunks_exact(2) {
             let k = self.get_string(&pair[0], cell)?.to_uppercase();
             let v = self.get_string(&pair[1], cell)?.to_uppercase();
             if !seen.insert(k.clone()) {
                 return Err(missing());
             }
-            if k == row.to_uppercase() {
-                r = v
-            } else if col.as_ref().is_some_and(|s| s.to_uppercase() == k) {
+            if k == table.row.to_uppercase() {
+                r = Some(v)
+            } else if table.column.as_ref().is_some_and(|s| s.to_uppercase() == k) {
                 c = Some(v)
             } else {
                 return Err(missing());
@@ -264,20 +272,33 @@ impl Model<'_> {
             row,
             column,
         };
-        let mut find = |rows: bool, target: &str, end: i32| -> Result<i32, CalcResult> {
-            for i in 2..=end {
-                let v = self.evaluate_cell(if rows { pos(i, 1) } else { pos(1, i) });
-                if self.cast_to_string(v, cell)?.to_uppercase() == target {
-                    return Ok(i);
+        let header = table.top + table.headers - 1;
+        let mut find =
+            |rows: bool, target: Option<String>, start: i32, end: i32| -> Result<i32, CalcResult> {
+                let Some(target) = target else {
+                    return if table.totals {
+                        Ok(end)
+                    } else {
+                        Err(missing())
+                    };
+                };
+                for i in start..=end - i32::from(table.totals) {
+                    let v = self.evaluate_cell(if rows {
+                        pos(i, table.left)
+                    } else {
+                        pos(header, i)
+                    });
+                    if self.cast_to_string(v, cell)?.to_uppercase() == target {
+                        return Ok(i);
+                    }
                 }
-            }
-            Err(missing())
-        };
-        let ri = find(true, &r, height)?;
-        let ci = if let Some(c) = c {
-            find(false, &c, width)?
+                Err(missing())
+            };
+        let ri = find(true, r, header + 1, bottom)?;
+        let ci = if table.column.is_some() {
+            find(false, c, table.left + 1, right)?
         } else {
-            2
+            table.left + 1
         };
         let result = self.evaluate_cell(pos(ri, ci));
         if matches!(result, CalcResult::EmptyCell) {

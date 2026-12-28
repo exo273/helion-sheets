@@ -446,6 +446,7 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
         .find(|n| n.has_tag_name(("urn:helion:sheets", "textNumbers")))
         .and_then(|n| n.attribute("region"))
         .filter(|r| matches!(*r, "en-US" | "es-ES"));
+    let mut paths = vec![];
     let mut probes = Vec::new();
     if profile == Some("en-US") {
         m.set_us_text_numbers(true);
@@ -472,6 +473,7 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
         } else {
             format!("xl/{path}")
         };
+        paths.push((i as u32, path.clone()));
         let t = read(&path)?;
         if profile.is_none()
             && ["VALUE(", "DOLLAR(", "TEXT(", "FIXED("]
@@ -489,6 +491,11 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
         if t.contains("dataValidation") || t.contains("autoFilter") {
             parse_sheet(m, i as u32, &t)?
         }
+    }
+    if m.compatibility
+        .contains(&"Tablas dinámicas nativas de Excel")
+    {
+        crate::pivot::import(m, &paths, &mut read);
     }
     infer_profile(m, &probes);
     m.loaded();

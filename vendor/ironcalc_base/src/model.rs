@@ -202,7 +202,7 @@ pub struct Model<'a> {
     pub notices: HashMap<CellReferenceIndex, Function>,
     pub(crate) fields: HashMap<CellReferenceIndex, HashMap<String, CalcResult>>,
     pub(crate) preferred_format: HashMap<CellReferenceIndex, String>,
-    pub(crate) summaries: HashMap<u32, (i32, i32, String, String, Option<String>)>,
+    pub(crate) summaries: HashMap<u32, crate::SummaryFields>,
     pub(crate) filtered_rows: std::collections::BTreeMap<u32, std::collections::BTreeSet<i32>>,
     /// A list of parsed formulas. They are shared, not owned, so that the
     /// evaluation can hold on to the formula it is running, while the model is

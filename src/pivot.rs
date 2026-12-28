@@ -1,4 +1,6 @@
+mod native;
 use super::*;
+pub(crate) use native::import;
 use records::Block;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,20 +38,33 @@ pub struct Spec {
     filter: Option<(i32, String)>,
     visible: bool,
     totals: bool,
+    #[serde(default)]
+    pub offset: (i32, i32),
+    #[serde(default)]
+    extra_header: bool,
+    #[serde(default)]
+    caption: Option<String>,
+    #[serde(default)]
+    excluded: BTreeMap<i32, BTreeSet<String>>,
     pub height: i32,
     pub width: i32,
 }
 impl Spec {
-    pub fn fields(&self, m: &Book) -> Option<(i32, i32, String, String, Option<String>)> {
+    pub fn fields(&self, m: &Book) -> Option<ironcalc::base::SummaryFields> {
         let sheet = self.sheet(m).ok()?;
         let heading = |c| value(m, sheet, self.data.top, c);
-        Some((
-            self.height,
-            self.width,
-            heading(self.measure),
-            heading(self.row),
-            self.column.map(heading),
-        ))
+        Some(ironcalc::base::SummaryFields {
+            top: self.offset.0 + 1,
+            left: self.offset.1 + 1,
+            height: self.height,
+            width: self.width,
+            headers: 1 + i32::from(self.extra_header),
+            totals: self.totals,
+            measure: heading(self.measure),
+            caption: self.caption.clone(),
+            row: heading(self.row),
+            column: self.column.map(heading),
+        })
     }
     fn sheet(&self, m: &Book) -> Res<u32> {
         m.get_model()
@@ -80,6 +95,9 @@ impl Spec {
             && check(&b.range(0)).is_ok()
             && self.height >= 0
             && self.width >= 0
+            && self.excluded.keys().all(|&c| field(c))
+            && (0..=ROWS - self.height).contains(&self.offset.0)
+            && (0..=COLS - self.width).contains(&self.offset.1)
             && self.height <= ROWS
             && self.width <= COLS
             && self.height as usize * self.width as usize <= MAX_CELLS
@@ -95,6 +113,14 @@ impl Spec {
             true
         };
         if !rows {
+            let mut excluded = BTreeMap::new();
+            for (mut c, set) in std::mem::take(&mut self.excluded) {
+                if !shift(&mut c) {
+                    return false;
+                }
+                excluded.insert(c, set);
+            }
+            self.excluded = excluded;
             for c in [
                 Some(&mut self.row),
                 self.column.as_mut(),
@@ -155,6 +181,10 @@ impl Spec {
             filter: None,
             visible: true,
             totals: true,
+            offset: (0, 0),
+            extra_header: false,
+            caption: None,
+            excluded: Default::default(),
             height: 0,
             width: 0,
         }
@@ -191,7 +221,6 @@ pub fn read(m: &mut Book, s: u32, text: &str) {
             .worksheets
             .iter()
             .position(|v| v.name == name)
-        && src != s as usize
         && p.valid()
         && p.width >= 2
         && p.height >= 2
@@ -295,6 +324,12 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         }
         if let Some((c, expected)) = &p.filter
             && value(m, s, r, *c) != *expected
+        {
+            continue;
+        }
+        if p.excluded
+            .iter()
+            .any(|(&c, set)| native::key(m, s, r, c).is_some_and(|k| set.contains(&k)))
         {
             continue;
         }
@@ -410,9 +445,15 @@ fn number(n: f64) -> String {
     n.to_string().replace('.', ",")
 }
 impl Summary {
-    fn text(&self) -> Res<String> {
+    fn text(&self, extra: Option<(String, String)>) -> Res<String> {
         let mut w = csv::WriterBuilder::new().delimiter(9).from_writer(vec![]);
         let literal = |s: &String| format!("'{s}");
+        if let Some((measure, column)) = extra {
+            let mut line = vec![String::new(); self.headings.len()];
+            line[0] = literal(&measure);
+            line[1] = literal(&column);
+            w.write_record(line).map_err(|e| e.to_string())?;
+        }
         w.write_record(self.headings.iter().map(literal))
             .map_err(|e| e.to_string())?;
         for (k, v) in &self.rows {
@@ -427,34 +468,61 @@ impl Summary {
 }
 fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
     let result = summarize(m, &p)?;
-    let text = result.text()?;
-    let h = result.rows.len() as i32 + 1;
+    p.extra_header &= p.column.is_some();
+    let extra = if p.extra_header {
+        let s = p.sheet(m)?;
+        Some((
+            p.caption.clone().unwrap_or_else(|| {
+                format!("{} · {}", OPS[p.op], value(m, s, p.data.top, p.measure))
+            }),
+            value(m, s, p.data.top, p.column.unwrap()),
+        ))
+    } else {
+        None
+    };
+    let text = result.text(extra)?;
+    let headers = 1 + i32::from(p.extra_header);
+    let h = result.rows.len() as i32 + headers;
     let w = result.headings.len() as i32;
     let active = m.get_selected_sheet();
+    let (dr, dc) = p.offset;
+    let a = area(target.unwrap_or(active), dr + 1, dc + 1, h, w);
+    check(&a)?;
     if let Some(s) = target {
         let old = m
             .settings(s)
             .and_then(|d| d.pivot.as_ref())
             .ok_or("No hay resumen en esta hoja")?;
-        if s != active || p.sheet(m)? == s {
+        if s != active
+            || old.offset != p.offset
+            || (p.sheet(m)? == s
+                && p.data.top <= dr + h.max(old.height)
+                && p.data.bottom > dr
+                && p.data.left <= dc + w.max(old.width)
+                && p.data.right > dc)
+        {
             return Err("Selecciona la hoja del resumen".into());
         }
         p.height = old.height;
         p.width = old.width;
         for r in 1..=h {
             for c in 1..=w {
-                if (r > p.height || c > p.width) && !m.get_cell_content(s, r, c)?.is_empty() {
+                if (r > p.height || c > p.width)
+                    && !m.get_cell_content(s, dr + r, dc + c)?.is_empty()
+                {
                     return Err(format!(
                         "El resumen ocuparía {}. Mueve primero esa celda.",
-                        addr(r, c)
+                        addr(dr + r, dc + c)
                     ));
                 }
             }
         }
-        if m.get_merged_cells(s)?
-            .iter()
-            .any(|g| g.row <= h.max(p.height) && g.column <= w.max(p.width))
-        {
+        if m.get_merged_cells(s)?.iter().any(|g| {
+            g.row <= dr + h.max(p.height)
+                && g.column <= dc + w.max(p.width)
+                && g.last_row() > dr
+                && g.last_column() > dc
+        }) {
             return Err("Separa las celdas combinadas del resumen antes de actualizarlo.".into());
         }
     }
@@ -473,31 +541,32 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
             ops += 1;
         }
         let s = m.get_selected_sheet();
-        let a = area(s, 1, 1, h, w);
+        let a = area(s, dr + 1, dc + 1, h, w);
         if target.is_some() {
-            m.range_clear_all(&area(s, 1, 1, p.height, p.width))?;
+            m.range_clear_all(&area(s, dr + 1, dc + 1, p.height, p.width))?;
             ops += 1;
         }
-        paste(m, s, 1, 1, &text, 9)?;
+        paste(m, s, dr + 1, dc + 1, &text, 9)?;
         ops += 1;
         styles::style_table(m, &a, 0, [true, true, true, p.totals])?;
         ops += 1;
         if p.show != 0 || !matches!(p.op, 1 | 5) {
             m.update_range_style(
-                &area(s, 2, 2, h - 1, w - 1),
+                &area(s, dr + headers + 1, dc + 2, h - headers, w - 1),
                 "num_fmt",
                 if p.show != 0 { "0.00%" } else { "#,##0.00" },
             )?;
             ops += 1;
         }
-        if target.is_none() || w > p.width {
-            m.set_columns_width(s, if target.is_none() { 1 } else { p.width + 1 }, w, 176.)?;
+        if target.is_none() {
+            m.set_columns_width(s, 1, w, 176.)?;
             ops += 1;
         }
         if target.is_none() {
             m.set_frozen_rows_count(s, 1)?;
             ops += 1;
         }
+
         p.width = w;
         p.height = h;
         m.settings_mut(s).pivot = Some(p);
@@ -618,6 +687,10 @@ impl Ui {
         let extend = gtk::CheckButton::with_label(&format!("Ampliar hasta la fila {end}"));
         extend.set_visible(end > b.bottom);
         side.append(&extend);
+        let keep = gtk::CheckButton::with_label(tr("Conservar filtros de Excel"));
+        keep.set_active(true);
+        keep.set_visible(!p.excluded.is_empty());
+        side.append(&keep);
         let right = Row::new(Vertical, 10);
         right.set_hexpand(true);
         panel.append(&right);
@@ -664,6 +737,7 @@ impl Ui {
             let filter = filter.clone();
             let options = options.clone();
             let choices = choices.clone();
+            let keep = keep.clone();
             let visible = visible.clone();
             let totals = totals.clone();
             let extend = extend.clone();
@@ -673,6 +747,9 @@ impl Ui {
                 spec.row = b.left + row.selected() as i32;
                 spec.column = column.selected().checked_sub(1).map(|v| b.left + v as i32);
                 spec.measure = b.left + measure.selected() as i32;
+                if spec.measure != initial.measure || op.selected() as usize != initial.op {
+                    spec.caption = None;
+                }
                 spec.op = op.selected() as usize;
                 spec.show = show.selected() as usize;
                 spec.sort = sort.selected() as usize;
@@ -683,6 +760,9 @@ impl Ui {
                         .map(|v| (b.left + i as i32, v.clone()))
                 });
                 spec.totals = totals.is_active();
+                if !keep.is_active() {
+                    spec.excluded.clear()
+                }
                 spec.visible = visible.is_active();
                 if extend.is_active() {
                     spec.data.bottom = end
@@ -777,7 +857,7 @@ impl Ui {
                 }
             });
         }
-        for t in [totals, visible, extend.clone()] {
+        for t in [totals, visible, keep, extend.clone()] {
             let rebuild = t == extend;
             let weak = Rc::downgrade(&update);
             t.connect_toggled(move |_| {

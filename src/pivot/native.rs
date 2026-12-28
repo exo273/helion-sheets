@@ -1,0 +1,383 @@
+// Read only local OOXML parts. Leave Excel's saved grid intact until explicit refresh.
+use super::*;
+use roxmltree::{Document, Node};
+type Tables = BTreeMap<String, (u32, Block)>;
+
+fn block(reference: &str) -> Option<Block> {
+    let text = reference.replace('$', "");
+    let (a, b) = text.split_once(':')?;
+    let (top, left) = parse(a)?;
+    let (bottom, right) = parse(b)?;
+    let b = Block {
+        top,
+        left,
+        bottom,
+        right,
+    };
+    check(&b.range(0)).ok()?;
+    Some(b)
+}
+fn parts(path: &str, read: &mut impl FnMut(&str) -> Res<String>) -> Vec<(String, String)> {
+    let Some((dir, name)) = path.rsplit_once('/') else {
+        return vec![];
+    };
+    let Ok(xml) = read(&format!("{dir}/_rels/{name}.rels")) else {
+        return vec![];
+    };
+    let Ok(doc) = Document::parse(&xml) else {
+        return vec![];
+    };
+    doc.root_element()
+        .children()
+        .filter_map(|rel| {
+            if rel.attribute("TargetMode") == Some("External") {
+                return None;
+            }
+            let kind = rel.attribute("Type")?.rsplit('/').next()?;
+            let target = rel.attribute("Target")?;
+            let mut path = if target.starts_with('/') {
+                vec![]
+            } else {
+                dir.split('/').collect::<Vec<_>>()
+            };
+            for part in target.split('/') {
+                match part {
+                    "" | "." => (),
+                    ".." => {
+                        path.pop()?;
+                    }
+                    _ => path.push(part),
+                }
+            }
+            let path = path.join("/");
+            (path.starts_with("xl/") && path.ends_with(".xml")).then(|| (kind.into(), path))
+        })
+        .collect()
+}
+pub(crate) fn import(
+    m: &mut Book,
+    paths: &[(u32, String)],
+    read: &mut impl FnMut(&str) -> Res<String>,
+) {
+    let mut tables = Tables::new();
+    let mut pivots = BTreeMap::<u32, Vec<String>>::new();
+    for (s, path) in paths {
+        for (kind, part) in parts(path, read) {
+            if kind == "pivotTable" {
+                pivots.entry(*s).or_default().push(part);
+                continue;
+            }
+            if kind == "table"
+                && let Ok(xml) = read(&part)
+                && let Ok(d) = Document::parse(&xml)
+            {
+                let t = d.root_element();
+                if let Some(mut b) = t.attribute("ref").and_then(block)
+                    && t.attribute("headerRowCount") != Some("0")
+                {
+                    if t.attribute("totalsRowCount") == Some("1") {
+                        b.bottom -= 1
+                    }
+                    for name in [t.attribute("name"), t.attribute("displayName")]
+                        .into_iter()
+                        .flatten()
+                    {
+                        tables.insert(name.to_uppercase(), (*s, b));
+                    }
+                }
+            }
+        }
+    }
+    for (s, paths) in pivots {
+        if paths.len() != 1 || m.settings(s).is_some_and(|d| d.pivot.is_some()) {
+            continue;
+        }
+        let path = &paths[0];
+        let Some((_, cache)) = parts(path, read)
+            .into_iter()
+            .find(|(kind, _)| kind == "pivotCacheDefinition")
+        else {
+            continue;
+        };
+        if let (Ok(xml), Ok(cache)) = (read(path), read(&cache))
+            && let Some(spec) = definition(m, &xml, &cache, &tables)
+        {
+            m.settings_mut(s).pivot = Some(spec);
+        }
+    }
+}
+
+fn yes(n: Node, key: &str) -> bool {
+    matches!(n.attribute(key), Some("true" | "1"))
+}
+fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+    n.children().find(|c| c.has_tag_name(name))
+}
+fn index(n: Node, key: &str) -> Option<usize> {
+    n.attribute(key)?.parse().ok()
+}
+fn axis(n: Node, name: &str) -> Option<usize> {
+    let mut fields = child(n, name)?
+        .children()
+        .filter(|c| c.has_tag_name("field"));
+    let i = index(fields.next()?, "x")?;
+    fields.next().is_none().then_some(i)
+}
+fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec> {
+    let doc = Document::parse(xml).ok()?;
+    let t = doc.root_element();
+    let cd = Document::parse(cache).ok()?;
+    let root = cd.root_element();
+    let source = child(root, "cacheSource")?;
+    if source.attribute("type")? != "worksheet"
+        || child(t, "filters").is_some()
+        || child(t, "calculatedItems").is_some()
+    {
+        return None;
+    }
+    let ws = child(source, "worksheetSource")?;
+    if ws.attributes().any(|a| a.name() == "id") {
+        return None;
+    }
+    let (s, b) = if let Some(name) = ws.attribute("name") {
+        *tables.get(&name.to_uppercase())?
+    } else {
+        let name = ws.attribute("sheet")?;
+        let i = m
+            .get_worksheets_properties()
+            .iter()
+            .position(|w| w.name == name)?;
+        (i as u32, block(ws.attribute("ref")?)?)
+    };
+    if b.bottom <= b.top || b.right <= b.left || b.right - b.left >= 256 {
+        return None;
+    }
+    let location = child(t, "location")?;
+    let dest = block(location.attribute("ref")?)?;
+    let headers = index(location, "firstDataRow")?;
+    if !matches!(headers, 1 | 2) || index(location, "firstDataCol")? != 1 {
+        return None;
+    }
+    let mut p = Spec::new(m, s, b);
+    p.offset = (dest.top - 1, dest.left - 1);
+    p.height = dest.bottom - dest.top + 1;
+    p.width = dest.right - dest.left + 1;
+    p.extra_header = headers == 2;
+    if p.height <= headers as i32 || p.width < 2 {
+        return None;
+    }
+    let field = |i: usize| (i <= (b.right - b.left) as usize).then(|| b.left + i as i32);
+    p.row = field(axis(t, "rowFields")?)?;
+    if child(t, "colFields").is_some() {
+        p.column = Some(field(axis(t, "colFields")?)?)
+    }
+    let mut measures = child(t, "dataFields")?
+        .children()
+        .filter(|c| c.has_tag_name("dataField"));
+    let data = measures.next()?;
+    if measures.next().is_some() {
+        return None;
+    }
+    p.measure = field(index(data, "fld")?)?;
+    p.caption = data.attribute("name").map(str::to_string);
+    p.op = match data.attribute("subtotal").unwrap_or("sum") {
+        "sum" => 0,
+        "count" => 1,
+        "average" => 2,
+        "min" => 3,
+        "max" => 4,
+        "countNums" => 5,
+        "product" => 6,
+        "stdDev" => 7,
+        "var" => 8,
+        _ => return None,
+    };
+    p.show = match data.attribute("showDataAs").unwrap_or("normal") {
+        "normal" => 0,
+        "percentOfTotal" => 1,
+        "percentOfRow" => 2,
+        "percentOfCol" => 3,
+        _ => return None,
+    };
+    p.visible = false;
+    let enabled = |k: &str| !matches!(t.attribute(k), Some("0" | "false"));
+    p.totals = enabled("colGrandTotals");
+    if p.column.is_some() && p.totals != enabled("rowGrandTotals") {
+        return None;
+    }
+    let cache_fields = child(root, "cacheFields")?
+        .children()
+        .filter(|c| c.has_tag_name("cacheField"))
+        .collect::<Vec<_>>();
+    let fields = child(t, "pivotFields")?
+        .children()
+        .filter(|c| c.has_tag_name("pivotField"))
+        .collect::<Vec<_>>();
+    if fields.len() != cache_fields.len() || fields.len() != (b.right - b.left + 1) as usize {
+        return None;
+    }
+    let mut pages = BTreeMap::new();
+    if let Some(pf) = child(t, "pageFields") {
+        for page in pf.children().filter(|c| c.has_tag_name("pageField")) {
+            let i = index(page, "fld")?;
+            field(i)?;
+            if page.attribute("item").is_some() {
+                pages.insert(i, index(page, "item")?);
+            }
+        }
+    }
+    for (i, pf) in fields.into_iter().enumerate() {
+        let cf = cache_fields[i];
+        let c = field(i)?;
+        if cf.attribute("formula").is_some()
+            || child(cf, "fieldGroup").is_some()
+            || yes(pf, "autoShow")
+            || cf.attribute("name")?.to_uppercase() != value(m, s, b.top, c).to_uppercase()
+        {
+            return None;
+        }
+        let Some(items) = child(pf, "items") else {
+            if pages.contains_key(&i) {
+                return None;
+            }
+            continue;
+        };
+        let items = items
+            .children()
+            .filter(|n| n.has_tag_name("item"))
+            .collect::<Vec<_>>();
+        let selected = pages.get(&i).copied();
+        if let Some(j) = selected {
+            index(*items.get(j)?, "x")?;
+        }
+        if selected.is_none() && !items.iter().any(|n| yes(*n, "h")) {
+            continue;
+        }
+        let values = child(cf, "sharedItems")?
+            .children()
+            .filter(|n| n.is_element())
+            .collect::<Vec<_>>();
+        for (j, item) in items.iter().enumerate() {
+            if yes(*item, "h")
+                || (selected.is_some_and(|k| j != k) && item.attribute("x").is_some())
+            {
+                let v = values.get(index(*item, "x")?)?;
+                p.excluded.entry(c).or_default().insert(cache_key(*v)?);
+            }
+        }
+    }
+    p.valid().then_some(p)
+}
+fn cache_key(n: Node) -> Option<String> {
+    let v = n.attribute("v").unwrap_or_default();
+    Some(match n.tag_name().name() {
+        "s" => format!("s{v}"),
+        "m" => "m".into(),
+        "n" => format!("n{}", v.parse::<f64>().ok()?),
+        "b" => format!("b{}", yes(n, "v")),
+        "d" => {
+            let date = v.strip_suffix("T00:00:00").unwrap_or(v);
+            let mut it = date.split('-');
+            let y = it.next()?.parse().ok()?;
+            let m = it.next()?.parse().ok()?;
+            let d = it.next()?.parse().ok()?;
+            let serial = ironcalc::base::formatter::dates::date_to_serial_number(d, m, y).ok()?;
+            format!("n{serial}")
+        }
+        _ => return None,
+    })
+}
+pub(super) fn key(m: &Book, s: u32, r: i32, c: i32) -> Option<String> {
+    Some(match m.get_model().get_cell_value_by_index(s, r, c).ok()? {
+        CellValue::Number(n) => format!("n{n}"),
+        CellValue::Boolean(b) => format!("b{b}"),
+        CellValue::String(t) => format!("s{t}"),
+        CellValue::None => "m".into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_source_only() {
+        let mut m = empty();
+        paste(&mut m, 0, 1, 1, "Group\tValue\na\t10\nb\t20", 9).unwrap();
+        let sheet = m.get_worksheets_properties()[0].name.clone();
+        let cache = format!(
+            r#"<pivotCacheDefinition><cacheSource type="worksheet"><worksheetSource sheet="{sheet}" ref="A1:B3"/></cacheSource><cacheFields><cacheField name="Group"/><cacheField name="Value"/></cacheFields></pivotCacheDefinition>"#
+        );
+        let xml = r#"<pivotTableDefinition><location ref="D5:E8" firstDataRow="1" firstDataCol="1"/><pivotFields><pivotField/><pivotField/></pivotFields><rowFields><field x="0"/></rowFields><dataFields><dataField name="Total Value" fld="1" subtotal="sum"/></dataFields></pivotTableDefinition>"#;
+        let parse = |x: &str, c: &str| definition(&m, x, c, &Tables::new());
+        assert!(parse(xml, &cache.replace("worksheet", "external")).is_none());
+        assert!(parse(&xml.replace("sum", "unknown"), &cache).is_none());
+        assert!(
+            parse(
+                &xml.replace("</rowFields>", r#"<field x="1"/></rowFields>"#),
+                &cache
+            )
+            .is_none()
+        );
+        let p = parse(xml, &cache).unwrap();
+        assert_eq!(p.offset, (4, 3));
+        m.settings_mut(0).pivot = Some(p.clone());
+        publish(&mut m, p, Some(0)).unwrap();
+        assert_eq!(value(&m, 0, 1, 1), "Group");
+        let f = crate::formulas::translate(&m, 0, (1, 7), r#"=GETPIVOTDATA("Total Value",D5)"#);
+        m.set_user_input(0, 1, 7, &f).unwrap();
+        let copy = decode(&encode(&m).unwrap()).unwrap();
+        assert_eq!(value(&copy, 0, 1, 7), "30");
+        let mut p = copy.settings(0).unwrap().pivot.clone().unwrap();
+        p.data.bottom = 4;
+        let mut m = copy;
+        m.set_user_input(0, 4, 1, "c").unwrap();
+        m.set_user_input(0, 4, 2, "5").unwrap();
+        m.set_user_input(0, 9, 4, "Keep").unwrap();
+        assert!(publish(&mut m, p, Some(0)).is_err());
+        assert_eq!(value(&m, 0, 9, 4), "Keep");
+    }
+    #[test]
+    #[ignore = "Set SHEETS_NATIVE_PIVOTS to the directory of reference workbooks"]
+    fn excel_pivots() {
+        let dir = std::path::PathBuf::from(std::env::var("SHEETS_NATIVE_PIVOTS").unwrap());
+        for (name, expected) in [
+            ("poi", 2),
+            ("PivotTableWithBorder", 1),
+            ("LoadPivotTables", 2),
+            ("PivotTableWithTableSource", 0),
+        ] {
+            let mut m = decode(&fs::read(dir.join(format!("{name}.xlsx"))).unwrap()).unwrap();
+            let mut count = 0;
+            for s in 0..m.get_worksheets_properties().len() as u32 {
+                let Some(p) = m.settings(s).and_then(|d| d.pivot.clone()) else {
+                    continue;
+                };
+                count += 1;
+                let (r, c) = p.offset;
+                let numeric = |m: &Book, row, col| {
+                    m.get_model().get_cell_value_by_index(s, row, col).unwrap()
+                };
+                let original = numeric(&m, r + p.height, c + p.width);
+                println!("{name} {s} origin {r},{c} total {original:?}");
+                m.set_selected_sheet(s).unwrap();
+                publish(&mut m, p, Some(s)).unwrap();
+                let p = m.settings(s).unwrap().pivot.clone().unwrap();
+                let current = numeric(&m, r + p.height, c + p.width);
+                assert!(
+                    matches!((original,current),(CellValue::Number(a),CellValue::Number(b)) if (a-b).abs()<1e-8)
+                );
+                if name == "poi" && s == 1 {
+                    m.set_user_input(0, 2, 2, "11").unwrap();
+                    publish(&mut m, p, Some(s)).unwrap();
+                    assert!(matches!(numeric(&m, 7, 4), CellValue::Number(14.)));
+                }
+                let copy = decode(&encode(&m).unwrap()).unwrap();
+                assert_eq!(
+                    copy.settings(s).unwrap().pivot.as_ref().unwrap().offset,
+                    (r, c)
+                );
+            }
+            assert_eq!(count, expected, "{name}");
+        }
+    }
+}

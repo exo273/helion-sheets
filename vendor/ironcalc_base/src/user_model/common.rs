@@ -320,7 +320,7 @@ impl<'a> UserModel<'a> {
     /// Supply the bounds and field names of published summary tables.
     pub fn set_summary_fields(
         &mut self,
-        summaries: std::collections::HashMap<u32, (i32, i32, String, String, Option<String>)>,
+        summaries: std::collections::HashMap<u32, crate::SummaryFields>,
     ) {
         if self.model.summaries != summaries {
             self.model.summaries = summaries;

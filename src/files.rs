@@ -203,6 +203,26 @@ impl Ui {
             Some(Err(e))=>lines.push(format!("Proyecto VBA ilegible. Se omitirá en las copias.\n{e}")),
             None=>()
         }
+        if book
+            .compatibility
+            .contains(&"Tablas dinámicas nativas de Excel")
+        {
+            let sheets = book
+                .get_worksheets_properties()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(s, w)| {
+                    book.settings(s as u32)?
+                        .pivot
+                        .as_ref()
+                        .map(|p| format!("{}!{}", w.name, addr(p.offset.0 + 1, p.offset.1 + 1)))
+                })
+                .collect::<Vec<_>>();
+            if !sheets.is_empty() {
+                lines.push(format!("Resúmenes actualizables en Sheets · {}\nUsa Datos → Actualizar resumen. La copia XLSX guarda la configuración de Sheets y las celdas visibles.",sheets.join(", ")));
+            }
+            lines.push("Las demás tablas conservan solo sus celdas visibles. La copia no incluye las cachés dinámicas de Excel.".into());
+        }
         if !book.compatibility.is_empty() {
             lines.push(format!(
                 "Estos elementos del original pueden perderse al guardar\n\n• {}",

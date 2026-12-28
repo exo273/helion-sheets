@@ -446,10 +446,13 @@ impl Book {
             }
         }
         let d = self.settings_mut(s);
-        if d.pivot
-            .as_ref()
-            .is_some_and(|p| at <= if rows { p.height } else { p.width })
-        {
+        if d.pivot.as_ref().is_some_and(|p| {
+            at <= if rows {
+                p.height + p.offset.0
+            } else {
+                p.width + p.offset.1
+            }
+        }) {
             d.pivot = None
         }
         d.filter = None;

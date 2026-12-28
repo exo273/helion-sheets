@@ -81,3 +81,18 @@ pub use user_model::BorderArea;
 pub use user_model::ClipboardData;
 pub use user_model::UserModel;
 pub use utils::get_all_timezones;
+
+/// Physical bounds and logical fields of an imported or local summary.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SummaryFields {
+    pub top: i32,
+    pub left: i32,
+    pub height: i32,
+    pub width: i32,
+    pub headers: i32,
+    pub totals: bool,
+    pub measure: String,
+    pub caption: Option<String>,
+    pub row: String,
+    pub column: Option<String>,
+}
