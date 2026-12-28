@@ -656,11 +656,7 @@ impl Ui {
                 )
             }
             "Funciones" => {
-                let d = gtk::Dialog::builder()
-                    .title(tr("Insertar función"))
-                    .modal(true)
-                    .transient_for(&self.win)
-                    .build();
+                let (d, box_) = tools::dialog(self, "Insertar función");
                 let grid = gtk::Grid::builder()
                     .margin_top(14)
                     .margin_bottom(14)
@@ -669,7 +665,7 @@ impl Ui {
                     .row_spacing(5)
                     .column_spacing(5)
                     .build();
-                d.content_area().append(&grid);
+                box_.append(&grid);
                 for (i, n) in [
                     "SUMA",
                     "PROMEDIO",
@@ -698,6 +694,7 @@ impl Ui {
                     });
                     grid.attach(&b, i as i32 % 3, i as i32 / 3, 1, 1)
                 }
+                formulas::browser(self, &d, &box_);
                 d.present()
             }
             "Autosuma" | "Promedio" | "Contar" | "Máximo" | "Mínimo" => self.function(match k {

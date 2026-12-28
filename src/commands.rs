@@ -284,6 +284,15 @@ impl Ui {
             ])
         } else {
             if a.height == 1 && a.width == 1 {
+                if self
+                    .book
+                    .borrow()
+                    .get_model()
+                    .effective_link(a.sheet, a.row, a.column)
+                    .is_some()
+                {
+                    items.push("Abrir enlace")
+                }
                 items.push("Editar celda")
             } else {
                 if a.height > 1 {
@@ -341,6 +350,7 @@ impl Ui {
             b.add_css_class("menu-item");
             let row = Row::new(Horizontal, 10);
             let icon = match k {
+                "Abrir enlace" => "insert-link-symbolic",
                 "Editar celda" | "Renombrar hoja" => "document-edit-symbolic",
                 "Insertar fila" | "Insertar columna" | "Nueva hoja" => "list-add-symbolic",
                 "Eliminar fila" | "Eliminar columna" | "Eliminar hoja" => "list-remove-symbolic",
@@ -380,6 +390,10 @@ impl Ui {
                 }
                 u.grid.grab_focus();
                 match k {
+                    "Abrir enlace" => {
+                        let (r, c) = u.anchor.get();
+                        u.follow(r, c);
+                    }
                     "Editar celda" => u.edit(None),
                     "Formato" => {
                         u.extra_key(K::_1, M::CONTROL_MASK);

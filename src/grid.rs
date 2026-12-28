@@ -492,6 +492,7 @@ impl Ui {
                     continue;
                 }
                 let f = &st.font;
+                let linked = m.get_model().effective_link(s, r, c).is_some();
                 let mut fc = cell_text(&m, &f.color, &bg, paper, fg, dark);
                 if !m.get_model().workbook.worksheets[s as usize]
                     .conditional_formatting
@@ -530,7 +531,7 @@ impl Ui {
                     (f.sz as f64 * 1.3 * z).clamp(7., 120.),
                     f.b,
                     f.i,
-                    f.u,
+                    f.u || linked,
                 );
             }
         }

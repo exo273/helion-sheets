@@ -371,6 +371,15 @@ impl Ui {
                 }
                 u.context(x, y)
             } else if g.current_button() == 1 {
+                let (r, c) = u.hit(x, y);
+                if r > 0
+                    && c > 0
+                    && g.current_event_state()
+                        .contains(gdk::ModifierType::CONTROL_MASK)
+                    && u.follow(r, c)
+                {
+                    return;
+                }
                 u.press(
                     x,
                     y,

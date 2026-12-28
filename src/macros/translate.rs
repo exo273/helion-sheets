@@ -15,7 +15,34 @@ static ROUTINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:(?:public|private|friend|static)\s+)*(sub|function)\s+(.+)$").unwrap()
 });
 
-fn cell_op(s: &str) -> Option<String> {
+static LITERAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^"((?:[^"]|"")*)"$"#).unwrap());
+static METHOD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)^((?:[a-z_]\w*|(?:sheets|worksheets|range|workbooks)\("(?:[^"]|"")*"\))(?:(?:\.[a-z_]\w*)|(?:\("(?:[^"]|"")*"\)))*)\.(hyperlinks\.add|followhyperlink|workbooks\.open|saveas|save|close|calculate|refreshall|autofilter|copy|pastespecial|delete|insert|printout)(?:\s+(.*)|\((.*)\))?$"#).unwrap()
+});
+fn method(s: &str) -> Option<String> {
+    let c = METHOD.captures(s)?;
+    let label = match c[2].to_ascii_lowercase().as_str() {
+        "hyperlinks.add" => "Crear enlace",
+        "followhyperlink" => "Seguir enlace",
+        "workbooks.open" => "Abrir libro",
+        "saveas" => "Guardar como",
+        "save" => "Guardar",
+        "close" => "Cerrar",
+        "calculate" => "Recalcular",
+        "refreshall" => "Actualizar conexiones",
+        "autofilter" => "Filtrar",
+        "copy" => "Copiar",
+        "pastespecial" => "Pegado especial",
+        "delete" => "Eliminar",
+        "insert" => "Insertar",
+        "printout" => "Imprimir",
+        _ => return None,
+    };
+    let args = c.get(3).or_else(|| c.get(4)).map_or("", |m| m.as_str());
+    Some(format!("{label} · {} {args}", &c[1]).trim_end().to_string())
+}
+
+fn cell_op(s: &str, model: &mut Option<Book>) -> Option<String> {
     let caps = CELL.captures(s)?;
     let mut target = String::new();
     if let Some(sheet) = caps.get(1)
@@ -48,8 +75,9 @@ fn cell_op(s: &str) -> Option<String> {
     if let Some(expr) = caps.get(6) {
         let what = match property.as_str() {
             "" | "value" | "value2" => "Valor",
-            "formula" | "formulalocal" => "Fórmula",
-            "formular1c1" => "Fórmula F1C1",
+            "formula" | "formula2" | "formulaarray" => "Fórmula",
+            "formulalocal" | "formula2local" => "Fórmula local",
+            "formular1c1" | "formula2r1c1" | "formular1c1local" => "Fórmula F1C1",
             "font.size" => "Tamaño de letra",
             "font.name" => "Fuente",
             "font.underline" => "Subrayado",
@@ -65,7 +93,20 @@ fn cell_op(s: &str) -> Option<String> {
             "numberformat" | "numberformatlocal" => "Formato numérico",
             _ => return None,
         };
-        Some(format!("{what} en {target} ← {}", expr.as_str()))
+        let mut result = format!("{what} en {target} ← {}", expr.as_str());
+        if matches!(property.as_str(), "formula" | "formula2" | "formulaarray")
+            && let Some(v) = LITERAL.captures(expr.as_str())
+        {
+            let raw = v[1].replace("\"\"", "\"");
+            if raw.starts_with('=') && raw.len() <= 8192 {
+                let local =
+                    crate::formulas::translate(model.get_or_insert_with(empty), 0, (1, 1), &raw);
+                if local != raw {
+                    write!(result, "   ·   En Sheets  {local}").ok()?;
+                }
+            }
+        }
+        Some(result)
     } else {
         let op = match property.as_str() {
             "clearcontents" => "Borrar contenido de",
@@ -90,6 +131,7 @@ pub struct Guide {
     pub unknown: usize,
     pub count: usize,
     scopes: Vec<String>,
+    model: Option<Book>,
 }
 impl Guide {
     fn statement(&mut self, n: usize, line: &str) {
@@ -141,7 +183,7 @@ impl Guide {
                 },
                 &m[2]
             )
-        } else if let Some(op) = cell_op(scoped) {
+        } else if let Some(op) = cell_op(scoped, &mut self.model).or_else(|| method(scoped)) {
             op
         } else if matches!(
             lower.as_str(),
@@ -164,6 +206,11 @@ impl Guide {
         } else if lower == "option explicit" {
             "Exigir variables declaradas".into()
         } else if let Some((prefix, desc)) = [
+            ("workbooks.open ", "Abrir libro"),
+            ("application.run ", "Llamar a macro"),
+            ("hyperlinks.add ", "Crear enlace"),
+            ("option compare ", "Comparación de texto"),
+            ("erase ", "Vaciar matriz"),
             ("for each ", "Recorrer"),
             ("for ", "Repetir"),
             ("next ", "Siguiente"),
@@ -314,4 +361,20 @@ total = 3"#,
     );
     assert!(g.text.contains("Asignar a total ← 3"));
     assert_eq!(g.unknown, 1);
+}
+
+#[test]
+fn formula_and_links() {
+    let g = guide(
+        r#"With Worksheets("Ventas")
+.Range("B1").Formula2 = "=IF(A1>1.5,SUM(A1:A3),""No"")"
+.Hyperlinks.Add Anchor:=Range("A1"), Address:="https://example.org"
+End With
+libro.SaveAs "ventas.xlsx"
+Range("D2").Formula = "=SUM(" & rango & ")""#,
+    );
+    assert_eq!(g.unknown, 0, "{}", g.text);
+    assert!(g.text.contains(r#"=SI(A1>1,5;SUMA(A1:A3);"No")"#));
+    assert_eq!(g.text.matches("En Sheets").count(), 1);
+    assert!(g.text.contains("Crear enlace"));
 }

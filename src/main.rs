@@ -1,5 +1,7 @@
 mod external;
+mod formulas;
 mod i18n;
+mod links;
 mod macros;
 use i18n::tr;
 mod book;
@@ -781,6 +783,18 @@ fn editor_smoke() {
             })
             .unwrap()
     };
+    u.action("Funciones");
+    settle();
+    let finder = find_widget::<Entry>(modal(&u).upcast_ref(), |e| {
+        e.placeholder_text()
+            .is_some_and(|s| s.contains("SUM(A1:A5)"))
+    })
+    .unwrap();
+    finder.set_text("=SUM(A2:A5)");
+    finder.emit_activate();
+    settle();
+    assert_eq!(u.fx.text(), "=SUMA(A2:A5)");
+    u.action("Cancelar");
     u.select((2, 1), false);
     u.select((6, 5), true);
     u.action("Ordenar");
@@ -1120,3 +1134,6 @@ fn editor_smoke() {
     u.win.close();
     assert!(OPEN.with_borrow(|v| v.is_empty()));
 }
+
+#[cfg(test)]
+mod audit;
