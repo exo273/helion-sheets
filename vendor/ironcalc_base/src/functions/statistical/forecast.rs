@@ -625,7 +625,13 @@ fn fit(y: &[f64], period: usize) -> Fit {
         let (abs, sq) = loss(slope);
         let (ra, rs) = loss(robust);
         if ra < abs && rs < sq {
-            slope = robust;
+            // With only four points both middle pair slopes may be driven by
+            // the same observation. Pool the robust and least-squares slopes.
+            slope = if period == 0 && y.len() == 4 {
+                (robust + slope) * 0.5
+            } else {
+                robust
+            };
         }
     }
     let phases = intercepts(slope);
@@ -771,6 +777,17 @@ fn fit(y: &[f64], period: usize) -> Fit {
             best = neutral;
         }
     }
+    // Before a third full cycle, the unfinished phases have disproportionate
+    // leverage on the regression slope. Blend it with the aligned change
+    // between the two complete cycles, retaining the smoothed innovations.
+    if period > 0
+        && y.len() > 2 * lag
+        && y.len() < 3 * lag
+        && best.phase_scatter.is_some()
+        && !best.windowed
+    {
+        best.trend += (initial_trend - slope) * 0.5;
+    }
     // When at least three complete cycles are available, average the
     // regression forecast with a first-cycle initialization. Decay the
     // latter's weight with the number of observations per phase. Keep
@@ -841,6 +858,29 @@ mod calibration_tests {
                 assert!((b.rmse - 2. * a.rmse).abs() < 1e-6);
             }
         }
+    }
+
+    #[test]
+    fn short_cycle_trend_preserves_exact_series() {
+        for lag in 2..=10 {
+            let y = (0..2 * lag + 1)
+                .map(|i| 50. + 3. * i as f64 + 7. * (i % lag) as f64)
+                .collect::<Vec<_>>();
+            let model = fit(&y, lag);
+            assert!((model.trend - 3.).abs() < 1e-8);
+            let noisy = y
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| v + (i % 3) as f64)
+                .collect::<Vec<_>>();
+            let a = fit(&noisy, lag);
+            let b = fit(
+                &noisy.iter().map(|v| v * 4. + 600.).collect::<Vec<_>>(),
+                lag,
+            );
+            assert!((b.trend - 4. * a.trend).abs() < 1e-7);
+        }
+        assert!((fit(&[1., 3., 5., 7.], 0).trend - 2.).abs() < 1e-8);
     }
 
     #[test]
