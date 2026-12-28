@@ -267,6 +267,9 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
 }
 pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Res<()> {
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
+    stage("Comprobando compatibilidad…")?;
+    m.compatibility = crate::files::compatibility(src.file_names().flatten());
+    m.macros = crate::macros::embedded(&mut src);
     let mut read = |name: &str| -> Res<String> {
         let mut t = String::new();
         src.by_name(name)

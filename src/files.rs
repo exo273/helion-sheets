@@ -5,14 +5,39 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub fn compatibility<'a>(
+    names: impl Iterator<Item = std::borrow::Cow<'a, str>>,
+) -> Vec<&'static str> {
+    let mut items = std::collections::BTreeSet::new();
+    for name in names {
+        let lower = name.to_ascii_lowercase();
+        for (prefix, feature) in [
+            ("xl/externallinks/", "Vínculos a otros libros"),
+            ("xl/macrosheets/", "Hojas de macros de Excel 4.0"),
+            ("xl/pivottables/", "Tablas dinámicas nativas de Excel"),
+            ("xl/slicers/", "Segmentaciones de datos"),
+            ("xl/activex/", "Controles ActiveX"),
+            ("xl/connections.xml", "Conexiones de datos"),
+            ("xl/embeddings/", "Objetos incrustados"),
+            ("xl/media/", "Imágenes o multimedia"),
+            ("xl/threadedcomments/", "Comentarios en conversación"),
+            ("_xmlsignatures/", "Firmas digitales"),
+        ] {
+            if lower.starts_with(prefix) {
+                items.insert(feature);
+            }
+        }
+    }
+    items.into_iter().collect()
+}
 fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
     let ext = path
         .extension()
         .and_then(|v| v.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(ext.as_str(), "xlsx" | "csv" | "tsv") {
-        return Err("Elige un archivo XLSX, CSV o TSV.".into());
+    if !matches!(ext.as_str(), "xlsx" | "xlsm" | "csv" | "tsv") {
+        return Err("Elige un archivo XLSX, XLSM, CSV o TSV.".into());
     }
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -25,7 +50,7 @@ fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
         }
         bytes.extend_from_slice(&chunk[..n]);
     }
-    if ext == "xlsx" {
+    if ext == "xlsx" || ext == "xlsm" {
         read_xlsx(&bytes, stage)
     } else {
         csv_book(&bytes, ext == "tsv", stage)
@@ -115,10 +140,19 @@ pub fn start(
                     u.caption();
                     u.error("Libro recuperado   ·   Guarda una copia para conservarlo");
                 } else {
+                    let book = u.book.borrow();
+                    let note = if book.macros.is_some() {
+                        "VBA · Alt+F8 para leer macros · Copias y recuperación sin código"
+                    } else if !book.compatibility.is_empty() {
+                        "Revisa Archivo → Compatibilidad antes de guardar"
+                    } else {
+                        "Guarda una copia"
+                    };
                     u.error(&format!(
-                        "Importado en {:.2} s   ·   Guarda una copia",
+                        "Importado en {:.2} s   ·   {note}",
                         now.elapsed().as_secs_f64()
                     ));
+                    drop(book);
                     recovery::offer(&u);
                 }
             }
@@ -154,12 +188,38 @@ impl Ui {
             .build()
             .show(Some(&self.win))
     }
+    fn compatibility_summary(&self) -> String {
+        let book = self.book.borrow();
+        let mut lines = Vec::new();
+        match &book.macros{
+            Some(Ok(ms))=>lines.push(format!("VBA · {} módulos de solo lectura (Alt+F8). Las copias y la recuperación no incluyen macros.",ms.len())),
+            Some(Err(e))=>lines.push(format!("Proyecto VBA ilegible. Se omitirá en las copias.\n{e}")),
+            None=>()
+        }
+        if !book.compatibility.is_empty() {
+            lines.push(format!(
+                "Estos elementos del original pueden perderse al guardar\n\n• {}",
+                book.compatibility.join("\n• ")
+            ));
+        }
+        if lines.is_empty() {
+            lines.push(
+                "No se detectaron elementos de riesgo conocidos. La comprobación es parcial."
+                    .into(),
+            )
+        }
+        lines.push("Conserva el archivo original para usar todas las funciones de Excel.".into());
+        lines.join("\n\n")
+    }
+    pub fn compatibility_report(&self) {
+        self.alert(&self.compatibility_summary())
+    }
     pub fn open(self: &Rc<Self>) {
         let u = self.clone();
         glib::spawn_future_local(async move {
             let f = gtk::FileFilter::new();
             f.set_name(Some("Excel y archivos delimitados"));
-            for ext in ["xlsx", "csv", "tsv"] {
+            for ext in ["xlsx", "xlsm", "csv", "tsv"] {
                 f.add_suffix(ext)
             }
             let d = gtk::FileDialog::builder()
@@ -176,6 +236,32 @@ impl Ui {
     async fn save_inner(&self, ask: bool, csv: bool) -> Res<bool> {
         if !self.commit() {
             return Ok(false);
+        }
+        let macros = self.book.borrow().macros.is_some();
+        if (macros || !self.book.borrow().compatibility.is_empty())
+            && (ask || csv || self.path.borrow().is_none())
+        {
+            let confirm = gtk::AlertDialog::builder()
+                .message(if macros {
+                    "Guardar una copia sin macros"
+                } else {
+                    "Revisar compatibilidad"
+                })
+                .detail(self.compatibility_summary())
+                .buttons([
+                    tr("Cancelar"),
+                    if macros {
+                        "Guardar sin macros"
+                    } else {
+                        "Guardar copia"
+                    },
+                ])
+                .cancel_button(0)
+                .default_button(0)
+                .build();
+            if !matches!(confirm.choose_future(Some(&self.win)).await, Ok(1)) {
+                return Ok(false);
+            }
         }
         let path = self.path.borrow().clone().filter(|_| !ask && !csv);
         let ext = if csv { "csv" } else { "xlsx" };

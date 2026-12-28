@@ -1,4 +1,5 @@
 mod i18n;
+mod macros;
 use i18n::tr;
 mod book;
 mod charts;
@@ -1069,6 +1070,37 @@ fn editor_smoke() {
             .popdown();
         settle();
     }
+    u.book.borrow_mut().macros = Some(macros::sample());
+    u.key(gtk::gdk::Key::F8, gtk::gdk::ModifierType::ALT_MASK);
+    settle();
+    let w = modal(&u);
+    assert!(
+        find_widget::<gtk::TextView>(w.upcast_ref(), |v| v.buffer().char_count() > 0
+            && !v.is_editable())
+        .is_some()
+    );
+    if std::env::var_os("SHEETS_MACRO_TEST").is_some() {
+        let shot = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, w.width() as f64, w.height() as f64);
+        w.renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("macros.png")
+            .unwrap();
+    }
+    let picker = find_widget::<gtk::DropDown>(w.upcast_ref(), |_| true).unwrap();
+    picker.set_selected(1);
+    settle();
+    assert!(
+        find_widget::<Label>(w.upcast_ref(), |l| l
+            .text()
+            .starts_with("Instrucciones   0"))
+        .is_some()
+    );
+    w.close();
+    u.book.borrow_mut().macros = None;
+    settle();
     recovery::smoke(&app, &u, settle);
     u.allow_close.set(true);
     u.win.close();

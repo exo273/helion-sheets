@@ -23,6 +23,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Filtro", "Ctrl+Shift+L"),
     ("Lista", "Alt+↓"),
     ("Recalcular", "F9"),
+    ("Macros", "Alt+F8"),
     ("Formato", "Ctrl+1"),
     ("Negrita", "Ctrl+B"),
     ("Cursiva", "Ctrl+I"),
@@ -93,6 +94,21 @@ fn edge(m: &Book, s: u32, (r, c): Pos, vertical: bool, dir: i32) -> Pos {
             return point(next);
         }
         return point(range.take_while(|&n| filled(n)).last().unwrap_or(next));
+    }
+    // Horizontal jumps need only the current row, even on million-row sheets.
+    if !vertical {
+        let cells = ws
+            .sheet_data
+            .cells_in_row_between(r, next.min(boundary), next.max(boundary));
+        let mut occupied = cells
+            .filter(|(_, v)| !matches!(v.as_ref(), EmptyCell { .. }))
+            .map(|(col, _)| col);
+        let target = if dir > 0 {
+            occupied.next()
+        } else {
+            occupied.last()
+        };
+        return (r, target.unwrap_or(boundary));
     }
     // Search sparse cells instead of testing up to a million empty rows.
     let nearest = ws
@@ -165,6 +181,7 @@ impl Ui {
                 }
                 return list || filter;
             }
+            K::F8 if alt && !ctrl && !shift => "Macros",
             K::equal | K::plus if alt && !ctrl => "Autosuma",
             _ if alt => return false,
             K::Menu | K::F10 if k == K::Menu || shift => {
@@ -450,6 +467,8 @@ fn jumps_and_descriptions() {
     assert_eq!(edge(&m, 0, (2, 4), false, 1), (2, 6));
     assert_eq!(edge(&m, 0, (2, 6), false, -1), (2, 4));
     assert_eq!(edge(&m, 0, (4, 2), true, 1), (ROWS, 2));
+    assert_eq!(edge(&m, 0, (2, 6), false, 1), (2, COLS));
+    assert_eq!(edge(&m, 0, (2, COLS), false, -1), (2, 6));
     m.hidden.insert(4);
     assert_eq!(edge(&m, 0, (ROWS, 2), true, -1), (3, 2));
     let v = describe(&m, &area(0, 2, 2, 2, 2), (3, 3));
