@@ -653,6 +653,11 @@ impl<'a> Model<'a> {
 
         let mut model = Model {
             us_text_numbers: false,
+            phonetics: Default::default(),
+            notices: Default::default(),
+            fields: Default::default(),
+            preferred_format: Default::default(),
+            summaries: Default::default(),
             filtered_rows: Default::default(),
             workbook,
             shared_strings: HashMap::new(),

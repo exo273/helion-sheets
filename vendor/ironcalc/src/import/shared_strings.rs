@@ -62,7 +62,9 @@ fn read_shared_strings_from_xml(doc: XmlNode) -> Result<Vec<String>, XlsxError> 
     let nodes: Vec<&XmlNode> = doc.descendants().filter(|n| n.has_tag_name("si")).collect();
     for node in nodes {
         let text = node
-            .descendants()
+            .children()
+            .filter(|child| !child.has_tag_name("rPh"))
+            .flat_map(|child| child.descendants())
             .filter(|n| n.has_tag_name("t"))
             .map(|n| decode_xlsx_escapes(n.text().unwrap_or("")))
             .collect::<Vec<String>>()

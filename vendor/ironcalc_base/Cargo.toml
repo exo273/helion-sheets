@@ -82,3 +82,10 @@ version = "0.10.3"
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies.regex]
 version = "1.0"
+
+[dependencies.sxd-document]
+version = "0.3.2"
+[dependencies.sxd-xpath]
+version = "0.4.2"
+[dependencies.unicode-normalization]
+version = "0.1"

@@ -396,10 +396,11 @@ impl<'a> Model<'a> {
             return CalcResult::new_args_number_error(cell);
         }
         if arg_count == 1 {
-            return CalcResult::Error {
-                error: Error::NIMPL,
-                origin: cell,
-                message: "Sheets function with an argument is not implemented".to_string(),
+            return match self.get_reference(&args[0], cell) {
+                Ok(range) => {
+                    CalcResult::Number((range.left.sheet.abs_diff(range.right.sheet) + 1) as f64)
+                }
+                Err(e) => e,
             };
         }
         let sheet_count = self.workbook.worksheets.len() as f64;

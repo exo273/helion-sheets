@@ -1089,6 +1089,33 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Sinh => args_signature_scalars(arg_count, 1, 0),
         Function::Sqrt => args_signature_scalars(arg_count, 1, 0),
         Function::Sqrtpi => args_signature_scalars(arg_count, 1, 0),
+        Function::Groupby
+        | Function::Pivotby
+        | Function::Getpivotdata
+        | Function::Euroconvert
+        | Function::Bahttext
+        | Function::Dbcs
+        | Function::Jis
+        | Function::Phonetic
+        | Function::Filterxml
+        | Function::Entity
+        | Function::Fieldvalue
+        | Function::Formatnumber
+        | Function::Image
+        | Function::Webservice
+        | Function::Stockhistory
+        | Function::Translate
+        | Function::Detectlanguage
+        | Function::Cubekpimember
+        | Function::Cubemember
+        | Function::Cubememberproperty
+        | Function::Cuberankedmember
+        | Function::Cubeset
+        | Function::Cubesetcount
+        | Function::Cubevalue
+        | Function::Call
+        | Function::RegisterId
+        | Function::Rtd => vec![Signature::Vector; arg_count],
         Function::Sum => vec![Signature::Vector; arg_count],
         Function::Sumif => args_signature_sumif_spill(arg_count),
         Function::Sumifs => vec![Signature::Vector; arg_count],
@@ -1756,6 +1783,33 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::Sinh => scalar_arguments(args),
         Function::Sqrt => scalar_arguments(args),
         Function::Sqrtpi => StaticResult::Scalar,
+        Function::Groupby
+        | Function::Pivotby
+        | Function::Getpivotdata
+        | Function::Euroconvert
+        | Function::Bahttext
+        | Function::Dbcs
+        | Function::Jis
+        | Function::Phonetic
+        | Function::Filterxml
+        | Function::Entity
+        | Function::Fieldvalue
+        | Function::Formatnumber
+        | Function::Image
+        | Function::Webservice
+        | Function::Stockhistory
+        | Function::Translate
+        | Function::Detectlanguage
+        | Function::Cubekpimember
+        | Function::Cubemember
+        | Function::Cubememberproperty
+        | Function::Cuberankedmember
+        | Function::Cubeset
+        | Function::Cubesetcount
+        | Function::Cubevalue
+        | Function::Call
+        | Function::RegisterId
+        | Function::Rtd => StaticResult::Unknown,
         Function::Sum => StaticResult::Scalar,
         Function::Sumif => sumif_static_result(args),
         Function::Sumifs => not_implemented(args),

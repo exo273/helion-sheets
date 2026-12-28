@@ -309,6 +309,25 @@ impl<'a> UserModel<'a> {
         &self.model
     }
 
+    /// Load phonetic annotations from the XLSX shared string table.
+    pub fn set_phonetics(
+        &mut self,
+        data: std::collections::HashMap<i32, Vec<(usize, usize, String)>>,
+    ) {
+        self.model.phonetics = data;
+        self.evaluate_if_not_paused();
+    }
+    /// Supply the bounds and field names of published summary tables.
+    pub fn set_summary_fields(
+        &mut self,
+        summaries: std::collections::HashMap<u32, (i32, i32, String, String, Option<String>)>,
+    ) {
+        if self.model.summaries != summaries {
+            self.model.summaries = summaries;
+            self.evaluate_if_not_paused();
+        }
+    }
+
     /// Whether numeric text in formulas uses US separators.
     pub fn us_text_numbers(&self) -> bool {
         self.model.us_text_numbers

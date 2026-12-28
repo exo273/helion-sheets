@@ -91,19 +91,27 @@ fn compute_future_value(
     period_start: bool,
 ) -> Result<f64, (Error, String)> {
     if rate == 0.0 {
-        return Ok(-pv - pmt * nper);
+        let fv = -pv - pmt * nper;
+        return if fv.is_finite() {
+            Ok(fv)
+        } else {
+            Err((Error::NUM, "FV overflow".into()))
+        };
     }
     if rate == -1.0 && nper < 0.0 {
         return Err((Error::DIV, "Divide by zero".to_string()));
     }
-
-    let rate_nper = (1.0 + rate).powf(nper);
-    let fv = if period_start {
-        // type = 1
-        -pv * rate_nper - pmt * (1.0 + rate) * (rate_nper - 1.0) / rate
+    // Calculate the annuity factor before applying the payment. For tiny
+    // rates subtracting 1 from the compounded factor loses most digits.
+    let (growth, annuity) = if rate.abs() < 1e-6 {
+        let power = nper * rate.ln_1p();
+        (power.exp(), power.exp_m1() / rate)
     } else {
-        -pv * rate_nper - pmt * (rate_nper - 1.0) / rate
+        let growth = (1. + rate).powf(nper);
+        (growth, (growth - 1.) / rate)
     };
+    let payment = if period_start { pmt * (1. + rate) } else { pmt };
+    let fv = -pv * growth - payment * annuity;
     if fv.is_nan() {
         return Err((Error::NUM, "Invalid result".to_string()));
     }

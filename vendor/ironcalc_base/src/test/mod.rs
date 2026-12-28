@@ -182,3 +182,4 @@ pub(crate) fn trace_function(kind: &crate::Function, result: &crate::calc_result
     }
 }
 mod test_helion_coverage;
+mod test_rc9;

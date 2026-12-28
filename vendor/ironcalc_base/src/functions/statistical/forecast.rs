@@ -82,53 +82,391 @@ impl<'a> Model<'a> {
         self.fn_forecast_linear_impl(args, cell)
     }
 
-    // The FORECAST.ETS family (exponential triple smoothing) is recognized but
-    // not yet implemented; it returns the #N/IMPL! error.
     pub(crate) fn fn_forecast_ets(
         &mut self,
-        _args: &[Node],
+        args: &[Node],
         cell: CellReferenceIndex,
     ) -> CalcResult {
-        CalcResult::new_error(
-            Error::NIMPL,
-            cell,
-            "FORECAST.ETS not implemented".to_string(),
-        )
+        self.ets(args, cell, Request::Forecast)
+            .unwrap_or_else(|e| e)
     }
-
-    pub(crate) fn fn_forecast_ets_confint(
-        &mut self,
-        _args: &[Node],
-        cell: CellReferenceIndex,
-    ) -> CalcResult {
-        CalcResult::new_error(
-            Error::NIMPL,
-            cell,
-            "FORECAST.ETS.CONFINT not implemented".to_string(),
-        )
-    }
-
-    pub(crate) fn fn_forecast_ets_seasonality(
-        &mut self,
-        _args: &[Node],
-        cell: CellReferenceIndex,
-    ) -> CalcResult {
-        CalcResult::new_error(
-            Error::NIMPL,
-            cell,
-            "FORECAST.ETS.SEASONALITY not implemented".to_string(),
-        )
-    }
-
     pub(crate) fn fn_forecast_ets_stat(
         &mut self,
-        _args: &[Node],
+        args: &[Node],
         cell: CellReferenceIndex,
     ) -> CalcResult {
-        CalcResult::new_error(
-            Error::NIMPL,
-            cell,
-            "FORECAST.ETS.STAT not implemented".to_string(),
-        )
+        self.ets(args, cell, Request::Stat).unwrap_or_else(|e| e)
     }
+    pub(crate) fn fn_forecast_ets_confint(
+        &mut self,
+        args: &[Node],
+        cell: CellReferenceIndex,
+    ) -> CalcResult {
+        self.ets(args, cell, Request::Confidence)
+            .unwrap_or_else(|e| e)
+    }
+    pub(crate) fn fn_forecast_ets_seasonality(
+        &mut self,
+        args: &[Node],
+        cell: CellReferenceIndex,
+    ) -> CalcResult {
+        self.ets(args, cell, Request::Period).unwrap_or_else(|e| e)
+    }
+    fn ets(
+        &mut self,
+        args: &[Node],
+        cell: CellReferenceIndex,
+        request: Request,
+    ) -> Result<CalcResult, CalcResult> {
+        use crate::expressions::parser::ArrayNode;
+        let fail = |e| CalcResult::new_error(e, cell, "Invalid ETS series or argument".into());
+        let (start, min, max, mode) = match request {
+            Request::Forecast => (1, 3, 6, 3),
+            Request::Confidence => (1, 3, 7, 4),
+            Request::Stat => (0, 3, 6, 3),
+            Request::Period => (0, 2, 4, 1),
+        };
+        if !(min..=max).contains(&args.len()) {
+            return Err(CalcResult::new_args_number_error(cell));
+        }
+        let mut vector = |i: usize| -> Result<Vec<f64>, CalcResult> {
+            let arr = self.bounded_array(&args[i], cell)?;
+            if arr.len() > 1 && arr.iter().any(|r| r.len() != 1) {
+                return Err(fail(Error::NA));
+            }
+            arr.into_iter()
+                .flatten()
+                .map(|a| match a {
+                    ArrayNode::Number(n) if n.is_finite() => Ok(n),
+                    ArrayNode::Error(e) => Err(fail(e)),
+                    _ => Err(fail(Error::VALUE)),
+                })
+                .collect()
+        };
+        let y = vector(start)?;
+        let x = vector(start + 1)?;
+        if x.len() != y.len() {
+            return Err(fail(Error::NA));
+        }
+        if x.len() < 2 || x.len() > 100000 {
+            return Err(fail(Error::NUM));
+        }
+        let mut option = |i, default| match args.get(i) {
+            None | Some(Node::EmptyArgKind) => Ok(default),
+            Some(arg) => self.get_number(arg, cell),
+        };
+        let season = if request == Request::Period {
+            1.
+        } else {
+            option(mode, 1.)?
+        };
+        let completion = option(mode + 1, 1.)?;
+        let aggregation = option(mode + 2, 0.)?;
+        if !(0.0..=8760.).contains(&season)
+            || season.fract() != 0.
+            || !matches!(completion, 0. | 1.)
+            || !(0.0..=7.).contains(&aggregation)
+            || aggregation.fract() != 0.
+        {
+            return Err(fail(Error::NUM));
+        }
+        let mut pairs = x.into_iter().zip(y).collect::<Vec<_>>();
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut unique = Vec::new();
+        for batch in pairs.chunk_by(|a, b| a.0 == b.0) {
+            let mut vals = batch.iter().map(|v| v.1).collect::<Vec<_>>();
+            vals.sort_by(f64::total_cmp);
+            let n = vals.len();
+            let value = match aggregation as u8 {
+                2 | 3 => n as f64,
+                4 => vals[n - 1],
+                5 => (vals[n / 2] + vals[(n - 1) / 2]) / 2.,
+                6 => vals[0],
+                7 => vals.iter().sum(),
+                _ => vals.iter().sum::<f64>() / n as f64,
+            };
+            unique.push((batch[0].0, value));
+        }
+        if unique.len() < 2 {
+            return Err(fail(Error::NUM));
+        }
+        let mut target = if start == 1 {
+            Some(option(0, 0.)?)
+        } else {
+            None
+        };
+        // For a calendar series, month boundaries have unequal day counts.
+        // Keep regularly spaced numeric axes on their original scale.
+        if unique.len() >= 3
+            && unique
+                .windows(2)
+                .any(|w| w[1].0 - w[0].0 != unique[1].0 - unique[0].0)
+        {
+            if let Some(months) = calendar_axis(&unique, target) {
+                if start == 1 {
+                    target = months.last().copied()
+                }
+                for (point, month) in unique.iter_mut().zip(months) {
+                    point.0 = month
+                }
+            }
+        }
+        let step = unique
+            .windows(2)
+            .map(|w| w[1].0 - w[0].0)
+            .fold(f64::INFINITY, f64::min);
+        if !step.is_finite() || step <= 0. {
+            return Err(fail(Error::NUM));
+        }
+        let mut data = vec![unique[0].1];
+        for w in unique.windows(2) {
+            let gap = (w[1].0 - w[0].0) / step;
+            if gap > 100000.
+                || (gap - gap.round()).abs() > 1e-6
+                || data.len() + gap.round() as usize > unique.len() * 10 / 7
+            {
+                return Err(fail(Error::NUM));
+            }
+            for j in 1..gap.round() as usize {
+                data.push(if completion == 0. {
+                    0.
+                } else {
+                    w[0].1 + (w[1].1 - w[0].1) * j as f64 / gap.round()
+                });
+            }
+            data.push(w[1].1)
+        }
+        let period = if season == 1. {
+            detect(&data)
+        } else {
+            season as usize
+        };
+        if period * 2 > data.len() {
+            return Err(fail(Error::NUM));
+        }
+        if request == Request::Period {
+            return Ok(CalcResult::Number(period.max(1) as f64));
+        }
+        let stat = if request == Request::Stat {
+            option(2, 0.)?
+        } else {
+            0.
+        };
+        let horizon = if let Some(t) = target {
+            (t - unique[unique.len() - 1].0) / step
+        } else {
+            1.
+        };
+        if horizon < 0. || !horizon.is_finite() {
+            return Err(fail(Error::NUM));
+        }
+        if stat == 8. {
+            return Ok(CalcResult::Number(step));
+        }
+        let model = fit(&data, period);
+        let [a, b, g] = model.coeffs;
+        let result = match request {
+            Request::Stat => match stat {
+                1. => a,
+                2. => b,
+                3. => g,
+                4. => {
+                    let lag = period.max(1);
+                    let naive = data
+                        .iter()
+                        .skip(lag)
+                        .zip(&data)
+                        .map(|(x, y)| (x - y).abs())
+                        .sum::<f64>()
+                        / (data.len() - lag) as f64;
+                    if naive == 0. {
+                        return Err(fail(Error::DIV));
+                    }
+                    model.mae / naive
+                }
+                5. => model.smape,
+                6. => model.mae,
+                7. => model.rmse,
+                _ => return Err(fail(Error::NUM)),
+            },
+            Request::Confidence => {
+                use statrs::distribution::{ContinuousCDF, Normal};
+                let confidence = option(3, 0.95)?;
+                if confidence <= 0. || confidence >= 1. {
+                    return Err(fail(Error::NUM));
+                }
+                let z = Normal::new(0., 1.)
+                    .map_err(|_| fail(Error::NUM))?
+                    .inverse_cdf((1. + confidence) / 2.);
+                // Variance of future innovations for the additive state equations.
+                let k = (horizon.ceil() - 1.).max(0.);
+                let m = if period > 0 {
+                    (k / period as f64).floor()
+                } else {
+                    0.
+                };
+                let variance = 1.
+                    + k * a * a
+                    + a * b * k * (k + 1.)
+                    + b * b * k * (k + 1.) * (2. * k + 1.) / 6.
+                    + m * g * (2. * a + g)
+                    + b * g * period as f64 * m * (m + 1.);
+                z * model.rmse * variance.sqrt()
+            }
+            _ => {
+                let phase = if period > 0 {
+                    ((data.len() - 1) as f64 + horizon).rem_euclid(period as f64)
+                } else {
+                    0.
+                };
+                let index = phase.floor() as usize % model.season.len();
+                let delta = model.season[(index + 1) % model.season.len()] - model.season[index];
+                model.level + horizon * model.trend + model.season[index] + phase.fract() * delta
+            }
+        };
+        if !result.is_finite() {
+            return Err(fail(Error::NUM));
+        }
+        Ok(CalcResult::Number(result))
+    }
+}
+#[derive(PartialEq)]
+enum Request {
+    Forecast,
+    Period,
+    Stat,
+    Confidence,
+}
+struct Fit {
+    level: f64,
+    trend: f64,
+    season: Vec<f64>,
+    coeffs: [f64; 3],
+    rmse: f64,
+    mae: f64,
+    smape: f64,
+}
+
+// Compare first differences to remove linear trend. Bound the search for long inputs.
+fn detect(y: &[f64]) -> usize {
+    let differences = y.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
+    let mean = differences.iter().sum::<f64>() / differences.len() as f64;
+    let var = differences.iter().map(|d| (d - mean).powi(2)).sum::<f64>();
+    if var <= f64::EPSILON * mean.powi(2) {
+        return 0;
+    }
+    let mut best = 0;
+    let mut score = 0.6;
+    for lag in 2..=(y.len() / 2).min(8760).min(4_000_000 / y.len()) {
+        let (mut dot, mut xx, mut yy) = (0., 0., 0.);
+        for (x, y) in differences.iter().zip(differences.iter().skip(lag)) {
+            let (x, y) = (x - mean, y - mean);
+            dot += x * y;
+            xx += x * x;
+            yy += y * y;
+        }
+        let correlation = dot / (xx * yy).sqrt();
+        if correlation > score + 1e-8 {
+            score = correlation;
+            best = lag
+        }
+    }
+    best
+}
+fn fit(y: &[f64], period: usize) -> Fit {
+    let lag = period.max(1);
+    let initial_trend = if period == 0 {
+        y[1] - y[0]
+    } else {
+        y.iter()
+            .take(lag)
+            .zip(y.iter().skip(lag))
+            .map(|(a, b)| b - a)
+            .sum::<f64>()
+            / (lag * lag) as f64
+    };
+    let initial_level =
+        y[..lag].iter().sum::<f64>() / lag as f64 - initial_trend * (lag - 1) as f64 / 2.;
+    let base = (0..lag)
+        .map(|i| y[i] - initial_level - initial_trend * i as f64)
+        .collect::<Vec<_>>();
+    let run = |[a, b, g]: [f64; 3]| {
+        let (mut level, mut trend, mut season) = (initial_level, initial_trend, base.clone());
+        let (mut squared, mut absolute, mut symmetric) = (0., 0., 0.);
+        for (i, &v) in y.iter().enumerate().skip(1) {
+            let predicted = level + trend + season[i % lag];
+            let error = v - predicted;
+            level += trend + a * error;
+            trend += b * error;
+            season[i % lag] += g * error;
+            squared += error * error;
+            absolute += error.abs();
+            let denom = v.abs() + predicted.abs();
+            if denom > 0. {
+                symmetric += 2. * error.abs() / denom
+            }
+        }
+        let n = (y.len() - 1) as f64;
+        Fit {
+            level,
+            trend,
+            season,
+            coeffs: [a, b, g],
+            rmse: (squared / n).sqrt(),
+            mae: absolute / n,
+            smape: symmetric / n,
+        }
+    };
+    let mut best = run([0.25, 0.05, if period > 0 { 0.1 } else { 0. }]);
+    for scale in [0.25, 0.1, 0.03, 0.01, 0.003, 0.001] {
+        for _ in 0..3 {
+            for i in 0..if period == 0 { 2 } else { 3 } {
+                for direction in [-scale, scale] {
+                    let mut params = best.coeffs;
+                    params[i] += direction;
+                    if params[0] < 0.001
+                        || params[0] > 0.999
+                        || params[1] < 0.
+                        || params[1] > params[0]
+                        || params[2] < 0.
+                        || params[2] > 1. - params[0]
+                    {
+                        continue;
+                    }
+                    let trial = run(params);
+                    if trial.rmse < best.rmse {
+                        best = trial
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+fn calendar_axis(points: &[(f64, f64)], target: Option<f64>) -> Option<Vec<f64>> {
+    use chrono::Datelike;
+    let mut months = Vec::new();
+    let mut day = None;
+    let mut same_day = true;
+    let mut month_end = true;
+    for serial in points.iter().map(|p| p.0).chain(target) {
+        if serial.fract() != 0. || serial < 61. {
+            return None;
+        }
+        let date = crate::formatter::dates::from_excel_date(serial as i64).ok()?;
+        if *day.get_or_insert(date.day()) != date.day() {
+            same_day = false
+        }
+        month_end &= date.succ_opt()?.day() == 1;
+        if !same_day && !month_end {
+            return None;
+        }
+        let index = (date.year() * 12 + date.month0() as i32) as f64;
+        if months.last().is_some_and(|last| *last >= index) {
+            return None;
+        }
+        months.push(index);
+    }
+    Some(months)
 }

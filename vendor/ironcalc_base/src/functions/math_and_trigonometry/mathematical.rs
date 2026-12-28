@@ -233,7 +233,18 @@ impl<'a> Model<'a> {
             return CalcResult::new_args_number_error(cell);
         }
 
-        let mut result = 0.0;
+        // Neumaier compensation preserves low-order terms across cancellation.
+        let mut result: f64 = 0.0;
+        let mut correction = 0.0;
+        let mut add = |v: f64| {
+            let next = result + v;
+            correction += if result.abs() >= v.abs() {
+                (result - next) + v
+            } else {
+                (v - next) + result
+            };
+            result = next;
+        };
         for arg in args {
             // Handle reference special case. Behaviour of a reference is equivalent to a range of one cell.
             let arg = match arg {
@@ -290,7 +301,7 @@ impl<'a> Model<'a> {
                                 column,
                             }) {
                                 CalcResult::Number(value) => {
-                                    result += value;
+                                    add(value);
                                 }
                                 error @ CalcResult::Error { .. } => return error,
                                 _ => {
@@ -305,7 +316,7 @@ impl<'a> Model<'a> {
                         for value in row {
                             match value {
                                 ArrayNode::Number(value) => {
-                                    result += value;
+                                    add(value);
                                 }
                                 ArrayNode::Error(error) => {
                                     return CalcResult::Error {
@@ -325,13 +336,18 @@ impl<'a> Model<'a> {
                 calc_result => {
                     let cast_result = self.cast_to_number(calc_result, cell);
                     match cast_result {
-                        Ok(f) => result += f,
+                        Ok(f) => add(f),
                         Err(s) => return s,
                     }
                 }
             };
         }
-        CalcResult::Number(result)
+        let sum = result + correction;
+        if sum.is_finite() {
+            CalcResult::Number(sum)
+        } else {
+            CalcResult::new_error(Error::NUM, cell, "SUM overflow".into())
+        }
     }
 
     pub(crate) fn fn_sumsq(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {

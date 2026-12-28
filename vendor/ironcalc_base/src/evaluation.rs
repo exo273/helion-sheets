@@ -686,6 +686,9 @@ impl<'a> Model<'a> {
     /// One pass over the workbook: anchors first, then every formula. Returns
     /// the reason the pass had to be abandoned, if any.
     fn run_pass(&mut self, circular_anchors: &[CellKey]) -> Option<Restart> {
+        self.fields.clear();
+        self.preferred_format.clear();
+        self.notices.clear();
         let state = &mut self.evaluation;
         state.cells.clear();
         state.stack.clear();
@@ -960,6 +963,19 @@ impl<'a> Model<'a> {
         // Shares the formula, it does not copy it.
         let node =
             Arc::clone(&self.parsed_formulas[cell_reference.sheet as usize][formula as usize].0);
+        if let crate::expressions::parser::Node::FunctionKind { kind, args } = node.as_ref() {
+            if matches!(
+                kind,
+                crate::Function::Entity | crate::Function::Formatnumber
+            ) {
+                let result = self
+                    .rich_value(kind, args, cell_reference, true)
+                    .unwrap_or_else(|e| e);
+                #[cfg(test)]
+                crate::test::trace_function(kind, &result);
+                return result;
+            }
+        }
         match self.evaluate_node_in_context(&node, cell_reference) {
             CalcResult::Range { left, right } => {
                 if left == right {

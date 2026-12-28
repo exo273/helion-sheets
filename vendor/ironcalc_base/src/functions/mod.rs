@@ -9,6 +9,7 @@ use crate::{
 
 mod aggregate;
 pub(crate) mod binary_search;
+mod compatibility;
 mod database;
 pub(crate) mod date_and_time;
 mod engineering;
@@ -540,6 +541,33 @@ pub enum Function {
     Convert,
     Delta,
     Gestep,
+    Groupby,
+    Pivotby,
+    Getpivotdata,
+    Euroconvert,
+    Bahttext,
+    Dbcs,
+    Jis,
+    Phonetic,
+    Filterxml,
+    Entity,
+    Fieldvalue,
+    Formatnumber,
+    Image,
+    Webservice,
+    Stockhistory,
+    Translate,
+    Detectlanguage,
+    Cubekpimember,
+    Cubemember,
+    Cubememberproperty,
+    Cuberankedmember,
+    Cubeset,
+    Cubesetcount,
+    Cubevalue,
+    Call,
+    RegisterId,
+    Rtd,
     Aggregate,
     Subtotal,
 
@@ -569,6 +597,7 @@ macro_rules! impl_function_lookup {
         impl Functions {
             pub fn lookup(&self, name: &str) -> Option<Function> {
                 let key = name.to_uppercase();
+                if let Some(f)=compatibility::lookup(&key,self.subtotal=="SUBTOTALES"){return Some(f);}
                 // Keep the existing binary language packs readable.
                 if key == "AGGREGATE" || (key == "AGREGADO" && self.subtotal == "SUBTOTALES") {
                     return Some(Function::Aggregate);
@@ -1579,6 +1608,158 @@ impl Function {
             Function::Convert => functions.convert.clone(),
             Function::Delta => functions.delta.clone(),
             Function::Gestep => functions.gestep.clone(),
+            Function::Groupby => (if language.code == "es" {
+                "AGRUPARPOR"
+            } else {
+                "GROUPBY"
+            })
+            .into(),
+            Function::Pivotby => (if language.code == "es" {
+                "PIVOTARPOR"
+            } else {
+                "PIVOTBY"
+            })
+            .into(),
+            Function::Getpivotdata => (if language.code == "es" {
+                "IMPORTARDATOSDINAMICOS"
+            } else {
+                "GETPIVOTDATA"
+            })
+            .into(),
+            Function::Euroconvert => (if language.code == "es" {
+                "EUROCONVERT"
+            } else {
+                "EUROCONVERT"
+            })
+            .into(),
+            Function::Bahttext => (if language.code == "es" {
+                "TEXTOBAHT"
+            } else {
+                "BAHTTEXT"
+            })
+            .into(),
+            Function::Dbcs => (if language.code == "es" {
+                "DBCS"
+            } else {
+                "DBCS"
+            })
+            .into(),
+            Function::Jis => (if language.code == "es" { "JIS" } else { "JIS" }).into(),
+            Function::Phonetic => (if language.code == "es" {
+                "FONETICO"
+            } else {
+                "PHONETIC"
+            })
+            .into(),
+            Function::Filterxml => (if language.code == "es" {
+                "XMLFILTRO"
+            } else {
+                "FILTERXML"
+            })
+            .into(),
+            Function::Entity => (if language.code == "es" {
+                "ENTIDAD"
+            } else {
+                "ENTITY"
+            })
+            .into(),
+            Function::Fieldvalue => (if language.code == "es" {
+                "VALORCAMPO"
+            } else {
+                "FIELDVALUE"
+            })
+            .into(),
+            Function::Formatnumber => (if language.code == "es" {
+                "FORMATONUMERO"
+            } else {
+                "FORMATNUMBER"
+            })
+            .into(),
+            Function::Image => (if language.code == "es" {
+                "IMAGEN"
+            } else {
+                "IMAGE"
+            })
+            .into(),
+            Function::Webservice => (if language.code == "es" {
+                "SERVICIOWEB"
+            } else {
+                "WEBSERVICE"
+            })
+            .into(),
+            Function::Stockhistory => (if language.code == "es" {
+                "HISTORIALCOTIZACIONES"
+            } else {
+                "STOCKHISTORY"
+            })
+            .into(),
+            Function::Translate => (if language.code == "es" {
+                "TRADUCIR"
+            } else {
+                "TRANSLATE"
+            })
+            .into(),
+            Function::Detectlanguage => (if language.code == "es" {
+                "DETECTARIDIOMA"
+            } else {
+                "DETECTLANGUAGE"
+            })
+            .into(),
+            Function::Cubekpimember => (if language.code == "es" {
+                "MIEMBROKPICUBO"
+            } else {
+                "CUBEKPIMEMBER"
+            })
+            .into(),
+            Function::Cubemember => (if language.code == "es" {
+                "MIEMBROCUBO"
+            } else {
+                "CUBEMEMBER"
+            })
+            .into(),
+            Function::Cubememberproperty => (if language.code == "es" {
+                "PROPIEDADMIEMBROCUBO"
+            } else {
+                "CUBEMEMBERPROPERTY"
+            })
+            .into(),
+            Function::Cuberankedmember => (if language.code == "es" {
+                "MIEMBRORANGOCUBO"
+            } else {
+                "CUBERANKEDMEMBER"
+            })
+            .into(),
+            Function::Cubeset => (if language.code == "es" {
+                "CONJUNTOCUBO"
+            } else {
+                "CUBESET"
+            })
+            .into(),
+            Function::Cubesetcount => (if language.code == "es" {
+                "RECUENTOCONJUNTOCUBO"
+            } else {
+                "CUBESETCOUNT"
+            })
+            .into(),
+            Function::Cubevalue => (if language.code == "es" {
+                "VALORCUBO"
+            } else {
+                "CUBEVALUE"
+            })
+            .into(),
+            Function::Call => (if language.code == "es" {
+                "LLAMAR"
+            } else {
+                "CALL"
+            })
+            .into(),
+            Function::RegisterId => (if language.code == "es" {
+                "ID.REGISTRO"
+            } else {
+                "REGISTER.ID"
+            })
+            .into(),
+            Function::Rtd => (if language.code == "es" { "RDTR" } else { "RTD" }).into(),
             Function::Aggregate => if language.code == "es" {
                 "AGREGADO"
             } else {
@@ -1629,7 +1810,7 @@ impl Function {
         }
     }
 
-    pub fn into_iter() -> IntoIter<Function, 498> {
+    pub fn into_iter() -> IntoIter<Function, 525> {
         [
             Function::And,
             Function::False,
@@ -1965,6 +2146,33 @@ impl Function {
             Function::Convert,
             Function::Delta,
             Function::Gestep,
+            Function::Groupby,
+            Function::Pivotby,
+            Function::Getpivotdata,
+            Function::Euroconvert,
+            Function::Bahttext,
+            Function::Dbcs,
+            Function::Jis,
+            Function::Phonetic,
+            Function::Filterxml,
+            Function::Entity,
+            Function::Fieldvalue,
+            Function::Formatnumber,
+            Function::Image,
+            Function::Webservice,
+            Function::Stockhistory,
+            Function::Translate,
+            Function::Detectlanguage,
+            Function::Cubekpimember,
+            Function::Cubemember,
+            Function::Cubememberproperty,
+            Function::Cuberankedmember,
+            Function::Cubeset,
+            Function::Cubesetcount,
+            Function::Cubevalue,
+            Function::Call,
+            Function::RegisterId,
+            Function::Rtd,
             Function::Aggregate,
             Function::Subtotal,
             Function::Roman,
@@ -2220,6 +2428,18 @@ impl Function {
             Function::Decimal => "_xlfn.DECIMAL".to_string(),
             Function::Arabic => "_xlfn.ARABIC".to_string(),
             Function::Combina => "_xlfn.COMBINA".to_string(),
+            Function::Groupby => "_xlfn.GROUPBY".into(),
+            Function::Pivotby => "_xlfn.PIVOTBY".into(),
+            Function::Dbcs => "_xlfn.DBCS".into(),
+            Function::Filterxml => "_xlfn.FILTERXML".into(),
+            Function::Entity => "_xlfn.ENTITY".into(),
+            Function::Fieldvalue => "_xlfn.FIELDVALUE".into(),
+            Function::Formatnumber => "_xlfn.FORMATNUMBER".into(),
+            Function::Image => "_xlfn.IMAGE".into(),
+            Function::Webservice => "_xlfn.WEBSERVICE".into(),
+            Function::Stockhistory => "_xlfn.STOCKHISTORY".into(),
+            Function::Translate => "_xlfn.TRANSLATE".into(),
+            Function::Detectlanguage => "_xlfn.DETECTLANGUAGE".into(),
             Function::Aggregate => "_xlfn.AGGREGATE".to_string(),
             Function::Sheets => "_xlfn.SHEETS".to_string(),
             Function::Acoth => "_xlfn.ACOTH".to_string(),
@@ -2630,6 +2850,35 @@ impl<'a> Model<'a> {
             Function::Convert => self.fn_convert(args, cell),
             Function::Delta => self.fn_delta(args, cell),
             Function::Gestep => self.fn_gestep(args, cell),
+            Function::Groupby
+            | Function::Pivotby
+            | Function::Getpivotdata
+            | Function::Euroconvert
+            | Function::Bahttext
+            | Function::Dbcs
+            | Function::Jis
+            | Function::Phonetic
+            | Function::Filterxml
+            | Function::Entity
+            | Function::Fieldvalue
+            | Function::Formatnumber
+            | Function::Image
+            | Function::Webservice
+            | Function::Stockhistory
+            | Function::Translate
+            | Function::Detectlanguage
+            | Function::Cubekpimember
+            | Function::Cubemember
+            | Function::Cubememberproperty
+            | Function::Cuberankedmember
+            | Function::Cubeset
+            | Function::Cubesetcount
+            | Function::Cubevalue
+            | Function::Call
+            | Function::RegisterId
+            | Function::Rtd => self
+                .compatibility(kind, args, cell)
+                .unwrap_or_else(|error| error),
             Function::Aggregate => self.fn_aggregate(args, cell),
             Function::Subtotal => self.fn_subtotal(args, cell),
             Function::Acot => self.fn_acot(args, cell),

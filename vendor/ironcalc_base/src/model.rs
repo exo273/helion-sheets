@@ -1,4 +1,5 @@
 #![deny(missing_docs)]
+use crate::Function;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -195,6 +196,13 @@ pub struct Model<'a> {
     /// A Rust internal representation of an Excel workbook
     pub workbook: Workbook,
     pub(crate) us_text_numbers: bool,
+    /// Imported pronunciation runs keyed by shared string index.
+    pub phonetics: HashMap<i32, Vec<(usize, usize, String)>>,
+    /// Evaluated expressions requiring a provider or using an estimated forecast.
+    pub notices: HashMap<CellReferenceIndex, Function>,
+    pub(crate) fields: HashMap<CellReferenceIndex, HashMap<String, CalcResult>>,
+    pub(crate) preferred_format: HashMap<CellReferenceIndex, String>,
+    pub(crate) summaries: HashMap<u32, (i32, i32, String, String, Option<String>)>,
     pub(crate) filtered_rows: std::collections::BTreeMap<u32, std::collections::BTreeSet<i32>>,
     /// A list of parsed formulas. They are shared, not owned, so that the
     /// evaluation can hold on to the formula it is running, while the model is
@@ -759,6 +767,23 @@ impl<'a> Model<'a> {
             OpPowerKind { left, right } => self.handle_arithmetic(left, right, cell, &power),
             FunctionKind { kind, args } => {
                 let result = self.evaluate_function(kind, args, cell);
+                if matches!(
+                    result,
+                    CalcResult::Error {
+                        error: Error::NIMPL,
+                        ..
+                    }
+                ) {
+                    self.notices.insert(cell, kind.clone());
+                } else if matches!(
+                    kind,
+                    Function::ForecastEts
+                        | Function::ForecastEtsConfint
+                        | Function::ForecastEtsStat
+                        | Function::ForecastEtsSeasonality
+                ) {
+                    self.notices.entry(cell).or_insert_with(|| kind.clone());
+                }
                 #[cfg(test)]
                 crate::test::trace_function(kind, &result);
                 result
@@ -1851,6 +1876,11 @@ impl<'a> Model<'a> {
         let mut model = Model {
             workbook,
             us_text_numbers: false,
+            phonetics: Default::default(),
+            notices: Default::default(),
+            fields: Default::default(),
+            preferred_format: Default::default(),
+            summaries: Default::default(),
             filtered_rows: Default::default(),
             parsed_formulas,
             shared_formula_lookup: Vec::new(),
@@ -3043,7 +3073,16 @@ impl<'a> Model<'a> {
     ) -> Result<String, String> {
         match self.workbook.worksheet(sheet_index)?.cell(row, column) {
             Some(cell) => {
-                let format = self.get_style_for_cell(sheet_index, row, column)?.num_fmt;
+                let mut format = self.get_style_for_cell(sheet_index, row, column)?.num_fmt;
+                if format.eq_ignore_ascii_case("General") || format.is_empty() {
+                    if let Some(pref) = self.preferred_format.get(&CellReferenceIndex {
+                        sheet: sheet_index,
+                        row,
+                        column,
+                    }) {
+                        format = pref.clone();
+                    }
+                }
                 let formatted_value =
                     cell.formatted_value(&self.workbook.shared_strings, self.language, |value| {
                         format_number(value, &format, self.locale).text
