@@ -199,12 +199,6 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
 }
 pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     let sheets = m.get_worksheets_properties().len() as u32;
-    if m.get_model().phonetics.is_empty()
-        && !m.us_text_numbers()
-        && !(0..sheets).any(|s| m.settings(s).is_some())
-    {
-        return Ok(bytes);
-    }
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     let mut dest = ZipWriter::new(Cursor::new(Vec::new()));
     let mut extra = drawing::Parts::build(m);
@@ -235,14 +229,22 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
                     index += 1;
                 }
             }
-        } else if name == "xl/workbook.xml" && m.us_text_numbers() {
+        } else if name == "xl/workbook.xml" {
             let mut xml = String::new();
             f.read_to_string(&mut xml).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
                 .map_err(err)?;
             let marker = r#"<extLst><ext uri="{CA46FCE5-75EC-4FD5-97BC-754C07D5DAA8}"><h:textNumbers xmlns:h="urn:helion:sheets" region="en-US"/></ext></extLst></workbook>"#;
-            dest.write_all(xml.replacen("</workbook>", marker, 1).as_bytes())
-                .map_err(err)?;
+            let region = if m.us_text_numbers() {
+                "en-US"
+            } else {
+                "es-ES"
+            };
+            dest.write_all(
+                xml.replacen("</workbook>", &marker.replace("en-US", region), 1)
+                    .as_bytes(),
+            )
+            .map_err(err)?;
         } else if name == "[Content_Types].xml" && !extra.types.is_empty() {
             let mut t = String::new();
             f.read_to_string(&mut t).map_err(err)?;
@@ -439,10 +441,13 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     let rels = read("xl/_rels/workbook.xml.rels")?;
     let rels = Document::parse(&rels).map_err(err)?;
     let wb = Document::parse(&workbook).map_err(err)?;
-    if wb.descendants().any(|n| {
-        n.has_tag_name(("urn:helion:sheets", "textNumbers"))
-            && n.attribute("region") == Some("en-US")
-    }) {
+    let profile = wb
+        .descendants()
+        .find(|n| n.has_tag_name(("urn:helion:sheets", "textNumbers")))
+        .and_then(|n| n.attribute("region"))
+        .filter(|r| matches!(*r, "en-US" | "es-ES"));
+    let mut probes = Vec::new();
+    if profile == Some("en-US") {
         m.set_us_text_numbers(true);
     }
     for (i, sheet) in wb
@@ -468,8 +473,12 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             format!("xl/{path}")
         };
         let t = read(&path)?;
-        if m.number_warning.is_none() && (t.contains("VALUE(") || t.contains("value(")) {
-            m.number_warning = number_warning(m, i as u32, &t);
+        if profile.is_none()
+            && ["VALUE(", "DOLLAR(", "TEXT(", "FIXED("]
+                .iter()
+                .any(|name| t.contains(name) || t.contains(&name.to_ascii_lowercase()))
+        {
+            collect_probes(&mut probes, i as u32, &t);
         }
         if t.contains("urn:helion:pivot:1") {
             crate::pivot::read(m, i as u32, &t);
@@ -481,6 +490,7 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             parse_sheet(m, i as u32, &t)?
         }
     }
+    infer_profile(m, &probes);
     m.loaded();
     let first = m
         .get_worksheets_properties()
@@ -518,44 +528,130 @@ fn range_lists_roundtrip() {
 }
 
 // Cached results are evidence of a possible region mismatch, never inputs to
-// the calculation. Only flag direct number/date conversions with a numeric cache.
-fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
-    let doc = Document::parse(xml).ok()?;
-    let name = &m.get_model().workbook.worksheets.get(sheet as usize)?.name;
-    doc.descendants()
-        .filter(|n| n.has_tag_name("c"))
-        .find_map(|c| {
-            let f = c.children().find(|n| n.has_tag_name("f"))?.text()?.trim();
-            let (name_raw, _) = f.split_once('(')?;
-            let label = match name_raw.to_ascii_uppercase().trim_start_matches("_XLFN.") {
-                "VALUE" => "VALOR",
-                "DATEVALUE" => "FECHANUMERO",
-                "NUMBERVALUE" => "VALOR.NUMERO",
-                _ => return None,
-            };
-            if !f.ends_with(')') {
-                return None;
+// Compare independently calculated values. Caches never become cell inputs.
+struct Probe {
+    sheet: u32,
+    row: i32,
+    col: i32,
+    func: &'static str,
+    saved: CellValue,
+}
+fn collect_probes(out: &mut Vec<Probe>, sheet: u32, xml: &str) {
+    let Ok(doc) = Document::parse(xml) else {
+        return;
+    };
+    out.extend(
+        doc.descendants()
+            .filter(|n| n.has_tag_name("c"))
+            .filter_map(|c| {
+                let child = |tag: &str| c.children().find(|n| n.has_tag_name(tag))?.text();
+                let f = child("f")?.trim().split_once('(')?.0.to_ascii_uppercase();
+                let func = match f.trim_start_matches("_XLFN.") {
+                    "VALUE" => "VALOR",
+                    "DATEVALUE" => "FECHANUMERO",
+                    "NUMBERVALUE" => "VALOR.NUMERO",
+                    "DOLLAR" => "MONEDA",
+                    "TEXT" => "TEXTO",
+                    "FIXED" => "FIJO",
+                    _ => return None,
+                };
+                let raw = child("v")?;
+                let saved = match c.attribute("t").unwrap_or("n") {
+                    "str" if raw.len() <= 512 => CellValue::String(raw.into()),
+                    "n" => CellValue::Number(raw.parse().ok()?),
+                    _ => return None,
+                };
+                let (row, col) = parse(c.attribute("r")?)?;
+                Some(Probe {
+                    sheet,
+                    row,
+                    col,
+                    func,
+                    saved,
+                })
+            })
+            .take(4097usize.saturating_sub(out.len())),
+    );
+}
+impl Probe {
+    fn matches(&self, m: &Book) -> bool {
+        match (
+            &self.saved,
+            m.get_model()
+                .get_cell_value_by_index(self.sheet, self.row, self.col),
+        ) {
+            (CellValue::Number(a), Ok(CellValue::Number(b))) => {
+                (a - b).abs() <= 1e-12 * a.abs().max(1.)
             }
-            let saved = c
-                .children()
-                .find(|n| n.has_tag_name("v"))?
-                .text()?
-                .parse::<f64>()
-                .ok()?;
-            let address = c.attribute("r")?;
-            let (r, col) = parse(address)?;
-            let current = match m.get_model().get_cell_value_by_index(sheet, r, col).ok()? {
-                CellValue::Number(n) if (n - saved).abs() <= 1e-12 * saved.abs().max(1.) => {
-                    return None;
-                }
-                CellValue::Number(n) => n.to_string(),
-                _ => value(m, sheet, r, col),
-            };
-            Some(format!(
-                "{name}!{address} · {label}\n{}   {saved}\nHelion Sheets   {current}",
-                tr("Original")
-            ))
-        })
+            (CellValue::String(a), Ok(CellValue::String(b))) => *a == b,
+            _ => false,
+        }
+    }
+    fn warning(&self, m: &Book) -> String {
+        let name = &m.get_model().workbook.worksheets[self.sheet as usize].name;
+        let address = addr(self.row, self.col);
+        let saved = match &self.saved {
+            CellValue::Number(n) => n.to_string(),
+            CellValue::String(t) => t.clone(),
+            _ => String::new(),
+        };
+        format!(
+            "{name}!{address} · {}\n{}   {saved}\nHelion Sheets   {}",
+            self.func,
+            tr("Original"),
+            value(m, self.sheet, self.row, self.col)
+        )
+    }
+}
+fn infer_profile(m: &mut Book, probes: &[Probe]) {
+    let local: Vec<_> = probes.iter().map(|p| p.matches(m)).collect();
+    let mut differences = probes
+        .iter()
+        .zip(&local)
+        .filter(|(_, ok)| !**ok)
+        .map(|(p, _)| p);
+    let Some(first) = differences.next() else {
+        return;
+    };
+    m.number_warning = Some(first.warning(m));
+    // A single ambiguous amount or stale result must never flip the workbook.
+    if probes.len() > 4096 || differences.count() < 2 {
+        return;
+    }
+    m.set_us_text_numbers(true);
+    let mut votes = std::collections::BTreeSet::new();
+    let mut families = std::collections::BTreeSet::new();
+    for (p, &ok) in probes.iter().zip(&local) {
+        if !p.matches(m) {
+            m.set_us_text_numbers(false);
+            return;
+        }
+        if !ok {
+            votes.insert((p.sheet, p.row, p.col));
+            families.insert(p.func);
+        }
+    }
+    if votes.len() < 3 || families.len() < 2 {
+        m.set_us_text_numbers(false);
+        return;
+    }
+    m.number_warning = Some(format!(
+        "{}\n{}   {} / {}\n{}   {} / {}",
+        tr("Detección automática · Coincidencias"),
+        tr("Coma decimal"),
+        local.iter().filter(|ok| **ok).count(),
+        local.len(),
+        tr("Punto decimal"),
+        local.len(),
+        local.len()
+    ));
+}
+
+#[cfg(test)]
+fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
+    let mut probes = vec![];
+    collect_probes(&mut probes, sheet, xml);
+    probes.iter().find(|p| !p.matches(m)).map(|p| p.warning(m))
 }
 
 #[test]
@@ -591,5 +687,45 @@ fn warn_on_ambiguous_date_and_number() {
         assert!(number_warning(&m, 0, &xml).is_some());
         m.set_us_text_numbers(true);
         assert!(number_warning(&m, 0, &xml).is_none(), "{stored}");
+    }
+}
+
+#[test]
+fn require_consistent_regional_evidence() {
+    let mut m = empty();
+    for (i, f) in [
+        r#"=VALOR("1,000")"#,
+        "=MONEDA(1)",
+        "=MONEDA(2)",
+        r#"=VALOR("2,000")"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        m.set_user_input(0, i as i32 + 1, 1, f).unwrap();
+    }
+    let mut probes = vec![];
+    collect_probes(
+        &mut probes,
+        0,
+        r#"<worksheet>
+        <c r="A1"><f>VALUE("1,000")</f><v>1000</v></c>
+        <c r="A2" t="str"><f>DOLLAR(1)</f><v>$1.00</v></c>
+        <c r="A3" t="str"><f>DOLLAR(2)</f><v>$2.00</v></c>
+        <c r="A4"><f>VALUE("2,000")</f><v>2</v></c>
+    </worksheet>"#,
+    );
+    infer_profile(&mut m, &probes[..1]);
+    assert!(!m.us_text_numbers());
+    infer_profile(&mut m, &probes);
+    assert!(!m.us_text_numbers());
+    infer_profile(&mut m, &probes[..3]);
+    assert!(m.us_text_numbers());
+    for us in [true, false] {
+        m.set_us_text_numbers(us);
+        let copy = decode(&encode(&m).unwrap()).unwrap();
+        assert_eq!(copy.us_text_numbers(), us);
+        assert_eq!(value(&copy, 0, 1, 1), if us { "1000" } else { "1" });
+        assert!(copy.number_warning.is_none());
     }
 }

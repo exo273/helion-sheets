@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Contagem numérica",
+  "Producto": "Produto",
+  "Desv. estándar": "Desvio padrão",
+  "Varianza": "Variância",
+  "% del total general": "% do total geral",
+  "% de la fila": "% da linha",
+  "% de la columna": "% da coluna",
+  "Detección automática · Coincidencias": "Deteção automática · Correspondências",
   "Revisar cálculos": "Rever cálculos",
   "Proveedor externo no conectado": "Fornecedor externo não ligado",
   "Estimación ETS": "Estimativa ETS",

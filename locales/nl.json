@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Aantal getallen",
+  "Producto": "Product",
+  "Desv. estándar": "Standaardafwijking",
+  "Varianza": "Variantie",
+  "% del total general": "% van eindtotaal",
+  "% de la fila": "% van rij",
+  "% de la columna": "% van kolom",
+  "Detección automática · Coincidencias": "Automatische detectie · Overeenkomsten",
   "Revisar cálculos": "Berekeningen controleren",
   "Proveedor externo no conectado": "Externe provider niet verbonden",
   "Estimación ETS": "ETS-schatting",

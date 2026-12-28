@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Πλήθος αριθμών",
+  "Producto": "Γινόμενο",
+  "Desv. estándar": "Τυπική απόκλιση",
+  "Varianza": "Διακύμανση",
+  "% del total general": "% γενικού συνόλου",
+  "% de la fila": "% γραμμής",
+  "% de la columna": "% στήλης",
+  "Detección automática · Coincidencias": "Αυτόματη ανίχνευση · Αντιστοιχίες",
   "Revisar cálculos": "Έλεγχος υπολογισμών",
   "Proveedor externo no conectado": "Χωρίς σύνδεση παρόχου",
   "Estimación ETS": "Εκτίμηση ETS",

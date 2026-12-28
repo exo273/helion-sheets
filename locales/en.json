@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Count numbers",
+  "Producto": "Product",
+  "Desv. estándar": "Std. deviation",
+  "Varianza": "Variance",
+  "% del total general": "% of grand total",
+  "% de la fila": "% of row",
+  "% de la columna": "% of column",
+  "Detección automática · Coincidencias": "Automatic detection · Matches",
   "Revisar cálculos": "Review calculations",
   "Proveedor externo no conectado": "External provider not connected",
   "Estimación ETS": "ETS estimate",

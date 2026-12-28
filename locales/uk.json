@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Кількість чисел",
+  "Producto": "Добуток",
+  "Desv. estándar": "Станд. відхилення",
+  "Varianza": "Дисперсія",
+  "% del total general": "% загального підсумку",
+  "% de la fila": "% рядка",
+  "% de la columna": "% стовпця",
+  "Detección automática · Coincidencias": "Автовизначення · Збіги",
   "Revisar cálculos": "Перевірити обчислення",
   "Proveedor externo no conectado": "Зовнішній сервіс не підключено",
   "Estimación ETS": "Оцінка ETS",

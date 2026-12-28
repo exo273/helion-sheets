@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Nombre de valeurs numériques",
+  "Producto": "Produit",
+  "Desv. estándar": "Écart type",
+  "Varianza": "Variance",
+  "% del total general": "% du total général",
+  "% de la fila": "% de la ligne",
+  "% de la columna": "% de la colonne",
+  "Detección automática · Coincidencias": "Détection automatique · Correspondances",
   "Revisar cálculos": "Vérifier les calculs",
   "Proveedor externo no conectado": "Fournisseur externe non connecté",
   "Estimación ETS": "Estimation ETS",

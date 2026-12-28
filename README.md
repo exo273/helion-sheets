@@ -7,10 +7,13 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC9
+## Helion Sheets 1.0 RC10
 
-Esta compilación reúne RC8 y RC9. El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
+El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
+- **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
+- **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
+- **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
 - **Fórmulas → Revisar cálculos** permite buscar errores y saltar a la celda. También señala pronósticos estimados y funciones sin proveedor, incluso dentro de SI.ERROR.
 - **Agrupación y análisis.** AGRUPARPOR y PIVOTARPOR admiten una medida y una clave por eje. IMPORTARDATOSDINAMICOS consulta los resúmenes creados en Sheets. La familia PRONOSTICO.ETS utiliza un modelo aditivo propio.
 - **Precisión.** SUMA conserva términos pequeños durante cancelaciones y VF mejora el cálculo con tasas diminutas. Se comprueban referencias circulares y redondeo de importes.
@@ -76,7 +79,7 @@ Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tab
 ![Importes por zona y producto con comparación visual](dinamica.png)
 
 1. Selecciona A1:G9 con los encabezados y pulsa **Insertar → Tabla dinámica**. Una sola celda dentro de un filtro usa su rango. Sin filtro, Sheets toma el área usada como punto de partida.
-2. Elige **Zona** para las filas, **Producto** para las columnas e **Importe** para los valores. Con **Suma**, los ocho pedidos dan un total de 3.260. También puedes elegir recuento de valores no vacíos, promedio, mínimo o máximo. Los totales se calculan sobre los registros de origen.
+2. Elige **Zona** para las filas, **Producto** para las columnas e **Importe** para los valores. Con **Suma**, los ocho pedidos dan un total de 3.260. También puedes elegir recuento de valores no vacíos, recuento numérico, promedio, mínimo, máximo, producto, desviación estándar muestral o varianza muestral. Los totales se calculan sobre los registros de origen. Los porcentajes usan esos mismos totales aunque estén ocultos. Si el denominador es cero, cambia a **Valores** o ajusta el filtro.
 3. Prueba el filtro **Estado → Pendiente**. Quedan dos pedidos por un total de 1.350. **Solo filas visibles** respeta los filtros activos del origen. La comparación muestra hasta seis grupos cuando hay totales por fila o una única columna de valores.
 4. Pulsa **Crear tabla dinámica** para generar una hoja nueva. Si cambias un valor en el origen, vuelve a la hoja del resumen y pulsa **Datos → Actualizar resumen**. Para incorporar registros nuevos usa **Datos → Tabla dinámica → Ampliar hasta la fila…**.
 

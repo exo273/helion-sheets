@@ -1,12 +1,18 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC9
+# Compatibilidad de Excel en Helion Sheets 1.0 RC10
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
 
-## Cobertura de ejecución en RC9
+## Cambios en RC10
 
-El motor ejecutó 2.780 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
+- **Resúmenes.** El orden ascendente o descendente usa el agregado de la fila antes de calcular porcentajes. La suma usa compensación y los estadísticos muestrales se calculan de forma incremental. Con menos de dos números, la desviación y la varianza quedan vacías. Las opciones se conservan en la extensión de Sheets del XLSX. Las versiones anteriores de esa extensión se abren con los valores originales y en orden alfabético.
+- **Pronósticos.** El ajuste compara la inicialización del primer ciclo con una regresión por fases sobre ciclos completos. La detección compara ciclos sin tendencia, penaliza los períodos largos y muestrea las series extensas. Las pruebas incluyen una serie con ruido y período seis, horizontes distintos, celdas vacías y meses irregulares. Se mantiene el aviso de estimación en el inspector. Véanse [PRONOSTICO.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) y [estadísticas de ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function).
+- **Datos faltantes.** La opción cero completa con ceros. La opción predeterminada interpola los huecos interiores y usa el dato más cercano en los extremos vacíos. Una serie con más del 30 % de huecos devuelve error.
+
+## Cobertura de ejecución en RC10
+
+El motor ejecutó 2.782 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 
 ~~~sh
 SHEETS_TRACE_FUNCTIONS=1 cargo test --manifest-path vendor/ironcalc_base/Cargo.toml --lib -- --nocapture 2> /tmp/helion-functions.log
@@ -32,7 +38,7 @@ Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.m
 
 ## Comparación con libros públicos
 
-Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con punto decimal, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con la configuración española predeterminada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con detección automática y también con punto decimal forzado, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con coma decimal forzada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. La auditoría estricta de RC10 confirmó estas cifras con tolerancia relativa de 10⁻¹² y suelo absoluto de 10⁻¹². En el libro privado de costeo coincidieron las 16.649 celdas al abrir y al reabrir con detección automática. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
 
 | Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
 |---|---:|---:|---:|---:|
@@ -67,7 +73,11 @@ Los casos límite de las sumas por pares siguen los valores del libro y el [comp
 
 ### Separadores por libro
 
-En **Fórmulas → Separadores**, elige coma o punto decimal para las conversiones de TEXTO, VALOR, MONEDA, FIJO, VALOR.NUMERO y FECHANUMERO. Sheets mantiene la sintaxis española del editor. Al importar, si detecta una diferencia en una llamada directa a VALUE, NUMBERVALUE o DATEVALUE con resultado numérico almacenado, muestra el primer caso para que puedas revisar el importe. El valor guardado puede estar desactualizado. Sheets nunca lo usa para sustituir el cálculo. Este aviso no cubre todas las expresiones anidadas ni los libros sin resultados almacenados.
+En **Fórmulas → Separadores**, elige coma o punto decimal para las conversiones de TEXTO, VALOR, MONEDA, FIJO, VALOR.NUMERO y FECHANUMERO. Sheets mantiene la sintaxis española del editor.
+
+Al abrir un libro sin perfil, Sheets compara las conversiones de VALOR, VALOR.NUMERO, FECHANUMERO, MONEDA, TEXTO y FIJO con los resultados almacenados. Solo se consideran fórmulas que empiezan con esas funciones y tienen un resultado numérico o de texto utilizable. Si hay entre 3 y 4.096 casos y al menos tres discrepancias, Sheets prueba el punto decimal. Lo selecciona si todas las muestras coinciden y se corrigen al menos tres celdas distintas de dos o más funciones. El aviso permite elegir el perfil. Si hay contradicciones, se mantiene la coma y se informa de una discrepancia. Los resultados guardados pueden estar desactualizados y nunca se copian como valores calculados.
+
+Al guardar, el libro conserva el perfil de coma o punto. Un perfil explícito tiene prioridad. Para forzar la coma durante la auditoría, usa `SHEETS_AUDIT_COMMA=1`.
 
 En `FormulaEvalTestData_Copy.xlsx` se localizaron las once diferencias respecto a los valores estadounidenses almacenados.
 

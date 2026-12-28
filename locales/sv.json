@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Antal tal",
+  "Producto": "Produkt",
+  "Desv. estándar": "Standardavvikelse",
+  "Varianza": "Varians",
+  "% del total general": "% av totalsumman",
+  "% de la fila": "% av rad",
+  "% de la columna": "% av kolumn",
+  "Detección automática · Coincidencias": "Automatisk identifiering · Träffar",
   "Revisar cálculos": "Granska beräkningar",
   "Proveedor externo no conectado": "Extern leverantör ej ansluten",
   "Estimación ETS": "ETS-skattning",

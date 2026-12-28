@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Počet čísel",
+  "Producto": "Součin",
+  "Desv. estándar": "Směrodatná odchylka",
+  "Varianza": "Rozptyl",
+  "% del total general": "% z celku",
+  "% de la fila": "% řádku",
+  "% de la columna": "% sloupce",
+  "Detección automática · Coincidencias": "Automatické rozpoznání · Shody",
   "Revisar cálculos": "Kontrola výpočtů",
   "Proveedor externo no conectado": "Externí poskytovatel nepřipojen",
   "Estimación ETS": "Odhad ETS",

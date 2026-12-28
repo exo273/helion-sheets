@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Anzahl Zahlen",
+  "Producto": "Produkt",
+  "Desv. estándar": "Standardabweichung",
+  "Varianza": "Varianz",
+  "% del total general": "% des Gesamtergebnisses",
+  "% de la fila": "% der Zeile",
+  "% de la columna": "% der Spalte",
+  "Detección automática · Coincidencias": "Automatische Erkennung · Treffer",
   "Revisar cálculos": "Berechnungen prüfen",
   "Proveedor externo no conectado": "Externer Anbieter nicht verbunden",
   "Estimación ETS": "ETS-Schätzung",

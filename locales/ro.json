@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Număr de valori numerice",
+  "Producto": "Produs",
+  "Desv. estándar": "Abatere standard",
+  "Varianza": "Varianță",
+  "% del total general": "% din total",
+  "% de la fila": "% din rând",
+  "% de la columna": "% din coloană",
+  "Detección automática · Coincidencias": "Detectare automată · Potriviri",
   "Revisar cálculos": "Verifică calculele",
   "Proveedor externo no conectado": "Furnizor extern neconectat",
   "Estimación ETS": "Estimare ETS",

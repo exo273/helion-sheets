@@ -30,6 +30,9 @@ fn compare_books() {
         if std::env::var_os("SHEETS_AUDIT_US").is_some() {
             m.set_us_text_numbers(true);
             m.refilter();
+        } else if std::env::var_os("SHEETS_AUDIT_COMMA").is_some() {
+            m.set_us_text_numbers(false);
+            m.refilter();
         }
         let m = if std::env::var_os("SHEETS_ROUNDTRIP").is_some() {
             decode(&encode(&m).unwrap()).unwrap()

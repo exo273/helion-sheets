@@ -1,4 +1,12 @@
 {
+  "Recuento numérico": "Liczba wartości liczbowych",
+  "Producto": "Iloczyn",
+  "Desv. estándar": "Odchylenie standardowe",
+  "Varianza": "Wariancja",
+  "% del total general": "% sumy końcowej",
+  "% de la fila": "% wiersza",
+  "% de la columna": "% kolumny",
+  "Detección automática · Coincidencias": "Automatyczne wykrywanie · Zgodność",
   "Revisar cálculos": "Sprawdź obliczenia",
   "Proveedor externo no conectado": "Brak połączenia z dostawcą",
   "Estimación ETS": "Oszacowanie ETS",
