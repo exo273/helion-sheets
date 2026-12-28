@@ -31,6 +31,7 @@ const TABS: &[(&str, &[&str])] = &[
     (
         "Insertar",
         &[
+            "Tabla dinámica",
             "Gráfico",
             "Estilos de tabla",
             "|",
@@ -60,6 +61,9 @@ const TABS: &[(&str, &[&str])] = &[
     (
         "Datos",
         &[
+            "Tabla dinámica",
+            "Actualizar resumen",
+            "|",
             "Ordenar",
             "Filtro",
             "Quitar filtros",
@@ -442,6 +446,8 @@ impl Ui {
             "Estilos de tabla" => self.table_gallery(),
             "Condicional" => self.conditional(),
             "Gráfico" => self.chart_dialog(None),
+            "Tabla dinámica" => self.pivot_dialog(),
+            "Actualizar resumen" => self.refresh_pivot(),
             "Ordenar" => self.sort_window(),
             "Filtro" => self.filter_window(),
             "Quitar filtros"

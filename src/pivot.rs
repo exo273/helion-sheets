@@ -1,0 +1,868 @@
+use super::*;
+use records::Block;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+const OPS: [&str; 5] = ["Suma", "Recuento", "Promedio", "Mínimo", "Máximo"];
+const MAX_CELLS: usize = 50000;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Spec {
+    pub source: u32,
+    data: Block,
+    row: i32,
+    column: Option<i32>,
+    measure: i32,
+    op: usize,
+    filter: Option<(i32, String)>,
+    visible: bool,
+    totals: bool,
+    pub height: i32,
+    pub width: i32,
+}
+impl Spec {
+    fn sheet(&self, m: &Book) -> Res<u32> {
+        m.get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .position(|v| v.sheet_id == self.source)
+            .map(|v| v as u32)
+            .ok_or_else(|| "No se encontró la hoja de origen".into())
+    }
+    fn valid(&self) -> bool {
+        let b = self.data;
+        let field = |c: i32| (b.left..=b.right).contains(&c);
+        b.top > 0
+            && b.bottom <= ROWS
+            && b.bottom > b.top
+            && b.left > 0
+            && b.right <= COLS
+            && b.right > b.left
+            && b.right - b.left < 256
+            && self.op < OPS.len()
+            && field(self.row)
+            && field(self.measure)
+            && self.column.is_none_or(|c| field(c) && c != self.row)
+            && self.filter.as_ref().is_none_or(|(c, _)| field(*c))
+            && check(&b.range(0)).is_ok()
+            && self.height >= 0
+            && self.width >= 0
+            && self.height <= ROWS
+            && self.width <= COLS
+            && self.height as usize * self.width as usize <= MAX_CELLS
+    }
+    pub fn adjust(&mut self, rows: bool, insert: bool, at: i32, n: i32) -> bool {
+        let shift = |v: &mut i32| {
+            if *v >= at {
+                if !insert && *v < at + n {
+                    return false;
+                }
+                *v += if insert { n } else { -n };
+            }
+            true
+        };
+        if !rows {
+            for c in [
+                Some(&mut self.row),
+                self.column.as_mut(),
+                Some(&mut self.measure),
+                self.filter.as_mut().map(|p| &mut p.0),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !shift(c) {
+                    return false;
+                }
+            }
+        }
+        let (lo, hi) = if rows {
+            (&mut self.data.top, &mut self.data.bottom)
+        } else {
+            (&mut self.data.left, &mut self.data.right)
+        };
+        if !shift(lo) {
+            return false;
+        }
+        if !shift(hi) {
+            *hi = at - 1
+        }
+        self.valid()
+    }
+    fn new(m: &Book, s: u32, data: Block) -> Self {
+        let numeric = |c| {
+            (data.top + 1..=data.bottom.min(data.top + 40)).any(|r| {
+                matches!(
+                    m.get_model().get_cell_value_by_index(s, r, c),
+                    Ok(CellValue::Number(_))
+                )
+            })
+        };
+        let measure = (data.left..=data.right)
+            .rev()
+            .find(|&c| numeric(c))
+            .unwrap_or(data.right);
+        let row = (data.left..=data.right)
+            .filter(|&c| c != measure && !numeric(c))
+            .find(|&c| {
+                let mut seen = BTreeSet::new();
+                (data.top + 1..=data.bottom.min(data.top + 40))
+                    .any(|r| !seen.insert(value(m, s, r, c)))
+            })
+            .unwrap_or(data.left);
+        Self {
+            source: m.id(s),
+            data,
+            row,
+            column: None,
+            measure,
+            op: if numeric(measure) { 0 } else { 1 },
+            filter: None,
+            visible: true,
+            totals: true,
+            height: 0,
+            width: 0,
+        }
+    }
+}
+const NS: &str = "urn:helion:pivot:1";
+// Save the sheet name on disk because XLSX writers may renumber sheet IDs.
+pub fn write(m: &Book, p: &Spec, text: &mut String) {
+    let Ok(s) = p.sheet(m) else { return };
+    let name = &m.get_model().workbook.worksheets[s as usize].name;
+    let Ok(json) = serde_json::to_string(&(name, p)) else {
+        return;
+    };
+    let ext = format!(
+        r#"<ext uri="{NS}"><hp:summary xmlns:hp="{NS}">{}</hp:summary></ext>"#,
+        validation::xml(&json)
+    );
+    if let Some(i) = text.rfind("</extLst>") {
+        text.insert_str(i, &ext)
+    } else if let Some(i) = text.rfind("</worksheet>") {
+        text.insert_str(i, &format!("<extLst>{ext}</extLst>"))
+    }
+}
+pub fn read(m: &mut Book, s: u32, text: &str) {
+    if let Ok(doc) = roxmltree::Document::parse(text)
+        && let Some(t) = doc
+            .descendants()
+            .find(|n| n.has_tag_name((NS, "summary")))
+            .and_then(|n| n.text())
+        && let Ok((name, mut p)) = serde_json::from_str::<(String, Spec)>(t)
+        && let Some(src) = m
+            .get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .position(|v| v.name == name)
+        && src != s as usize
+        && p.valid()
+        && p.width >= 2
+        && p.height >= 2
+    {
+        p.source = m.id(src as u32);
+        m.settings_mut(s).pivot = Some(p)
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Stats {
+    sum: f64,
+    count: usize,
+    n: usize,
+    min: f64,
+    max: f64,
+}
+impl Stats {
+    fn add(&mut self, v: &CellValue) {
+        if !matches!(v, CellValue::None) {
+            self.count += 1
+        }
+        if let CellValue::Number(x) = v {
+            if self.n == 0 {
+                self.min = *x;
+                self.max = *x;
+            }
+            self.min = self.min.min(*x);
+            self.max = self.max.max(*x);
+            self.sum += *x;
+            self.n += 1;
+        }
+    }
+    fn result(self, op: usize) -> Option<f64> {
+        if op == 1 {
+            return Some(self.count as f64);
+        }
+        if self.n == 0 {
+            return None;
+        }
+        Some(match op {
+            0 => self.sum,
+            2 => self.sum / self.n as f64,
+            3 => self.min,
+            _ => self.max,
+        })
+    }
+}
+fn group(t: &str) -> &str {
+    if t.is_empty() { "(En blanco)" } else { t }
+}
+struct Summary {
+    headings: Vec<String>,
+    rows: Vec<(String, Vec<Option<f64>>)>,
+    records: usize,
+}
+fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
+    if !p.valid() {
+        return Err("Revisa el rango y elige campos distintos para filas y columnas.".into());
+    }
+    let s = p.sheet(m)?;
+    let b = p.data;
+    let filter = m
+        .settings(s)
+        .and_then(|d| d.filter.as_ref())
+        .filter(|_| p.visible);
+    let mut groups: BTreeMap<String, BTreeMap<String, Stats>> = BTreeMap::new();
+    let mut cols: BTreeMap<String, Stats> = BTreeMap::new();
+    let mut totals: BTreeMap<String, Stats> = BTreeMap::new();
+    let mut grand = Stats::default();
+    let mut records = 0;
+    for r in b.top + 1..=b.bottom {
+        if filter.is_some_and(|f| {
+            r > f.block.top
+                && r <= f.block.bottom
+                && f.keep
+                    .iter()
+                    .any(|(&c, set)| !set.contains(&value(m, s, r, c)))
+        }) {
+            continue;
+        }
+        if let Some((c, expected)) = &p.filter
+            && value(m, s, r, *c) != *expected
+        {
+            continue;
+        }
+        let row = value(m, s, r, p.row);
+        let key = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
+        let v = m.get_model().get_cell_value_by_index(s, r, p.measure)?;
+        if row.is_empty() && key.is_empty() && matches!(v, CellValue::None) {
+            continue;
+        }
+        records += 1;
+        grand.add(&v);
+        totals.entry(row.clone()).or_default().add(&v);
+        cols.entry(key.clone()).or_default().add(&v);
+        groups
+            .entry(row)
+            .or_default()
+            .entry(key)
+            .or_default()
+            .add(&v);
+        if cols.len() > 254
+            || (cols.len() + 1 + usize::from(p.totals && p.column.is_some()))
+                * (groups.len() + 1 + usize::from(p.totals))
+                > MAX_CELLS
+        {
+            return Err("Demasiados grupos. Filtra los registros o elige otro campo.".into());
+        }
+    }
+    if records == 0 {
+        return Err("No hay registros para estos filtros.".into());
+    }
+    if p.op != 1 && grand.n == 0 {
+        return Err("Elige un campo numérico o usa Recuento.".into());
+    }
+    let heading = |c| {
+        let v = value(m, s, b.top, c);
+        if v.is_empty() { col(c) } else { v }
+    };
+    let mut headings = vec![heading(p.row)];
+    if p.column.is_some() {
+        headings.extend(cols.keys().map(|v| group(v).to_string()))
+    } else {
+        headings.push(format!("{} · {}", OPS[p.op], heading(p.measure)))
+    }
+    let side = p.totals && p.column.is_some();
+    if side {
+        headings.push("Total general".into())
+    }
+    let mut rows = vec![];
+    for (key, items) in groups {
+        let mut numbers: Vec<_> = cols
+            .keys()
+            .map(|c| items.get(c).and_then(|v| v.result(p.op)))
+            .collect();
+        if side {
+            numbers.push(totals[&key].result(p.op))
+        }
+        rows.push((group(&key).to_string(), numbers));
+    }
+    if p.totals {
+        let mut numbers: Vec<_> = cols.values().map(|v| v.result(p.op)).collect();
+        if side {
+            numbers.push(grand.result(p.op))
+        }
+        rows.push(("Total general".to_string(), numbers))
+    }
+    if rows
+        .iter()
+        .any(|(_, v)| v.iter().flatten().any(|n| !n.is_finite()))
+    {
+        return Err("Resultado fuera de rango".into());
+    }
+    Ok(Summary {
+        headings,
+        rows,
+        records,
+    })
+}
+
+fn number(n: f64) -> String {
+    n.to_string().replace('.', ",")
+}
+impl Summary {
+    fn text(&self) -> Res<String> {
+        let mut w = csv::WriterBuilder::new().delimiter(9).from_writer(vec![]);
+        let literal = |s: &String| format!("'{s}");
+        w.write_record(self.headings.iter().map(literal))
+            .map_err(|e| e.to_string())?;
+        for (k, v) in &self.rows {
+            w.write_record(
+                std::iter::once(literal(k))
+                    .chain(v.iter().map(|n| n.map(number).unwrap_or_default())),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        String::from_utf8(w.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    }
+}
+fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
+    let result = summarize(m, &p)?;
+    let text = result.text()?;
+    let h = result.rows.len() as i32 + 1;
+    let w = result.headings.len() as i32;
+    let active = m.get_selected_sheet();
+    if let Some(s) = target {
+        let old = m
+            .settings(s)
+            .and_then(|d| d.pivot.as_ref())
+            .ok_or("No hay resumen en esta hoja")?;
+        if s != active || p.sheet(m)? == s {
+            return Err("Selecciona la hoja del resumen".into());
+        }
+        p.height = old.height;
+        p.width = old.width;
+        for r in 1..=h {
+            for c in 1..=w {
+                if (r > p.height || c > p.width) && !m.get_cell_content(s, r, c)?.is_empty() {
+                    return Err(format!(
+                        "El resumen ocuparía {}. Mueve primero esa celda.",
+                        addr(r, c)
+                    ));
+                }
+            }
+        }
+        if m.get_merged_cells(s)?
+            .iter()
+            .any(|g| g.row <= h.max(p.height) && g.column <= w.max(p.width))
+        {
+            return Err("Separa las celdas combinadas del resumen antes de actualizarlo.".into());
+        }
+    }
+    let mut ops = 0;
+    let applied = (|| -> Res<u32> {
+        if target.is_none() {
+            let names = m.get_worksheets_properties();
+            let title = (1..)
+                .map(|i| format!("Resumen {i}"))
+                .find(|t| !names.iter().any(|v| v.name.eq_ignore_ascii_case(t)))
+                .unwrap();
+            m.new_sheet()?;
+            ops += 1;
+            let s = m.get_selected_sheet();
+            m.rename_sheet(s, &title)?;
+            ops += 1;
+        }
+        let s = m.get_selected_sheet();
+        let a = area(s, 1, 1, h, w);
+        if target.is_some() {
+            m.range_clear_all(&area(s, 1, 1, p.height, p.width))?;
+            ops += 1;
+        }
+        paste(m, s, 1, 1, &text, 9)?;
+        ops += 1;
+        styles::style_table(m, &a, 0, [true, true, true, p.totals])?;
+        ops += 1;
+        if p.op != 1 {
+            m.update_range_style(&area(s, 2, 2, h - 1, w - 1), "num_fmt", "#,##0.00")?;
+            ops += 1;
+        }
+        if target.is_none() || w > p.width {
+            m.set_columns_width(s, if target.is_none() { 1 } else { p.width + 1 }, w, 176.)?;
+            ops += 1;
+        }
+        if target.is_none() {
+            m.set_frozen_rows_count(s, 1)?;
+            ops += 1;
+        }
+        p.width = w;
+        p.height = h;
+        m.settings_mut(s).pivot = Some(p);
+        Ok(s)
+    })();
+    match applied {
+        Ok(s) => {
+            m.record(ops);
+            Ok(s)
+        }
+        Err(e) => {
+            for _ in 0..ops {
+                m.undo()?
+            }
+            m.set_selected_sheet(active)?;
+            Err(e)
+        }
+    }
+}
+
+impl Ui {
+    fn publish_pivot(self: &Rc<Self>, p: Spec, target: Option<u32>) -> Res<()> {
+        let s = publish(&mut self.book.borrow_mut(), p, target)?;
+        self.modified();
+        self.switch(s);
+        self.error("Tabla dinámica   ·   Datos → Actualizar resumen");
+        Ok(())
+    }
+    pub fn refresh_pivot(self: &Rc<Self>) {
+        let s = self.sheet.get();
+        let Some(p) = self.book.borrow().settings(s).and_then(|d| d.pivot.clone()) else {
+            self.error("Selecciona una hoja de tabla dinámica");
+            return;
+        };
+        if let Err(e) = self.publish_pivot(p, Some(s)) {
+            self.alert(&e)
+        }
+    }
+    pub fn pivot_dialog(self: &Rc<Self>) {
+        let active = self.sheet.get();
+        let m = self.book.borrow();
+        let current = m.settings(active).and_then(|d| d.pivot.clone());
+        let target = current.as_ref().map(|_| active);
+        let p = if let Some(p) = current {
+            p
+        } else {
+            let Some(b) = self.table() else { return };
+            if b.left >= b.right || b.right - b.left >= 256 || check(&b.range(active)).is_err() {
+                self.error(
+                    "Selecciona entre 2 y 256 columnas con encabezados y hasta 250.000 celdas.",
+                );
+                return;
+            }
+            Spec::new(&m, active, b)
+        };
+        let Ok(s) = p.sheet(&m) else {
+            self.alert("No se encontró el origen");
+            return;
+        };
+        let b = p.data;
+        let source = &m.get_worksheets_properties()[s as usize].name;
+        let names: Vec<_> = (b.left..=b.right)
+            .map(|c| tools::heading(&m, s, b.top, c))
+            .collect();
+        let end = dim(&m, s).0.max(b.bottom);
+        let (d, body) = tools::dialog(self, "Tabla dinámica");
+        d.set_default_size(1020, 578);
+        d.set_resizable(true);
+        let title = label(&format!(
+            "Origen   ·   {source}   /   {}",
+            styles::range(&b.range(s))
+        ));
+        title.set_xalign(0.);
+        title.add_css_class("heading");
+        body.append(&title);
+        let panel = Row::new(Horizontal, 18);
+        body.append(&panel);
+        let side = Row::new(Vertical, 6);
+        side.set_width_request(246);
+        side.set_hexpand(false);
+        panel.append(&side);
+        let field = |title: &str, empty: Option<&str>, v: Option<i32>| {
+            let l = label(title);
+            l.set_xalign(0.);
+            l.add_css_class("heading");
+            side.append(&l);
+            let items: Vec<_> = empty
+                .into_iter()
+                .chain(names.iter().map(String::as_str))
+                .collect();
+            let dd = tools::dropdown(&items);
+            dd.set_enable_search(items.len() > 10);
+            dd.set_selected(v.map_or(0, |c| (c - b.left) as u32 + u32::from(empty.is_some())));
+            side.append(&dd);
+            dd
+        };
+        let row = field("Filas", None, Some(p.row));
+        let column = field("Columnas", Some("Sin columnas"), p.column);
+        let measure = field("Valores", None, Some(p.measure));
+        let op = tools::dropdown(&OPS);
+        op.set_selected(p.op as u32);
+        side.append(&op);
+        let filter = field("Filtro", Some("Sin filtro"), p.filter.as_ref().map(|v| v.0));
+        let options = tools::dropdown(&[]);
+        options.set_enable_search(true);
+        side.append(&options);
+        let visible = gtk::CheckButton::with_label("Solo filas visibles");
+        visible.set_active(p.visible);
+        side.append(&visible);
+        let totals = gtk::CheckButton::with_label("Totales generales");
+        totals.set_active(p.totals);
+        side.append(&totals);
+        let extend = gtk::CheckButton::with_label(&format!("Ampliar hasta la fila {end}"));
+        extend.set_visible(end > b.bottom);
+        side.append(&extend);
+        let right = Row::new(Vertical, 10);
+        right.set_hexpand(true);
+        panel.append(&right);
+        let status = label("");
+        status.set_xalign(0.);
+        status.add_css_class("heading");
+        right.append(&status);
+        let scroll = gtk::ScrolledWindow::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .min_content_width(315)
+            .build();
+        right.append(&scroll);
+        let note = label(if target.is_some() {
+            "Al actualizar se reemplazan las celdas del resumen."
+        } else {
+            "Se creará una hoja nueva con el resumen."
+        });
+        note.set_xalign(0.);
+        note.add_css_class("dim-label");
+        right.append(&note);
+        drop(m);
+        let choices = Rc::new(RefCell::new(Vec::<String>::new()));
+        let busy = Rc::new(Cell::new(false));
+        let draft = {
+            let row = row.clone();
+            let column = column.clone();
+            let measure = measure.clone();
+            let op = op.clone();
+            let filter = filter.clone();
+            let options = options.clone();
+            let choices = choices.clone();
+            let visible = visible.clone();
+            let totals = totals.clone();
+            let extend = extend.clone();
+            let initial = p.clone();
+            Rc::new(move || {
+                let mut spec = initial.clone();
+                spec.row = b.left + row.selected() as i32;
+                spec.column = column.selected().checked_sub(1).map(|v| b.left + v as i32);
+                spec.measure = b.left + measure.selected() as i32;
+                spec.op = op.selected() as usize;
+                spec.filter = filter.selected().checked_sub(1).and_then(|i| {
+                    choices
+                        .borrow()
+                        .get(options.selected() as usize)
+                        .map(|v| (b.left + i as i32, v.clone()))
+                });
+                spec.totals = totals.is_active();
+                spec.visible = visible.is_active();
+                if extend.is_active() {
+                    spec.data.bottom = end
+                }
+                spec
+            })
+        };
+        let update = {
+            let u = self.clone();
+            let draft = draft.clone();
+            let options = options.clone();
+            let filter = filter.clone();
+            let busy = busy.clone();
+            let extend = extend.clone();
+            Rc::new(move |rebuild: bool| {
+                if busy.replace(true) {
+                    return;
+                }
+                let m = u.book.borrow();
+                if rebuild {
+                    let c = filter.selected();
+                    options.set_visible(c > 0);
+                    if c > 0 {
+                        let field = b.left + c as i32 - 1;
+                        let old = draft().filter.or_else(|| p.filter.clone());
+                        let items: Vec<_> =
+                            (b.top + 1..=if extend.is_active() { end } else { b.bottom })
+                                .map(|r| value(&m, s, r, field))
+                                .collect::<BTreeSet<_>>()
+                                .into_iter()
+                                .collect();
+                        let idx = items
+                            .iter()
+                            .position(|t| old.as_ref().is_some_and(|(k, v)| *k == field && v == t))
+                            .unwrap_or(0);
+                        options.set_model(Some(&gtk::StringList::new(
+                            &items.iter().map(|v| group(v)).collect::<Vec<_>>(),
+                        )));
+                        choices.replace(items);
+                        options.set_selected(idx as u32);
+                    }
+                }
+                let spec = draft();
+                match summarize(&m, &spec) {
+                    Ok(report) => {
+                        status.set_text(&format!(
+                            "Vista previa   ·   {} registros   ·   {} grupos",
+                            report.records,
+                            report.rows.len() - usize::from(spec.totals)
+                        ));
+                        let body = Row::new(Vertical, 18);
+                        body.append(&preview(&report, spec.totals, spec.op));
+                        if spec.totals || spec.column.is_none() {
+                            let title = format!(
+                                "{} de {} por {}",
+                                OPS[spec.op],
+                                value(&m, s, b.top, spec.measure),
+                                value(&m, s, b.top, spec.row)
+                            );
+                            body.append(&comparison(&report, &title, &spec));
+                        }
+                        scroll.set_child(Some(&body));
+                    }
+                    Err(e) => {
+                        status.set_text("Vista previa");
+                        let l = Label::new(Some(&e));
+                        l.set_wrap(true);
+                        scroll.set_child(Some(&l));
+                    }
+                }
+                busy.set(false);
+            })
+        };
+        for dd in [row, column, measure, op, options, filter.clone()] {
+            let rebuild = dd == filter;
+            let weak = Rc::downgrade(&update);
+            dd.connect_selected_notify(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f(rebuild)
+                }
+            });
+        }
+        for t in [totals, visible, extend.clone()] {
+            let rebuild = t == extend;
+            let weak = Rc::downgrade(&update);
+            t.connect_toggled(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f(rebuild)
+                }
+            });
+        }
+        d.connect_map(move |_| update(true));
+        let u = self.clone();
+        tools::apply(
+            &d,
+            &body,
+            if target.is_some() {
+                "Actualizar tabla"
+            } else {
+                "Crear tabla dinámica"
+            },
+            move || u.publish_pivot(draft(), target),
+        );
+    }
+}
+fn comparison(report: &Summary, title: &str, p: &Spec) -> Row {
+    let body = Row::new(Vertical, 9);
+    let mut items: Vec<_> = report
+        .rows
+        .iter()
+        .take(report.rows.len() - usize::from(p.totals))
+        .filter_map(|(key, v)| Some((key, v.last().copied().flatten()?)))
+        .collect();
+    items.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let max = items.iter().map(|(_, n)| n.abs()).fold(0., f64::max);
+    let heading = label(&if items.len() > 6 {
+        format!("{title}   ·   6 mayores")
+    } else {
+        title.into()
+    });
+    heading.add_css_class("heading");
+    heading.set_xalign(0.);
+    body.append(&heading);
+    for (key, n) in items.into_iter().take(6) {
+        let row = Row::new(Horizontal, 12);
+        let l = label(key);
+        l.set_width_chars(13);
+        l.set_max_width_chars(13);
+        l.set_xalign(0.);
+        l.set_tooltip_text(Some(key));
+        row.append(&l);
+        let bar = gtk::ProgressBar::new();
+        bar.set_valign(gtk::Align::Center);
+        bar.set_hexpand(true);
+        if max > 0. {
+            bar.set_fraction(n.abs() / max)
+        }
+        if n < 0. {
+            bar.add_css_class("negative");
+            bar.set_inverted(true);
+        }
+        bar.add_css_class("summary");
+        row.append(&bar);
+        let amount = label(&if p.op == 1 {
+            number(n)
+        } else {
+            format!("{n:.2}").replace('.', ",")
+        });
+        amount.set_width_chars(12);
+        amount.set_max_width_chars(12);
+        amount.set_xalign(1.);
+        row.append(&amount);
+        body.append(&row);
+    }
+    body
+}
+fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_valign(gtk::Align::Start);
+    let cell = |r: i32, c: i32, t: &str, head: bool| {
+        let l = label(t);
+        l.set_tooltip_text(Some(t));
+        l.set_xalign(if c == 0 { 0. } else { 1. });
+        l.set_width_chars(if c == 0 { 12 } else { 8 });
+        l.set_max_width_chars(19);
+        l.set_hexpand(true);
+        l.add_css_class(if head {
+            "pivot-head"
+        } else if r % 2 == 0 {
+            "pivot-band"
+        } else {
+            "pivot-cell"
+        });
+        grid.attach(&l, c, r, 1, 1)
+    };
+    for (i, k) in report.headings.iter().take(16).enumerate() {
+        cell(0, i as i32, k, true)
+    }
+    let n = report.rows.len();
+    for (i, (k, values)) in report.rows.iter().enumerate().take(30) {
+        let head = totals && i == n - 1;
+        let r = i as i32 + 1;
+        cell(r, 0, k, head);
+        for (j, v) in values.iter().take(15).enumerate() {
+            let t = v
+                .map(|x| {
+                    if op == 1 {
+                        number(x)
+                    } else {
+                        format!("{x:.2}").replace('.', ",")
+                    }
+                })
+                .unwrap_or_default();
+            cell(r, j as i32 + 1, &t, head)
+        }
+    }
+    if n > 30 || report.headings.len() > 16 {
+        grid.attach(
+            &label("Vista parcial · La hoja incluirá el resumen completo"),
+            0,
+            31,
+            3,
+            1,
+        )
+    }
+    grid
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn spec(m: &Book) -> Spec {
+        let mut p = Spec::new(m, 0, Block::from(&area(0, 1, 1, 9, 7)));
+        assert_eq!((p.row, p.measure), (2, 6));
+        p.column = Some(3);
+        p
+    }
+    #[test]
+    fn aggregate() {
+        let m = orders().unwrap();
+        let mut p = spec(&m);
+        for (op, total) in [3260., 8., 407.5, 96., 900.].into_iter().enumerate() {
+            p.op = op;
+            let r = summarize(&m, &p).unwrap();
+            assert_eq!(*r.rows.last().unwrap().1.last().unwrap(), Some(total));
+        }
+        p.op = 0;
+        p.filter = Some((7, "Pendiente".into()));
+        assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn refresh_and_undo() {
+        let mut m = overview().unwrap();
+        let p = spec(&m);
+        let s = publish(&mut m, p, None).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "Centro");
+        assert_eq!(value(&m, s, 1, 1), "Zona");
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3260");
+        m.travel(true).unwrap();
+        assert_eq!(m.get_worksheets_properties().len(), 1);
+        m.travel(false).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "Centro");
+        assert!(m.settings(s).unwrap().pivot.is_some());
+        let mut m = decode(&encode(&m).unwrap()).unwrap();
+        let p = m.settings(s).unwrap().pivot.clone().unwrap();
+        m.set_user_input(0, 2, 4, "4").unwrap();
+        m.record(1);
+        m.set_selected_sheet(s).unwrap();
+        publish(&mut m, p.clone(), Some(s)).unwrap();
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3292");
+        m.travel(true).unwrap();
+        assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3260");
+        m.set_user_input(0, 2, 2, "Oeste").unwrap();
+        m.set_user_input(s, 6, 2, "nota").unwrap();
+        assert!(publish(&mut m, p, Some(s)).is_err());
+        assert_eq!(value(&m, s, 6, 2), "nota");
+    }
+
+    #[test]
+    fn source_filter_and_structure() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        m.settings_mut(0)
+            .filter
+            .as_mut()
+            .unwrap()
+            .keep
+            .insert(7, BTreeSet::from(["Pendiente".to_string()]));
+        let report = summarize(&m, &p).unwrap();
+        assert_eq!(report.records, 2);
+        assert_eq!(report.rows.last().unwrap().1.last(), Some(&Some(1350.)));
+        p.visible = false;
+        assert_eq!(summarize(&m, &p).unwrap().records, 8);
+        let s = publish(&mut m, p, None).unwrap();
+        m.set_selected_sheet(0).unwrap();
+        m.restructure(&area(0, 2, 2, 1, 1), false, true).unwrap();
+        m.record(1);
+        let updated = m.settings(s).unwrap().pivot.clone().unwrap();
+        assert_eq!((updated.row, updated.measure), (3, 7));
+        assert_eq!(summarize(&m, &updated).unwrap().records, 8);
+        m.travel(true).unwrap();
+        assert_eq!(m.settings(s).unwrap().pivot.as_ref().unwrap().row, 2);
+    }
+    #[test]
+    fn literals_and_blanks() {
+        let mut m = empty();
+        paste(&mut m, 0, 1, 1, "Grupo\tPrecio\n'=1+1\t1,5\nA\t\nA\t-2", 9).unwrap();
+        let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 4, 2)));
+        p.row = 1;
+        p.measure = 2;
+        p.op = 2;
+        let s = publish(&mut m, p, None).unwrap();
+        assert_eq!(value(&m, s, 2, 1), "=1+1");
+        assert!(
+            matches!(m.get_model().get_cell_value_by_index(s,4,2),Ok(CellValue::Number(n)) if n == -0.25)
+        );
+    }
+}
