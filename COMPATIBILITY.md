@@ -50,7 +50,28 @@ Añade la variable de entorno \`SHEETS_ROUNDTRIP=1\` para guardar y volver a lee
 
 ## Funciones pendientes
 
-AGGREGATE, BAHTTEXT, CALL, CUBEKPIMEMBER, CUBEMEMBER, CUBEMEMBERPROPERTY, CUBERANKEDMEMBER, CUBESET, CUBESETCOUNT, CUBEVALUE, DBCS, DETECTLANGUAGE, ENTITY, EUROCONVERT, FIELDVALUE, FILTERXML, FORMATNUMBER, GETPIVOTDATA, GROUPBY, IMAGE, JIS, PHONETIC, PIVOTBY, REGISTER.ID, RTD, STOCKHISTORY, TRANSLATE, WEBSERVICE
+Hay **28 nombres ausentes** y **4 reconocidos sin cálculo**. Los otros 492 nombres del índice requieren validación por escenario. Por ejemplo, `SHEETS()` admite contar hojas, pero el motor todavía no admite el argumento de referencia de `SHEETS(A1)`.
+
+### Nombres ausentes por área de trabajo
+
+| Área | Cantidad | Funciones | Qué falta comprobar o implementar |
+|---|---:|---|---|
+| Agregación | 1 | AGGREGATE | Las 19 operaciones, filas ocultas, errores y subtotales anidados |
+| Agrupaciones | 2 | GROUPBY, PIVOTBY | Claves, agregadores, filtros, orden, totales y matrices de salida |
+| Tablas dinámicas | 1 | GETPIVOTDATA | Resolver el informe por celda, campos, elementos y totales |
+| Conversión local | 2 | EUROCONVERT, BAHTTEXT | Tipos fijos de conversión, redondeo y escritura de importes en tailandés |
+| Escritura y fonética | 3 | DBCS, JIS, PHONETIC | Conversión de ancho según idioma y lectura de anotaciones fonéticas del libro |
+| XML | 1 | FILTERXML | Consultas XPath sobre XML local |
+| Valores enriquecidos | 3 | ENTITY, FIELDVALUE, FORMATNUMBER | Conservar campos y formato junto al valor que se usa en operaciones |
+| Imágenes y servicios | 5 | IMAGE, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE | Definir proveedores, permisos, caché y comportamiento sin conexión |
+| Cubos OLAP | 7 | CUBEKPIMEMBER, CUBEMEMBER, CUBEMEMBERPROPERTY, CUBERANKEDMEMBER, CUBESET, CUBESETCOUNT, CUBEVALUE | Conexión al modelo, medidas, conjuntos y miembros |
+| Integraciones de escritorio | 3 | CALL, REGISTER.ID, RTD | Evaluar la compatibilidad de complementos y servidores externos por plataforma |
+
+### Nombres reconocidos sin cálculo
+
+`FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY` y `FORECAST.ETS.STAT` se traducen a la familia `PRONOSTICO.ETS`. Las cuatro rutas devuelven incondicionalmente el [error de función sin implementar](vendor/ironcalc_base/src/functions/statistical/forecast.rs). La prueba `cargo test --locked formulas::forecast_ets_catalog_limit` reproduce este límite. El pronóstico lineal utiliza otra ruta.
+
+Las 14 muestras públicas anteriores no contienen llamadas directas a estas 32 funciones en las fórmulas XML revisadas. Sus resultados no miden la cobertura de este grupo.
 
 ## Índice de funciones del motor
 

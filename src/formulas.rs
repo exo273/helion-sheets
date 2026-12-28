@@ -157,3 +157,30 @@ fn excel_edge_cases() {
         .unwrap();
     assert_eq!(value(&m, 0, 2, 6), "5");
 }
+
+#[test]
+fn forecast_ets_catalog_limit() {
+    // Update COMPATIBILITY.md when the engine starts evaluating these names.
+    let mut m = empty();
+    for row in 1..=4 {
+        m.set_user_input(0, row, 1, &row.to_string()).unwrap();
+        m.set_user_input(0, row, 2, &(row * 10).to_string())
+            .unwrap();
+    }
+    let unsupported = &get_language("es").unwrap().errors.nimpl;
+    for (row, input) in [
+        "=FORECAST.ETS(5,B1:B4,A1:A4)",
+        "=FORECAST.ETS.CONFINT(5,B1:B4,A1:A4)",
+        "=FORECAST.ETS.SEASONALITY(B1:B4,A1:A4)",
+        "=FORECAST.ETS.STAT(B1:B4,A1:A4,1)",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let row = row as i32 + 1;
+        let formula = translate(&m, 0, (row, 3), input);
+        assert!(formula.starts_with("=PRONOSTICO.ETS"), "{formula}");
+        m.set_user_input(0, row, 3, &formula).unwrap();
+        assert_eq!(&value(&m, 0, row, 3), unsupported, "{formula}");
+    }
+}
