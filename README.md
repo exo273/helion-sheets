@@ -172,8 +172,8 @@ El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp
 Se necesita Rust con edición 2024, pkg-config, GTK 4.14+, libadwaita 1.5+, Pango, Cairo y libsoup 3. Git debe tener acceso al repositorio privado de Helion Core.
 
 ```sh
-git clone https://github.com/exo273/helion-sheets-history.git
-cd helion-sheets-history
+git clone https://github.com/exo273/helion-sheets.git
+cd helion-sheets
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
 cargo test --locked
 cargo build --release --locked
