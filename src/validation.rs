@@ -7,7 +7,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn xml(s: &str) -> String {
+pub(crate) fn xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -109,6 +109,13 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
             text.insert_str(pos, &rules)
         }
     }
+    if !d.charts.is_empty() {
+        let pos = text
+            .rfind("<extLst")
+            .or_else(|| text.rfind("</worksheet>"))
+            .unwrap_or(text.len());
+        text.insert_str(pos, r#"<drawing r:id="rHelionDrawing"/>"#);
+    }
     text
 }
 pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
@@ -118,10 +125,29 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     }
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     let mut dest = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut extra = drawing::Parts::build(m);
     for i in 0..src.len() {
         let mut f = src.by_index(i).map_err(err)?;
         let name = f.name().map_err(err)?.into_owned();
-        if let Some(s) = name
+        if name == "[Content_Types].xml" && !extra.types.is_empty() {
+            let mut t = String::new();
+            f.read_to_string(&mut t).map_err(err)?;
+            dest.start_file(name, SimpleFileOptions::default())
+                .map_err(err)?;
+            dest.write_all(
+                t.replace("</Types>", &format!("{}</Types>", extra.types))
+                    .as_bytes(),
+            )
+            .map_err(err)?;
+        } else if let Some(link) = extra.files.remove(&name) {
+            let mut t = String::new();
+            f.read_to_string(&mut t).map_err(err)?;
+            dest.start_file(name, SimpleFileOptions::default())
+                .map_err(err)?;
+            let rel = link.split_once('>').ok_or("Relación no válida")?.1;
+            dest.write_all(t.replace("</Relationships>", rel).as_bytes())
+                .map_err(err)?;
+        } else if let Some(s) = name
             .strip_prefix("xl/worksheets/sheet")
             .and_then(|s| s.strip_suffix(".xml"))
             .and_then(|v| v.parse::<u32>().ok())
@@ -136,6 +162,11 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
         } else {
             dest.raw_copy_file(f).map_err(err)?
         }
+    }
+    for (name, xml) in extra.files {
+        dest.start_file(name, SimpleFileOptions::default())
+            .map_err(err)?;
+        dest.write_all(xml.as_bytes()).map_err(err)?;
     }
     Ok(dest.finish().map_err(err)?.into_inner())
 }
@@ -267,6 +298,9 @@ pub fn read(m: &mut Book, bytes: &[u8]) -> Res<()> {
             format!("xl/{path}")
         };
         let t = read(&path)?;
+        if t.contains("drawing") {
+            drawing::read(m, i as u32, &path, &t, &mut read)
+        }
         if t.contains("dataValidation") || t.contains("autoFilter") {
             parse_sheet(m, i as u32, &t)?
         }

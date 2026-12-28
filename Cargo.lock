@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "helion-sheets"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cairo-rs",
  "csv",
@@ -627,6 +627,7 @@ dependencies = [
  "libadwaita",
  "pangocairo",
  "roxmltree",
+ "serde",
  "serde_json",
  "zip",
 ]

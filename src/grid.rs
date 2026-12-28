@@ -30,7 +30,7 @@ fn axis(
     }
     v
 }
-fn color(cr: &Context, s: &str) {
+pub(crate) fn color(cr: &Context, s: &str) {
     let n = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
     cr.set_source_rgb(
         ((n >> 16) & 255) as f64 / 255.,
@@ -78,19 +78,30 @@ impl Ui {
         );
         (cols, rows)
     }
-    pub fn reveal(&self, (r, c): Pos) {
+    pub fn reveal(&self, pos: Pos) {
+        self.reveal_area(pos, 0., 0.)
+    }
+    pub fn reveal_chart(&self, pos: Pos) {
+        self.reveal_area(
+            pos,
+            charts::W * self.zoom.get() + 12.,
+            charts::H * self.zoom.get() + 12.,
+        )
+    }
+    fn reveal_area(&self, (r, c): Pos, width: f64, height: f64) {
         if self.grid.width() == 0 || self.grid.height() == 0 {
             return;
         }
         let (cols, rows) = self.axes();
         let m = self.book.borrow();
         let s = self.sheet.get();
-        for (n, v, adj, size, fixed) in [
+        for (n, v, adj, size, extent, fixed) in [
             (
                 c,
                 cols,
                 &self.h,
                 self.grid.width(),
+                width,
                 m.get_frozen_columns_count(s).unwrap_or(0),
             ),
             (
@@ -98,14 +109,19 @@ impl Ui {
                 rows,
                 &self.v,
                 self.grid.height(),
+                height,
                 m.get_frozen_rows_count(s).unwrap_or(0),
             ),
         ] {
-            if n <= fixed || v.iter().any(|(i, x, w)| *i == n && x + w <= size as f64) {
+            if n <= fixed
+                || v.iter().any(|(i, x, w)| {
+                    *i == n && x + if extent > 0. { extent } else { *w } <= size as f64
+                })
+            {
                 continue;
             }
             let start = adj.value() as i32 + fixed;
-            let top = if n < start {
+            let top = if n < start || extent > 0. {
                 n
             } else {
                 let last = v.iter().rev().find(|a| a.0 > fixed).map_or(start, |a| a.0);
@@ -142,6 +158,62 @@ impl Ui {
             return false;
         }
         true
+    }
+    fn chart_rects(&self, cols: &Axis, rows: &Axis) -> Vec<(usize, f64, f64)> {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let z = self.zoom.get();
+        let mut out = vec![];
+        if let Some(d) = m.settings(s) {
+            for (i, ch) in d.charts.iter().enumerate() {
+                let axis =
+                    |v: &Axis, n: i32, limit: f64, get: &dyn Fn(i32) -> f64| -> Option<f64> {
+                        if let Some(item) = v.iter().find(|p| p.0 == n) {
+                            return Some(item.1);
+                        }
+                        let next = v.iter().find(|p| p.0 > n)?;
+                        let mut pos = next.1;
+                        for p in (n..next.0).rev().take(1024) {
+                            pos -= (get(p) * z).round();
+                            if pos + limit * z < 0. {
+                                return None;
+                            }
+                            if p == n {
+                                return Some(pos);
+                            }
+                        }
+                        None
+                    };
+                if let (Some(x), Some(y)) = (
+                    axis(cols, ch.anchor.1, charts::W, &|c| {
+                        m.get_column_width(s, c).unwrap_or(90.)
+                    }),
+                    axis(rows, ch.anchor.0, charts::H, &|r| {
+                        if m.hidden.contains(&r) {
+                            0.
+                        } else {
+                            m.get_row_height(s, r).unwrap_or(25.)
+                        }
+                    }),
+                ) {
+                    out.push((i, x + 6., y + 6.))
+                }
+            }
+        }
+        out
+    }
+    fn chart_at(&self, x: f64, y: f64) -> Option<(usize, f64, f64)> {
+        if x < X || y < Y {
+            return None;
+        }
+        let (cols, rows) = self.axes();
+        let z = self.zoom.get();
+        self.chart_rects(&cols, &rows)
+            .into_iter()
+            .rev()
+            .find(|(_, a, b)| {
+                x >= *a && y >= *b && x < *a + charts::W * z && y < *b + charts::H * z
+            })
     }
     pub(crate) fn hit(&self, x: f64, y: f64) -> Pos {
         let (cols, rows) = self.axes();
@@ -260,13 +332,38 @@ impl Ui {
                         .map(|v| v.2)
                         .sum();
                 }
-                let st = m
-                    .get_model()
-                    .get_style_for_cell(s, r, c)
-                    .unwrap_or_default();
+                let Ok(ext) = m.get_model().get_extended_style_for_cell(s, r, c) else {
+                    continue;
+                };
+                let st = ext.style;
                 let bg = ink(&m, &st.fill.color, paper);
                 color(cr, &bg);
                 rect(cr, x, y, width, height);
+                if let Some(bar) = &ext.data_bar {
+                    let start = bar.axis_position;
+                    let end = bar.value;
+                    let tone = ink(
+                        &m,
+                        if start > end {
+                            &bar.negative_color
+                        } else {
+                            &bar.positive_color
+                        },
+                        accent,
+                    );
+                    crate::styles::bar(
+                        cr,
+                        (
+                            x + 3. + (width - 6.) * start.min(end),
+                            y + 3.,
+                            (width - 6.) * (start - end).abs(),
+                            height - 6.,
+                        ),
+                        &tone,
+                        bar.is_gradient,
+                        start > end,
+                    );
+                }
                 if self.gridlines.get() {
                     color(cr, lines);
                     rect(cr, x + width - 1., y, 1., height);
@@ -310,13 +407,23 @@ impl Ui {
                     width -= 20.;
                 }
                 let t = value(&m, s, r, c);
-                if t.is_empty() {
+                if t.is_empty() || ext.data_bar.as_ref().is_some_and(|b| !b.show_value) {
                     continue;
                 }
                 let f = &st.font;
                 let mut fc = ink(&m, &f.color, fg);
                 if dark && bg == paper && fc.eq_ignore_ascii_case("#000000") {
                     fc = fg.into()
+                }
+                if !m.get_model().workbook.worksheets[s as usize]
+                    .conditional_formatting
+                    .is_empty()
+                    && bg != paper
+                    && m.get_model()
+                        .get_style_for_cell(s, r, c)
+                        .is_ok_and(|v| v.fill != st.fill)
+                {
+                    fc = crate::styles::contrast(&bg).into();
                 }
                 color(cr, &fc);
                 let align = match st.alignment.as_ref().map(|a| &a.horizontal) {
@@ -398,6 +505,33 @@ impl Ui {
             rect(cr, 0., y + h - 1., self.grid.width() as f64, 1.)
         }
         self.guides(cr, &cols, &rows, accent);
+        if let Some(d) = m.settings(s)
+            && !d.charts.is_empty()
+        {
+            let _ = cr.save();
+            cr.rectangle(
+                X,
+                Y,
+                self.grid.width() as f64 - X,
+                self.grid.height() as f64 - Y,
+            );
+            cr.clip();
+            for (i, mut x, mut y) in self.chart_rects(&cols, &rows) {
+                if let Gesture::Move { index, dx, dy, .. } = *self.gesture.borrow()
+                    && index == i
+                {
+                    x += dx;
+                    y += dy
+                }
+                let ch = &d.charts[i];
+                let _ = cr.save();
+                cr.translate(x, y);
+                cr.scale(z, z);
+                charts::render(cr, ch, &ch.points(&m, s, true));
+                let _ = cr.restore();
+            }
+            let _ = cr.restore();
+        }
     }
     pub fn wire(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);

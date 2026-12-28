@@ -10,12 +10,12 @@ fn stack() -> Row {
     b.set_margin_bottom(14);
     b
 }
-fn dropdown(items: &[&str]) -> gtk::DropDown {
+pub(crate) fn dropdown(items: &[&str]) -> gtk::DropDown {
     let d = gtk::DropDown::from_strings(items);
     d.set_hexpand(true);
     d
 }
-fn dialog(u: &Ui, title: &str) -> (gtk::Window, Row) {
+pub(crate) fn dialog(u: &Ui, title: &str) -> (gtk::Window, Row) {
     let b = stack();
     let d = gtk::Window::builder()
         .title(title)
@@ -27,7 +27,7 @@ fn dialog(u: &Ui, title: &str) -> (gtk::Window, Row) {
         .build();
     (d, b)
 }
-fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<()> + 'static) {
+pub(crate) fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<()> + 'static) {
     let error = label("");
     error.add_css_class("error");
     error.set_visible(false);
@@ -49,7 +49,7 @@ fn apply(d: &gtk::Window, b: &Row, title: &str, f: impl Fn() -> Res<()> + 'stati
     });
     d.present()
 }
-fn heading(m: &Book, s: u32, r: i32, c: i32) -> String {
+pub(crate) fn heading(m: &Book, s: u32, r: i32, c: i32) -> String {
     let t = value(m, s, r, c);
     let short: String = t.chars().take(20).collect();
     if short.is_empty() {
@@ -111,7 +111,7 @@ impl Ui {
         self.h.set_value(1.);
         self.v.set_value(1.);
     }
-    fn table(&self) -> Option<Block> {
+    pub(crate) fn table(&self) -> Option<Block> {
         let a = self.area();
         let m = self.book.borrow();
         let (r, c) = dim(&m, a.sheet);
