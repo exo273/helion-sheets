@@ -1,7 +1,7 @@
 [package]
 name="helion-sheets"
 edition="2024"
-version="1.0.0-rc.1"
+version="1.0.0-rc.2"
 
 [dependencies]
 helion-core={git="https://github.com/exo273/helion-core.git",rev="938af966dbb1cd9692456c33303ecab2ab849d2c"}
@@ -25,3 +25,6 @@ debug=0
 opt-level=2
 [profile.dev.package.ironcalc]
 opt-level=2
+
+[patch.crates-io]
+ironcalc_base={path="vendor/ironcalc_base"}
