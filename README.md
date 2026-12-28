@@ -1,4 +1,7 @@
-# Helion Sheets
+<div align="center">
+  <img src="helion-sheets.svg" width="88" alt="">
+  <h1>Helion Sheets</h1>
+</div>
 
 Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita. Comparte la cinta compacta de [Docs](https://github.com/exo273/helion-docs) y [Slides](https://github.com/exo273/helion-slides). [Helion Core](https://github.com/exo273/helion-core) aporta el panel de agentes, MCP y Nextcloud.
 
@@ -169,8 +172,8 @@ El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp
 Se necesita Rust con edición 2024, pkg-config, GTK 4.14+, libadwaita 1.5+, Pango, Cairo y libsoup 3. Git debe tener acceso al repositorio privado de Helion Core.
 
 ```sh
-git clone https://github.com/exo273/helion-sheets.git
-cd helion-sheets
+git clone https://github.com/exo273/helion-sheets-history.git
+cd helion-sheets-history
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
 cargo test --locked
 cargo build --release --locked
@@ -180,3 +183,7 @@ cargo build --release --locked
 El instalador coloca el ejecutable en `~/.local/bin`, registra el lanzador y los iconos del usuario e instala un presupuesto de ejemplo. Para probar la interfaz en una sesión gráfica aislada, ejecuta `cargo test --locked editor_smoke -- --ignored`.
 
 Consulta la [hoja de ruta](ROADMAP.md).
+
+## Recursos del proyecto
+
+[Logo](helion-sheets.svg) · [Icono tipo sticker](helion-sheets-sticker.svg) · [Convenciones de commits](CONTRIBUTING.md)
