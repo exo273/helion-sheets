@@ -115,10 +115,11 @@ impl<'a> Model<'a> {
                 CalcResult::Number(value) => {
                     f(value);
                 }
-                CalcResult::Boolean(value) if !matches!(arg, Node::ReferenceKind { .. }) => {
+                CalcResult::Boolean(value) => {
                     f(if value { 1.0 } else { 0.0 });
                 }
-                CalcResult::String(value) if !matches!(arg, Node::ReferenceKind { .. }) => {
+                CalcResult::String(_) if matches!(arg, Node::ReferenceKind { .. }) => f(0.),
+                CalcResult::String(value) => {
                     if let Some(parsed) = self.cast_number(&value) {
                         f(parsed);
                     } else {
@@ -474,7 +475,7 @@ impl<'a> Model<'a> {
         }
 
         for arg in args {
-            match self.evaluate_node_in_context(arg, cell) {
+            match self.statistical_arg(arg, cell) {
                 CalcResult::Number(value) => {
                     accumulate(&mut values, &mut sum, &mut count, value);
                 }
@@ -548,7 +549,7 @@ impl<'a> Model<'a> {
 
         if count == 0 {
             return CalcResult::new_error(
-                Error::DIV,
+                Error::NUM,
                 cell,
                 "AVEDEV with no numeric data".to_string(),
             );
@@ -654,15 +655,7 @@ impl<'a> Model<'a> {
         }) {
             return e;
         }
-        if let Some(mina) = mina {
-            CalcResult::Number(mina)
-        } else {
-            CalcResult::Error {
-                error: Error::VALUE,
-                origin: cell,
-                message: "No numeric values for MINA".to_string(),
-            }
-        }
+        CalcResult::Number(mina.unwrap_or(0.0))
     }
 
     pub(crate) fn fn_maxa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -679,15 +672,7 @@ impl<'a> Model<'a> {
         }) {
             return e;
         }
-        if let Some(maxa) = maxa {
-            CalcResult::Number(maxa)
-        } else {
-            CalcResult::Error {
-                error: Error::VALUE,
-                origin: cell,
-                message: "No numeric values for MAXA".to_string(),
-            }
-        }
+        CalcResult::Number(maxa.unwrap_or(0.0))
     }
 
     pub(crate) fn fn_skew(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {

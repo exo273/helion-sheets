@@ -233,9 +233,11 @@ impl<'a> Model<'a> {
                         left: result_left,
                         right: result_right,
                     } => {
-                        if result_right.row - result_left.row != right.row - left.row
-                            || result_right.column - result_left.column
-                                != right.column - left.column
+                        if (is_row_vector
+                            && result_right.row - result_left.row != right.row - left.row)
+                            || (!is_row_vector
+                                && result_right.column - result_left.column
+                                    != right.column - left.column)
                         {
                             return CalcResult::Error {
                                 error: Error::VALUE,
@@ -243,6 +245,28 @@ impl<'a> Model<'a> {
                                 message: "Arrays must be of the same size".to_string(),
                             };
                         }
+                        // Match on one axis, spill the full slice on the other.
+                        let read = |model: &mut Self, row, column| {
+                            let start = CellReferenceIndex {
+                                sheet: result_left.sheet,
+                                row,
+                                column,
+                            };
+                            let end = CellReferenceIndex {
+                                sheet: start.sheet,
+                                row: if is_row_vector { row } else { result_right.row },
+                                column: if is_row_vector {
+                                    result_right.column
+                                } else {
+                                    column
+                                },
+                            };
+                            if start.row == end.row && start.column == end.column {
+                                model.evaluate_cell(start)
+                            } else {
+                                CalcResult::Array(model.evaluate_range(start, end))
+                            }
+                        };
                         let mut row2 = right.row;
                         let row1 = left.row;
                         let mut column2 = right.column;
@@ -276,11 +300,11 @@ impl<'a> Model<'a> {
                                             if is_row_vector { index as i32 } else { 0 };
                                         let column_index =
                                             if is_row_vector { 0 } else { index as i32 };
-                                        self.evaluate_cell(CellReferenceIndex {
-                                            sheet: result_left.sheet,
-                                            row: result_left.row + row_index,
-                                            column: result_left.column + column_index,
-                                        })
+                                        read(
+                                            self,
+                                            result_left.row + row_index,
+                                            result_left.column + column_index,
+                                        )
                                     }
                                     None => if_not_found,
                                 }
@@ -325,22 +349,14 @@ impl<'a> Model<'a> {
                                                     + if is_row_vector { 0 } else { l },
                                             });
                                             if compare_values(&value, &lookup_value) == 0 {
-                                                self.evaluate_cell(CellReferenceIndex {
-                                                    sheet: result_left.sheet,
-                                                    row,
-                                                    column,
-                                                })
+                                                read(self, row, column)
                                             } else {
                                                 if_not_found
                                             }
                                         } else if match_mode == MatchMode::ExactMatchSmaller
                                             || match_mode == MatchMode::ExactMatchLarger
                                         {
-                                            self.evaluate_cell(CellReferenceIndex {
-                                                sheet: result_left.sheet,
-                                                row,
-                                                column,
-                                            })
+                                            read(self, row, column)
                                         } else {
                                             CalcResult::Error {
                                                 error: Error::VALUE,

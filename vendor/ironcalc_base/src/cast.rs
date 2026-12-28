@@ -249,6 +249,19 @@ impl<'a> Model<'a> {
         }
     }
 
+    // Excel counts directly supplied boolean and numeric text literals,
+    // but ignores these same values inside referenced cells and ranges.
+    pub(crate) fn statistical_arg(&mut self, arg: &Node, cell: CellReferenceIndex) -> CalcResult {
+        if matches!(arg, Node::StringKind(_) | Node::BooleanKind(_)) {
+            match self.get_number(arg, cell) {
+                Ok(n) => CalcResult::Number(n),
+                Err(e) => e,
+            }
+        } else {
+            self.evaluate_node_in_context(arg, cell)
+        }
+    }
+
     pub(crate) fn get_number(
         &mut self,
         node: &Node,

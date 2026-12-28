@@ -544,7 +544,13 @@ static LANGUAGES: OnceLock<HashMap<String, Language>> = OnceLock::new();
 #[allow(clippy::expect_used)]
 fn get_languages() -> &'static HashMap<String, Language> {
     LANGUAGES.get_or_init(|| {
-        bitcode::decode(include_bytes!("language.bin")).expect("Failed parsing language file")
+        let mut all: HashMap<String, Language> =
+            bitcode::decode(include_bytes!("language.bin")).expect("Failed parsing language file");
+        if let Some(es) = all.get_mut("es") {
+            // VNA.NO.PER is XNPV, never RECEIVED.
+            es.functions.received = "CANTIDAD.RECIBIDA".into();
+        }
+        all
     })
 }
 

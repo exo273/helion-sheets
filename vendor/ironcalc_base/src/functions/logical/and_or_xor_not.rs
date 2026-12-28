@@ -125,8 +125,9 @@ impl<'a> Model<'a> {
                 // comes from a reference, in which case it is always ignored regardless of its value.
                 CalcResult::String(..) => {
                     if !matches!(arg, Node::ReferenceKind { .. }) {
-                        if let Ok(f) = self.get_boolean(arg, cell) {
-                            result = Some(fold_fn(result, f));
+                        match self.get_boolean(arg, cell) {
+                            Ok(f) => result = Some(fold_fn(result, f)),
+                            Err(e) => return e,
                         }
                     }
                 }

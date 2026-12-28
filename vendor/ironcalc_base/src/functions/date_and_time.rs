@@ -149,14 +149,33 @@ macro_rules! date_part_fn {
             // Convert the serial number to a NaiveDate and return the requested
             // component. Broadcasts element-wise over ranges/arrays. Uses the free
             // function from_excel_date to avoid borrowing self in the closure.
-            self.apply_number_unary(
-                &args[0],
-                cell,
-                |f| match from_excel_date(f.floor() as i64) {
+            self.apply_number_unary(&args[0], cell, |f| {
+                let n = f.floor() as i64;
+                // Excel reserves serial 60 for the fictitious 29 February 1900.
+                if n == 0 || n == 60 {
+                    return Ok(match stringify!($method) {
+                        "year" => 1900.,
+                        "month" => {
+                            if n == 0 {
+                                1.
+                            } else {
+                                2.
+                            }
+                        }
+                        _ => {
+                            if n == 0 {
+                                0.
+                            } else {
+                                29.
+                            }
+                        }
+                    });
+                }
+                match from_excel_date(if (1..60).contains(&n) { n + 1 } else { n }) {
                     Ok(date) => Ok(date.$method() as f64),
                     Err(_) => Err(Error::NUM),
-                },
-            )
+                }
+            })
         }
     };
 }
@@ -877,6 +896,16 @@ impl<'a> Model<'a> {
             // offset from 1900, e.g. DATE(100, 1, 1) is 2000-01-01
             if year < 1900 {
                 year += 1900;
+            }
+            let month = month_f.floor() as i32;
+            let day = day_f.floor() as i32;
+            let offset = (i64::from(year) - 1900) * 12 + i64::from(month) - 1;
+            if (0..2).contains(&offset) {
+                let serial = i64::from(day) + 31 * offset;
+                if !(0..=2958465).contains(&serial) {
+                    return ArrayNode::Error(Error::NUM);
+                }
+                return ArrayNode::Number(serial as f64);
             }
             match permissive_date_to_serial_number(
                 day_f.floor() as i32,

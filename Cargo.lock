@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "helion-sheets"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "cairo-rs",
  "calamine",
@@ -764,8 +764,6 @@ dependencies = [
 [[package]]
 name = "ironcalc"
 version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aabf0987c9f8e941476a7bfd2564496ca9f97bbf25a7165f7d499895b35fff0c"
 dependencies = [
  "bitcode",
  "chrono",

@@ -67,7 +67,13 @@ fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
         ArrayNode::Number(v) => Ok(*v),
         ArrayNode::Empty => Ok(0.0),
         ArrayNode::Error(e) => Err(e.clone()),
-        ArrayNode::Boolean(_) | ArrayNode::String(_) => Err(Error::VALUE),
+        ArrayNode::Boolean(b) => Ok(if *b { 1. } else { 0. }),
+        ArrayNode::String(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .ok_or(Error::VALUE),
     }
 }
 
@@ -1181,6 +1187,13 @@ impl<'a> Model<'a> {
                 if let Ok((value, _)) = parse_formatted_number(&text, &currencies, self.locale) {
                     return CalcResult::Number(value);
                 };
+                // A plain decimal from an invariant formula can still be valid
+                // when it is not a localized number. Prefer the locale above.
+                if let Ok(v) = text.trim().parse::<f64>() {
+                    if v.is_finite() {
+                        return CalcResult::Number(v);
+                    }
+                }
                 CalcResult::Error {
                     error: Error::VALUE,
                     origin: cell,

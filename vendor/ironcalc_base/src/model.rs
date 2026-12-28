@@ -598,7 +598,7 @@ impl<'a> Model<'a> {
     /// Translates an internally-stored (English) formula into the active
     /// language and locale for display to the user. Any leading `=` is
     /// preserved. If the formula fails to parse it is returned unchanged.
-    pub(crate) fn internal_formula_to_display(
+    pub fn internal_formula_to_display(
         &self,
         formula: &str,
         context: &CellReferenceRC,

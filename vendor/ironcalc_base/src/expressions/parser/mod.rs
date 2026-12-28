@@ -337,6 +337,51 @@ impl<'a> Parser<'a> {
         self.defined_names = defined_names;
     }
 
+    /// Expand a single Excel 3-D aggregate into explicit sheet arguments
+    /// before importing the A1 formula. The sheet set is fixed at import.
+    pub fn expand_sheet_span(&self, formula: &str) -> Option<String> {
+        let (op, body) = formula.strip_suffix(')')?.split_once('(')?;
+        if !matches!(
+            op.to_ascii_uppercase().as_str(),
+            "SUM" | "AVERAGE" | "COUNT" | "COUNTA" | "MIN" | "MAX" | "PRODUCT"
+        ) {
+            return None;
+        }
+        let (span, range) = body.rsplit_once('!')?;
+        let (first, last) = span.split_once(':')?;
+        let name = |v: &str| v.trim_matches('\'').replace("''", "'").to_lowercase();
+        let start = self
+            .worksheets
+            .iter()
+            .position(|w| w.to_lowercase() == name(first))?;
+        let end = self
+            .worksheets
+            .iter()
+            .position(|w| w.to_lowercase() == name(last))?;
+        if end.abs_diff(start) >= 255 {
+            return None;
+        }
+        let mut parts = range.split(':');
+        for addr in parts.by_ref() {
+            let a = addr.replace('$', "");
+            let split = a.find(|c: char| c.is_ascii_digit())?;
+            if !(1..=3).contains(&split)
+                || !a[..split].bytes().all(|c| c.is_ascii_alphabetic())
+                || !a[split..].bytes().all(|c| c.is_ascii_digit())
+            {
+                return None;
+            }
+        }
+        if range.len() > 25 || range.matches(':').count() > 1 {
+            return None;
+        }
+        let refs = self.worksheets[start.min(end)..=start.max(end)]
+            .iter()
+            .map(|n| format!("'{}'!{range}", n.replace('\'', "''")))
+            .collect::<Vec<_>>();
+        Some(format!("{op}({})", refs.join(",")))
+    }
+
     pub fn parse(&mut self, formula: &str, context: &CellReferenceRC) -> Node {
         self.lexer.set_formula(formula);
         self.context = context.clone();

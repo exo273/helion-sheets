@@ -30,6 +30,14 @@ impl<'a> Model<'a> {
                     }
                 },
                 CalcResult::Number(n) => values.push(n),
+                CalcResult::String(_) => {
+                    return Err(CalcResult::new_error(
+                        Error::VALUE,
+                        cell,
+                        "Expected numeric mode argument".into(),
+                    ))
+                }
+                e @ CalcResult::Error { .. } => return Err(e),
                 CalcResult::EmptyCell | CalcResult::EmptyArg => {}
                 _ => {}
             }

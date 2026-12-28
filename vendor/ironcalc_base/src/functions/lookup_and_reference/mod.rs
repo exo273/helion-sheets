@@ -603,7 +603,21 @@ impl<'a> Model<'a> {
             };
         }
         // We look for `lookup_value` in the first column of the table
-        let search_vector = table.first_column(self, cell);
+        // An exact lookup cannot distinguish successive empty rows after the
+        // last used row. Keep one for keys that match an empty cell.
+        let search_vector = match &table {
+            LookupTable::Range { left, right } if !is_sorted && right.row == LAST_ROW => {
+                let last = self.workbook.worksheets[left.sheet as usize]
+                    .sheet_data
+                    .rows()
+                    .into_iter()
+                    .max()
+                    .unwrap_or(0);
+                let count = (last - left.row + 2).clamp(1, table.rows());
+                (0..count).map(|r| table.get(self, r, 0, cell)).collect()
+            }
+            _ => table.first_column(self, cell),
+        };
         match lookup_index(&lookup_value, &search_vector, is_sorted) {
             Some(row) => table.get(self, row as i32, column_index - 1, cell),
             None => CalcResult::Error {
@@ -998,45 +1012,22 @@ impl<'a> Model<'a> {
         };
         let row_start = reference.left.row + rows;
         let column_start = reference.left.column + cols;
-        let width;
-        let height;
-        if l == 4 {
-            height = match self.get_number(&args[3], cell) {
-                Ok(c) => {
-                    if c < 1.0 {
-                        c.ceil() as i32 - 1
-                    } else {
-                        c.floor() as i32 - 1
-                    }
-                }
-                Err(s) => return s,
-            };
-            width = reference.right.column - reference.left.column;
-        } else if l == 5 {
-            height = match self.get_number(&args[3], cell) {
-                Ok(c) => {
-                    if c < 1.0 {
-                        c.ceil() as i32 - 1
-                    } else {
-                        c.floor() as i32 - 1
-                    }
-                }
-                Err(s) => return s,
-            };
-            width = match self.get_number(&args[4], cell) {
-                Ok(c) => {
-                    if c < 1.0 {
-                        c.ceil() as i32 - 1
-                    } else {
-                        c.floor() as i32 - 1
-                    }
-                }
-                Err(s) => return s,
-            };
-        } else {
-            width = reference.right.column - reference.left.column;
-            height = reference.right.row - reference.left.row;
-        }
+        let mut extent = |index: usize, default: i32| -> Result<i32, CalcResult> {
+            match args.get(index) {
+                None | Some(Node::EmptyArgKind) => Ok(default),
+                Some(arg) => self
+                    .get_number(arg, cell)
+                    .map(|v| (v.trunc() as i32).saturating_sub(1)),
+            }
+        };
+        let height = match extent(3, reference.right.row - reference.left.row) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let width = match extent(4, reference.right.column - reference.left.column) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
         // This is what Excel does
         if width == -1 || height == -1 {
             return CalcResult::Error {

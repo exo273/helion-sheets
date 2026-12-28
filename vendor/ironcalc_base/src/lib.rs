@@ -54,6 +54,7 @@ mod constants;
 mod cut_paste;
 mod evaluation;
 mod functions;
+pub use functions::Function;
 mod implicit_intersection;
 pub mod links;
 mod merged_cells;

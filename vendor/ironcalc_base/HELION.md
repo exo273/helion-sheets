@@ -5,3 +5,5 @@ Source from [crates.io](https://crates.io/crates/ironcalc_base/0.9.1), with the 
 Helion uses the lower midpoint for approximate text VLOOKUP and HLOOKUP probes. Other search paths retain the upstream midpoint. Unsorted tables still have no reliable approximate lookup semantics. Use sorted keys or exact matching for new workbooks.
 
 The lexer recognizes a deleted reference after a sheet qualifier. The build script reports a stable engine version independently of the host Git repository.
+
+RC4 exposes function names, display translation and effective links. It patches the Spanish RECEIVED name, simple 3-D aggregates on import, array XLOOKUP, exact whole-column VLOOKUP, optional OFFSET arguments, early 1900 date functions, text conversion, logical and statistical arguments, and matrix and paired sums. See the application compatibility report for coverage.

@@ -22,7 +22,7 @@ impl<'a> Model<'a> {
         }
 
         for arg in args {
-            match self.evaluate_node_in_context(arg, cell) {
+            match self.statistical_arg(arg, cell) {
                 CalcResult::Number(value) => {
                     accumulate(&mut sum, &mut sumsq, &mut count, value);
                 }
@@ -130,7 +130,7 @@ impl<'a> Model<'a> {
         }
 
         for arg in args {
-            match self.evaluate_node_in_context(arg, cell) {
+            match self.statistical_arg(arg, cell) {
                 CalcResult::Number(value) => {
                     accumulate(&mut sum, &mut sumsq, &mut count, value);
                 }

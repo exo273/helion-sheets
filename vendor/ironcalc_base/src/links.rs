@@ -80,6 +80,16 @@ fn check_valid_cell(row: i32, column: i32) -> Result<(), String> {
 }
 
 impl Model<'_> {
+    /// Worksheet metadata takes precedence over dynamic HYPERLINK targets.
+    pub fn effective_link(&self, sheet: u32, row: i32, column: i32) -> Option<&Link> {
+        self.workbook
+            .worksheets
+            .get(sheet as usize)?
+            .links
+            .get(&(row, column))
+            .or_else(|| self.links.get(&(sheet, row, column)))
+    }
+
     /// Returns the link attached to cell (`row`, `column`) or `None` if there isn't one.
     /// Only links in the worksheet are returned: they are the editable ones.
     /// Dynamic links created by formulas like HYPERLINK are not included (they

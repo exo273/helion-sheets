@@ -67,6 +67,13 @@ impl<'a> Model<'a> {
         // `sheet_text` that is omitted entirely produces no prefix.
         let sheet_prefix = if args.len() == 5 {
             match self.get_string(&args[4], cell) {
+                Ok(s)
+                    if s.starts_with('[')
+                        && s.contains(']')
+                        && s.chars().all(|c| c.is_alphanumeric() || "[]_.".contains(c)) =>
+                {
+                    format!("{s}!")
+                }
                 Ok(s) => format!("{}!", quote_name(&s)),
                 Err(e) => return e,
             }

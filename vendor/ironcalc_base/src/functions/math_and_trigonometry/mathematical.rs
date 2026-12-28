@@ -341,7 +341,7 @@ impl<'a> Model<'a> {
 
         let mut result = 0.0;
         for arg in args {
-            match self.evaluate_node_in_context(arg, cell) {
+            match self.statistical_arg(arg, cell) {
                 CalcResult::Number(value) => result += value * value,
                 CalcResult::Range { left, right } => {
                     if left.sheet != right.sheet {
