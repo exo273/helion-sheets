@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "helion-sheets"
-version = "1.0.0-rc.23"
+version = "1.0.0-rc.23.1"
 dependencies = [
  "cairo-rs",
  "calamine",
