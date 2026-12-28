@@ -119,7 +119,15 @@ pub(super) fn load(
             p.excluded.remove(&col);
         }
         if tables.len() > 1 {
-            p.shared.insert(col);
+            p.set_connections(
+                col,
+                Some(
+                    tables
+                        .iter()
+                        .filter_map(|t| u32::try_from(index(*t, "tabId")?).ok())
+                        .collect(),
+                ),
+            );
         }
         let Some(name) = name else {
             continue;

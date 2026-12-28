@@ -59,43 +59,72 @@ impl Ui {
             .find(|c| c.pivot.is_some())
             .cloned();
         let connected = peers(&m, &p);
-        let share = gtk::CheckButton::with_label(tr("Compartir con el mismo origen"));
-        share.set_visible(connected.len() > 1 || !p.shared.is_empty());
-        share.set_tooltip_text(Some(
-            &connected
-                .iter()
-                .map(|&i| m.get_model().workbook.worksheets[i as usize].name.as_str())
-                .collect::<Vec<_>>()
-                .join(" · "),
-        ));
-        side.append(&share);
-        share.set_active(p.shared.contains(&(b.left + field.selected() as i32)));
-        drop(m);
+        let menu = gtk::MenuButton::builder()
+            .label(tr("Conexiones de informe"))
+            .build();
+        menu.set_visible(connected.len() > 1 || !p.shared.is_empty());
+        let pop = gtk::Popover::new();
+        let rows = Row::new(Vertical, 6);
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&rows)
+            .min_content_width(220)
+            .max_content_height(270)
+            .propagate_natural_height(true)
+            .build();
+        pop.set_child(Some(&scroll));
+        menu.set_popover(Some(&pop));
+        side.append(&menu);
         let state = Rc::new(RefCell::new(p));
-        share.connect_toggled({
+        let current = m.get_model().workbook.worksheets[s as usize].sheet_id;
+        let all = Rc::new(
+            connected
+                .iter()
+                .map(|&i| m.get_model().workbook.worksheets[i as usize].sheet_id)
+                .collect::<Vec<_>>(),
+        );
+        for i in connected {
+            let w = &m.get_model().workbook.worksheets[i as usize];
+            let id = w.sheet_id;
+            let btn = gtk::CheckButton::with_label(&w.name);
+            rows.append(&btn);
+            btn.set_sensitive(i != s);
+            let read = state.clone();
+            let sync = move |btn: &gtk::CheckButton, c| {
+                btn.set_active(i == s || read.borrow().connected(c, id))
+            };
+            sync(&btn, b.left + field.selected() as i32);
+            field.connect_selected_notify({
+                let btn = btn.clone();
+                move |f| sync(&btn, b.left + f.selected() as i32)
+            });
+            if i == s {
+                continue;
+            }
+            let all = all.clone();
             let state = state.clone();
             let field = field.downgrade();
-            move |btn| {
-                if let Some(field) = field.upgrade() {
-                    let c = b.left + field.selected() as i32;
-                    if btn.is_active() {
-                        state.borrow_mut().shared.insert(c);
-                    } else {
-                        state.borrow_mut().shared.remove(&c);
-                    }
+            btn.connect_toggled(move |btn| {
+                let Some(f) = field.upgrade() else { return };
+                let c = b.left + f.selected() as i32;
+                if state.borrow().connected(c, id) == btn.is_active() {
+                    return;
                 }
-            }
-        });
-        field.connect_selected_notify({
-            let state = state.clone();
-            move |f| {
-                let checked = state
-                    .borrow()
-                    .shared
-                    .contains(&(b.left + f.selected() as i32));
-                share.set_active(checked);
-            }
-        });
+                let mut draft = state.borrow_mut();
+                let mut ids = all
+                    .iter()
+                    .copied()
+                    .filter(|&k| draft.connected(c, k))
+                    .collect::<BTreeSet<_>>();
+                ids.insert(current);
+                if btn.is_active() {
+                    ids.insert(id);
+                } else {
+                    ids.remove(&id);
+                }
+                draft.set_connections(c, Some(ids));
+            });
+        }
+        drop(m);
         let update = {
             let state = state.clone();
             let u = self.clone();

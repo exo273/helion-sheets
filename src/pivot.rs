@@ -70,6 +70,9 @@ pub struct Spec {
     floating: BTreeMap<i32, (i32, i32)>,
     #[serde(default)]
     shared: BTreeSet<i32>,
+    // Stable worksheet IDs, including the current report. Absence means all (RC17).
+    #[serde(default)]
+    connections: BTreeMap<i32, BTreeSet<u32>>,
     #[serde(default)]
     date_mode: usize,
     filter: Option<(i32, String)>,
@@ -242,6 +245,11 @@ impl Spec {
                     self.shared.insert(c);
                 }
             }
+            for (mut c, ids) in std::mem::take(&mut self.connections) {
+                if shift(&mut c) {
+                    self.connections.insert(c, ids);
+                }
+            }
             for (mut c, pos) in std::mem::take(&mut self.floating) {
                 if shift(&mut c) {
                     self.floating.insert(c, pos);
@@ -336,6 +344,7 @@ impl Spec {
             slices: BTreeMap::new(),
             floating: BTreeMap::new(),
             shared: BTreeSet::new(),
+            connections: BTreeMap::new(),
             date_mode: 0,
             filter: None,
             visible: true,
@@ -826,6 +835,9 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         for &s in &others {
             let q = m.settings(s).unwrap().pivot.as_ref().unwrap();
             for &c in &q.shared {
+                if q.connections.contains_key(&c) {
+                    continue;
+                }
                 p.shared.insert(c);
                 p.copy_filter(q, c);
             }
@@ -839,13 +851,31 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         if !affected.is_empty() {
             for other in others.into_iter().filter(|&v| v != s) {
                 let mut q = m.settings(other).unwrap().pivot.clone().unwrap();
+                let id = m.get_model().workbook.worksheets[other as usize].sheet_id;
+                let mut changed = false;
                 for &c in &affected {
-                    if p.shared.contains(&c) {
-                        q.shared.insert(c);
+                    if p.connected(c, id) {
+                        q.set_connections(c, p.connections.get(&c).cloned());
                         q.copy_filter(&p, c);
-                    } else {
-                        q.shared.remove(&c);
+                        changed = true;
+                    } else if before.connected(c, id) {
+                        q.set_connections(c, Some(BTreeSet::new()));
+                        changed = true;
+                    } else if let Some(old) = q.connections.get(&c)
+                        && old.iter().any(|&member| p.connected(c, member))
+                    {
+                        // A report moving to another group also leaves its previous group.
+                        let rest = old
+                            .iter()
+                            .copied()
+                            .filter(|&member| !p.connected(c, member))
+                            .collect();
+                        q.set_connections(c, Some(rest));
+                        changed = true;
                     }
+                }
+                if !changed {
+                    continue;
                 }
                 jobs.push((other, q));
             }
@@ -883,6 +913,25 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
     Ok(id)
 }
 impl Spec {
+    fn connected(&self, c: i32, id: u32) -> bool {
+        self.shared.contains(&c)
+            && self
+                .connections
+                .get(&c)
+                .is_none_or(|members| members.contains(&id))
+    }
+    fn set_connections(&mut self, c: i32, members: Option<BTreeSet<u32>>) {
+        self.connections.remove(&c);
+        self.shared.remove(&c);
+        if let Some(ids) = members {
+            if ids.len() > 1 {
+                self.connections.insert(c, ids);
+                self.shared.insert(c);
+            }
+        } else {
+            self.shared.insert(c);
+        }
+    }
     fn copy_filter(&mut self, from: &Self, c: i32) {
         if let Some(set) = from.slices.get(&c) {
             self.slices.insert(c, set.clone());
@@ -1773,10 +1822,20 @@ mod tests {
         let first = publish(&mut m, p.clone(), None).unwrap();
         p.row = 3;
         let second = publish(&mut m, p, None).unwrap();
+        let mut other = spec(&m);
+        other.column = None;
+        let third = publish(&mut m, other, None).unwrap();
         m.set_selected_sheet(first).unwrap();
         let get = |book: &Book, s| book.settings(s).unwrap().pivot.clone().unwrap();
         let mut p = get(&m, first);
-        p.shared.insert(7);
+        p.set_connections(
+            7,
+            Some(
+                [first, second]
+                    .map(|s| m.get_model().workbook.worksheets[s as usize].sheet_id)
+                    .into(),
+            ),
+        );
         p.floating.insert(7, (540, 36));
         p.slices.insert(7, BTreeSet::from(["Enviado".to_string()]));
         publish(&mut m, p, Some(first)).unwrap();
@@ -1788,7 +1847,7 @@ mod tests {
         assert!(get(&m, first).shared.is_empty());
         m.travel(false).unwrap();
         assert_eq!(get(&m, second).height, 4);
-        let data = encode_named(&m, "Helion-Sheets-RC17-Compartido.xlsx").unwrap();
+        let data = encode_named(&m, "Helion-Sheets-RC18-Compartido.xlsx").unwrap();
         if let Some(path) = std::env::var_os("SHEETS_SHARED_SAMPLE") {
             std::fs::write(path, &data).unwrap();
         }
@@ -1798,6 +1857,9 @@ mod tests {
             let mut p = get(&copy, first);
             assert!(p.shared.contains(&7));
             assert!(get(&copy, second).shared.contains(&7));
+            assert!(!get(&copy, third).shared.contains(&7));
+            assert!(get(&copy, third).slices.is_empty());
+            assert_eq!(p.connections[&7].len(), 2);
             p.slices.clear();
             copy.set_user_input(second, 5, 1, "Reserva").unwrap();
             let prior = value(&copy, first, 2, 2);
@@ -1813,6 +1875,16 @@ mod tests {
                 assert_eq!(get(&copy, s).height, if s == first { 5 } else { 6 });
                 assert_eq!(summarize(&copy, &get(&copy, s)).unwrap().records, 8);
             }
+            let mut draft = get(&copy, first);
+            draft.set_connections(7, Some([copy.id(first), copy.id(third)].into()));
+            draft.slices.insert(7, BTreeSet::from(["Enviado".into()]));
+            publish(&mut copy, draft, Some(first)).unwrap();
+            assert!(get(&copy, second).shared.is_empty());
+            assert!(get(&copy, second).slices.is_empty());
+            assert_eq!(get(&copy, third).slices, get(&copy, first).slices);
+            copy.travel(true).unwrap();
+            assert!(get(&copy, second).shared.contains(&7));
+            assert!(get(&copy, third).shared.is_empty());
         }
     }
     #[test]

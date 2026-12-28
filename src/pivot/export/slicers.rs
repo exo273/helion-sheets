@@ -38,7 +38,13 @@ pub(super) fn write(
         let num = parts.slicer_names.len() + 1;
         let shared = p.shared.contains(&col);
         let key = if shared {
-            format!("Slicer_Shared_{cache_id}_{col}")
+            let group = p
+                .connections
+                .get(&col)
+                .and_then(|ids| ids.first())
+                .copied()
+                .unwrap_or(0);
+            format!("Slicer_Shared_{cache_id}_{col}_{group}")
         } else {
             format!("Slicer_Helion_{id}_{col}")
         };
@@ -47,7 +53,9 @@ pub(super) fn write(
         if !parts.slicer_names.contains(&key) {
             let mut refs = String::new();
             for &j in sheets {
-                if !shared && j != s {
+                if j != s
+                    && !p.connected(col, m.get_model().workbook.worksheets[j as usize].sheet_id)
+                {
                     continue;
                 }
                 let tab = m.get_model().workbook.worksheets[j as usize].sheet_id;
