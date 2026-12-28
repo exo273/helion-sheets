@@ -78,7 +78,9 @@ pub type Progress<'a> = dyn Fn(&'static str) -> Res<()> + 'a;
 pub fn read_xlsx(data: &[u8], stage: &Progress<'_>) -> Res<Book> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Res<Book> {
         stage("Leyendo hojas y fórmulas…")?;
-        let wb = load_from_xlsx_bytes(data, "Libro", "es", "UTC").map_err(|e| e.to_string())?;
+        let local = crate::external::localize(data)?;
+        let wb = load_from_xlsx_bytes(local.as_deref().unwrap_or(data), "Libro", "es", "UTC")
+            .map_err(|e| e.to_string())?;
         if wb.worksheets.is_empty() {
             return Err("Libro sin hojas".into());
         }
@@ -88,6 +90,11 @@ pub fn read_xlsx(data: &[u8], stage: &Progress<'_>) -> Res<Book> {
         m.evaluate();
         stage("Cargando filtros y gráficos…")?;
         crate::validation::read(&mut m, data, stage)?;
+        if local.is_some() {
+            m.compatibility.push(
+                "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa",
+            );
+        }
         Ok(m)
     }))
     .map_err(|_| "No se pudo interpretar este libro")?
