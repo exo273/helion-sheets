@@ -364,7 +364,11 @@ impl<'a> Model<'a> {
                     + b * g * period as f64 * m * (m + 1.);
                 // Account for the fitted initial level, trend and seasonal phases.
                 let observations = (data.len() - 1) as f64;
-                let residual_df = (observations - period.max(1) as f64).max(1.);
+                let residual_df = if model.windowed {
+                    observations
+                } else {
+                    (observations - period.max(1) as f64).max(1.)
+                };
                 // For seasonal regression, approximate the uncertainty of the
                 // initial phase means and slope by their average prediction
                 // leverage. Smoothing reduces dependence on the initial fit.
@@ -405,6 +409,7 @@ struct Fit {
     season: Vec<f64>,
     coeffs: [f64; 3],
     phase_scatter: Option<f64>,
+    windowed: bool,
     rmse: f64,
     mae: f64,
     smape: f64,
@@ -573,6 +578,36 @@ fn fit(y: &[f64], period: usize) -> Fit {
     let phases = intercepts(slope);
     let level = phases.iter().sum::<f64>() / lag as f64;
     let seasonal = phases.iter().map(|v| v - level).collect::<Vec<_>>();
+    // With two full cycles and a substantial unfinished third one, avoid
+    // fitting the last observations twice (phase template and current level).
+    // End the template at the last complete cycle. Detrend with a full
+    // moving window, centering even periods between adjacent windows.
+    let partial = period >= 4 && y.len() / lag == 2 && y.len() % lag > lag / 2;
+    let seasonal = if partial {
+        let mut sums = vec![0.; lag];
+        let mut counts = vec![0; lag];
+        let start = 3 * lag - y.len() - usize::from(lag % 2 == 1);
+        let mut window = y[..lag].iter().sum::<f64>();
+        for (j, i) in (start..2 * lag).enumerate() {
+            let mut total = window;
+            if lag % 2 == 0 {
+                total += (y[j + lag] - y[j]) * 0.5;
+            }
+            sums[i % lag] += y[i] - total / lag as f64;
+            counts[i % lag] += 1;
+            if j + lag < y.len() {
+                window += y[j + lag] - y[j];
+            }
+        }
+        for (x, k) in sums.iter_mut().zip(counts) {
+            *x /= k as f64;
+        }
+        let mean = sums.iter().sum::<f64>() / lag as f64;
+        sums.iter_mut().for_each(|x| *x -= mean);
+        sums
+    } else {
+        seasonal
+    };
     let run = |[a, b, g]: [f64; 3], regression: bool| {
         let (mut level, mut trend, mut season) = if regression {
             (level, slope, seasonal.clone())
@@ -600,6 +635,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
             season,
             coeffs: [a, b, g],
             phase_scatter: regression.then_some(scatter),
+            windowed: regression && partial,
             rmse: (squared / n).sqrt(),
             mae: absolute / n,
             smape: symmetric / n,
@@ -690,6 +726,29 @@ fn calendar_axis(points: &[(f64, f64)], target: Option<f64>) -> Option<Vec<f64>>
 #[cfg(test)]
 mod calibration_tests {
     use super::*;
+
+    #[test]
+    fn partial_cycles_preserve_scale_and_phase() {
+        for lag in 4..=12 {
+            for n in (2 * lag + lag / 2 + 1)..3 * lag {
+                let y = (0..n)
+                    .map(|i| (100 + 2 * i + 10 * (i % lag)) as f64)
+                    .collect::<Vec<_>>();
+                let model = fit(&y, lag);
+                let forecast = model.level + model.trend + model.season[n % lag];
+                assert!((forecast - (100 + 2 * n + 10 * (n % lag)) as f64).abs() < 1e-7);
+                let noisy = y
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| v + ((i * 3) % 7) as f64)
+                    .collect::<Vec<_>>();
+                let a = fit(&noisy, lag);
+                let b = fit(&noisy.iter().map(|v| 2. * v - 50.).collect::<Vec<_>>(), lag);
+                assert!((b.level - (2. * a.level - 50.)).abs() < 1e-6);
+                assert!((b.rmse - 2. * a.rmse).abs() < 1e-6);
+            }
+        }
+    }
 
     #[test]
     fn short_series_selection_is_scale_independent() {
