@@ -370,7 +370,7 @@ impl<'a> Model<'a> {
                 // leverage. Smoothing reduces dependence on the initial fit.
                 let leverage = model.phase_scatter.map_or(0., |scatter| {
                     (1. - a).powi(2)
-                        * (period as f64 / data.len() as f64
+                        * (period.max(1) as f64 / data.len() as f64
                             + (horizon + observations / 2.).powi(2) / scatter)
                 });
                 z * model.rmse * ((variance + leverage) * observations / residual_df).sqrt()
@@ -466,7 +466,50 @@ fn detect(y: &[f64]) -> usize {
             best = lag;
         }
     }
+    // For short histories the lag test has little overlap. Compare additive
+    // seasonal regressions to a straight line with the Bayesian information
+    // criterion. Require two complete cycles and two residual degrees of
+    // freedom. Never override strong cycles found above or explicit periods.
+    if best == 0 && (5..=32).contains(&y.len()) {
+        let mut criterion = 0.0;
+        for lag in 2..=limit.min(y.len() - 3) {
+            let (b, _) = phase_trend(y, lag);
+            let mut residual = 0.;
+            for phase in 0..lag {
+                let mut mean = 0.;
+                for (i, v) in y[phase..].iter().step_by(lag).enumerate() {
+                    let value = (v - y[phase]) - b * (i * lag) as f64;
+                    let delta = value - mean;
+                    mean += delta / (i + 1) as f64;
+                    residual += delta * (value - mean);
+                }
+            }
+            let bic = count * (residual.max(f64::MIN_POSITIVE) / (count * energy)).ln()
+                + (lag - 1) as f64 * count.ln();
+            if bic < criterion {
+                criterion = bic;
+                best = lag;
+            }
+        }
+    }
     best
+}
+
+fn phase_trend(y: &[f64], lag: usize) -> (f64, f64) {
+    // Fit a common within-phase slope. Center each phase separately so a
+    // partial last cycle contributes without giving early phases extra trend.
+    let mut covariance = 0.;
+    let mut scatter = 0.;
+    for phase in 0..lag {
+        let points = y.iter().enumerate().skip(phase).step_by(lag);
+        let center = (points.len() - 1) as f64 * lag as f64 / 2.;
+        for (k, v) in points {
+            let dt = (k - phase) as f64 - center;
+            covariance += dt * (v - y[phase]);
+            scatter += dt * dt;
+        }
+    }
+    (covariance / scatter, scatter)
 }
 fn fit(y: &[f64], period: usize) -> Fit {
     let lag = period.max(1);
@@ -485,43 +528,39 @@ fn fit(y: &[f64], period: usize) -> Fit {
     let base = (0..lag)
         .map(|i| y[i] - initial_level - initial_trend * i as f64)
         .collect::<Vec<_>>();
-    // Fit a common within-phase slope. Center each phase separately so a
-    // partial last cycle contributes without giving early phases extra trend.
-    let mut covariance = 0.;
-    let mut scatter = 0.;
-    for phase in 0..lag {
-        let points = y.iter().enumerate().skip(phase).step_by(lag);
-        let center = (points.len() - 1) as f64 * lag as f64 / 2.;
-        for (k, v) in points {
-            let dt = (k - phase) as f64 - center;
-            covariance += dt * (v - y[phase]);
-            scatter += dt * dt;
-        }
-    }
-    let mut slope = covariance / scatter;
-    // On short histories an endpoint has high leverage. Compare a bounded
-    // Theil–Sen estimate against least squares using one-step innovations.
-    if period == 0 && (4..=32).contains(&y.len()) {
+    let (mut slope, scatter) = phase_trend(y, lag);
+
+    let intercepts = |slope: f64| {
+        (0..lag)
+            .map(|i| {
+                let vals = y.iter().enumerate().skip(i).step_by(lag);
+                let count = vals.len();
+                vals.map(|(k, v)| v - slope * k as f64).sum::<f64>() / count as f64
+            })
+            .collect::<Vec<_>>()
+    };
+    // For short seasonal histories compare aligned changes only. Require
+    // three cycles before taking the median of consecutive cycle slopes.
+    if (4..=32).contains(&y.len()) && y.len() >= 3 * lag {
         let mut slopes = Vec::new();
-        for (i, v) in y.iter().enumerate() {
-            for (j, w) in y[..i].iter().enumerate() {
-                slopes.push((v - w) / (i - j) as f64);
+        if period > 0 {
+            slopes.extend(y.iter().zip(&y[lag..]).map(|(a, b)| (b - a) / lag as f64));
+        } else {
+            for (i, v) in y.iter().enumerate() {
+                for (j, w) in y[..i].iter().enumerate() {
+                    slopes.push((v - w) / (i - j) as f64);
+                }
             }
         }
         slopes.sort_by(f64::total_cmp);
         let robust = (slopes[slopes.len() / 2] + slopes[(slopes.len() - 1) / 2]) / 2.;
         let loss = |b: f64| {
-            let intercept = y
-                .iter()
-                .enumerate()
-                .map(|(i, v)| v - b * i as f64)
-                .sum::<f64>()
-                / y.len() as f64;
+            let intercept = intercepts(b);
             y.iter()
                 .enumerate()
                 .skip(1)
                 .fold((0., 0.), |(abs, sq), (i, v)| {
-                    let e = v - (intercept + b * i as f64);
+                    let e = v - (intercept[i % lag] + b * i as f64);
                     (abs + e.abs(), sq + e * e)
                 })
         };
@@ -531,13 +570,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
             slope = robust;
         }
     }
-    let phases = (0..lag)
-        .map(|i| {
-            let vals = y.iter().enumerate().skip(i).step_by(lag);
-            let count = vals.len();
-            vals.map(|(k, v)| v - slope * k as f64).sum::<f64>() / count as f64
-        })
-        .collect::<Vec<_>>();
+    let phases = intercepts(slope);
     let level = phases.iter().sum::<f64>() / lag as f64;
     let seasonal = phases.iter().map(|v| v - level).collect::<Vec<_>>();
     let run = |[a, b, g]: [f64; 3], regression: bool| {
@@ -566,7 +599,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
             trend,
             season,
             coeffs: [a, b, g],
-            phase_scatter: (regression && period > 0).then_some(scatter),
+            phase_scatter: regression.then_some(scatter),
             rmse: (squared / n).sqrt(),
             mae: absolute / n,
             smape: symmetric / n,
@@ -657,6 +690,15 @@ fn calendar_axis(points: &[(f64, f64)], target: Option<f64>) -> Option<Vec<f64>>
 #[cfg(test)]
 mod calibration_tests {
     use super::*;
+
+    #[test]
+    fn short_series_selection_is_scale_independent() {
+        let y = [12., 3., 11., 16., 21., 20.];
+        assert_eq!(detect(&y), 2);
+        assert_eq!(detect(&y.map(|v| v * 4. + 300.)), 2);
+        assert_eq!(detect(&[1., 2., 3., 4., 5., 6.]), 0);
+        assert_eq!(detect(&[1., 2., 1., 2., 1., 2.]), 2);
+    }
 
     #[test]
     fn short_trend_resists_an_atypical_start() {

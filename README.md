@@ -7,12 +7,12 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC12
+## Helion Sheets 1.0 RC13
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
-- **Tablas de Excel.** Sheets importa resúmenes con dos niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Las copias usan el formato de resumen de Sheets.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 3,35 % y máxima del 12,15 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Tablas de Excel.** Sheets importa resúmenes con hasta cuatro niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Al guardar, Sheets reconstruye la tabla dinámica y su caché en formato XLSX nativo.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 2,02 % y máxima del 11,11 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
@@ -87,11 +87,11 @@ Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tab
 
 La actualización es manual y sustituye los datos y estilos del resumen. Si al crecer encuentra celdas vecinas con contenido, se detiene. Puedes deshacer la creación y la actualización. Insertar o eliminar filas o columnas dentro de la salida puede desvincularla de su origen.
 
-En **Más campos** puedes añadir un segundo nivel de filas, dos medidas adicionales y subtotales. Prueba con **Zona → Producto** en las filas, **Estado** en las columnas y **Importe** como suma y como recuento. Así puedes comparar el importe de los pedidos con su cantidad. Los porcentajes se calculan por separado para cada medida.
+En **Más campos** puedes añadir hasta tres subgrupos de filas, dos medidas adicionales y subtotales. Prueba con **Zona → Producto** en las filas, **Estado** en las columnas y **Importe** como suma y como recuento. Así puedes comparar el importe de los pedidos con su cantidad. Los porcentajes se calculan por separado para cada medida.
 
 Cada resumen admite un campo de columnas opcional y un filtro por valor. El origen admite hasta 256 columnas y 250.000 celdas. El resultado admite hasta 50.000 celdas y 254 grupos de columnas. Las vistas previas grandes se limitan a 30 filas y 16 columnas.
 
-**Compatibilidad XLSX.** El resultado queda en celdas normales. Sheets guarda la configuración en una extensión propia del archivo para volver a editarla. Otros editores pueden mostrar los valores y descartar esa extensión al guardar. Excel no reconoce el resumen como una tabla dinámica nativa.
+**Compatibilidad XLSX.** Cada hoja de destino admite una tabla dinámica. Usa un rango local con encabezados únicos y completos. Sheets escribe las celdas visibles, una tabla dinámica nativa con sus registros y una extensión con los ajustes del editor. La caché incluye el origen completo, incluso las filas filtradas. Si faltan encabezados o están repetidos, se conservan las celdas y los ajustes de Sheets sin crear la tabla nativa. Consulta las [pruebas y límites](COMPATIBILITY.md).
 
 ## Impresión y PDF
 
