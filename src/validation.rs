@@ -71,7 +71,7 @@ pub fn reference(m: &Book, s: u32, id: u32, b: Block) -> Option<String> {
         b.bottom
     ))
 }
-fn patch(m: &Book, s: u32, mut text: String) -> String {
+fn patch(m: &Book, s: u32, mut text: String, slicer: Option<&String>) -> String {
     let Some(d) = m.settings(s) else { return text };
     if let Some(f) = &d.filter {
         let mut filter = format!("<autoFilter ref=\"{}\">", span(f.block));
@@ -185,7 +185,7 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
             text.insert_str(pos, &rules)
         }
     }
-    if !d.charts.is_empty() {
+    if !d.charts.is_empty() || slicer.is_some() {
         let pos = text
             .rfind("<extLst")
             .or_else(|| text.rfind("</worksheet>"))
@@ -194,15 +194,20 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
     }
     if let Some(p) = &d.pivot {
         crate::pivot::write(m, p, &mut text);
+        if let Some(ext) = slicer
+            && let Some(i) = text.rfind("</extLst>")
+        {
+            text.insert_str(i, ext);
+        }
     }
     text
 }
-pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
+pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
     let sheets = m.get_worksheets_properties().len() as u32;
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     let mut dest = ZipWriter::new(Cursor::new(Vec::new()));
     let mut extra = drawing::Parts::build(m);
-    let caches = crate::pivot::export::build(m, &mut extra);
+    let caches = crate::pivot::export::build(m, &mut extra, filename);
     for i in 0..src.len() {
         let mut f = src.by_index(i).map_err(err)?;
         let name = f.name().map_err(err)?.into_owned();
@@ -236,6 +241,25 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
             dest.start_file(name, SimpleFileOptions::default())
                 .map_err(err)?;
             let marker = r#"<extLst><ext uri="{CA46FCE5-75EC-4FD5-97BC-754C07D5DAA8}"><h:textNumbers xmlns:h="urn:helion:sheets" region="en-US"/></ext></extLst></workbook>"#;
+            let mut marker = marker.to_string();
+            if !extra.slicer_names.is_empty() {
+                let mut refs = String::new();
+                for (i, key) in extra.slicer_names.iter().enumerate() {
+                    refs += &format!(r#"<x14:slicerCache r:id="sliceCache{}"/>"#, i + 1);
+                    if !xml.contains(&format!(r#"name="{key}""#))
+                        && let Some(pos) = xml.find("</definedNames>")
+                    {
+                        xml.insert_str(
+                            pos,
+                            &format!(r#"<definedName name="{key}">#N/A</definedName>"#),
+                        );
+                    }
+                }
+                let extension = format!(
+                    r#"<ext uri="{{BBE1A952-AA13-448e-AADC-164F8A28A991}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:slicerCaches>{refs}</x14:slicerCaches></ext>"#
+                );
+                marker = marker.replace("</extLst>", &(extension + "</extLst>"));
+            }
             let region = if m.us_text_numbers() {
                 "en-US"
             } else {
@@ -279,7 +303,8 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
             f.read_to_string(&mut t).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
                 .map_err(err)?;
-            dest.write_all(patch(m, s, t).as_bytes()).map_err(err)?;
+            dest.write_all(patch(m, s, t, extra.slicer_sheets.get(&s)).as_bytes())
+                .map_err(err)?;
         } else {
             dest.raw_copy_file(f).map_err(err)?
         }
@@ -405,6 +430,11 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
     stage("Comprobando compatibilidad…")?;
     m.compatibility = crate::files::compatibility(src.file_names().flatten());
+    let native_slicers = src
+        .file_names()
+        .flatten()
+        .filter(|name| name.starts_with("xl/slicerCaches/slicerCache") && name.ends_with(".xml"))
+        .count();
     let native_tables = src
         .file_names()
         .flatten()
@@ -527,6 +557,23 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
         {
             m.compatibility
                 .retain(|t| *t != "Tablas dinámicas nativas de Excel");
+            let pinned = paths
+                .iter()
+                .filter_map(|(s, _)| m.settings(*s)?.pivot.as_ref())
+                .map(crate::pivot::Spec::panel_count)
+                .sum::<usize>();
+            if pinned > 0
+                && pinned == native_slicers
+                && wb
+                    .descendants()
+                    .filter(|n| n.has_tag_name("slicerCache"))
+                    .filter_map(|n| n.attributes().find(|a| a.name() == "id"))
+                    .filter(|v| v.value().starts_with("sliceCache"))
+                    .count()
+                    == pinned
+            {
+                m.compatibility.retain(|t| *t != "Segmentaciones de datos");
+            }
         } else {
             crate::pivot::import(m, &paths, &mut read);
         }

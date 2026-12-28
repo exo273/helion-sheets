@@ -343,7 +343,12 @@ impl Ui {
             let (r, c) = dim(&m, s);
             delimited(&m, &area(s, 1, 1, r, c), b';')?
         } else {
-            encode(&self.book.borrow())?
+            encode_named(
+                &self.book.borrow(),
+                path.file_name()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or("Libro.xlsx"),
+            )?
         };
         let tag = file
             .replace_contents(

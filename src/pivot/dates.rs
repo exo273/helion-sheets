@@ -157,8 +157,32 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode(&m).unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC16-Ejemplo.xlsx").unwrap();
+    let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
+    let d = native.settings(sheet).unwrap();
+    let q = d.pivot.as_ref().unwrap();
+    assert_eq!(q.date_mode, 3);
+    assert_eq!(q.floating.get(&2), Some(&(795, 42)));
+    assert_eq!(d.charts[0].pivot, Some(0));
+    assert_eq!(summarize(&native, q).unwrap().rows.len(), 5);
+    // Change a source date outside the original range and refresh without
+    // any private settings. The new year must be visible in the series.
+    let q = q.clone();
+    native
+        .set_user_input(
+            0,
+            9,
+            1,
+            &date_to_serial_number(1, 7, 2026).unwrap().to_string(),
+        )
+        .unwrap();
+    native.set_selected_sheet(sheet).unwrap();
+    publish(&mut native, q, Some(sheet)).unwrap();
+    let changed = decode(&super::tests::native_only(encode(&native).unwrap())).unwrap();
+    let pts = changed.settings(sheet).unwrap().charts[0].points(&changed, sheet, false);
+    assert_eq!(pts.last(), Some(&("2026 T3".into(), Some(540.))));
     let mut reopened = decode(&bytes).unwrap();
+    assert!(!reopened.compatibility.contains(&"Segmentaciones de datos"));
     let mut q = reopened.settings(sheet).unwrap().pivot.clone().unwrap();
     q.slices.insert(2, BTreeSet::from(["Norte".into()]));
     reopened.set_selected_sheet(sheet).unwrap();

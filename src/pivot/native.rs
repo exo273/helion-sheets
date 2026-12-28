@@ -1,3 +1,4 @@
+mod slicers;
 // Read only local OOXML parts. Leave Excel's saved grid intact until explicit refresh.
 use super::*;
 use roxmltree::{Document, Node};
@@ -59,6 +60,7 @@ pub(crate) fn import(
     paths: &[(u32, String)],
     read: &mut impl FnMut(&str) -> Res<String>,
 ) {
+    let sheet_paths = paths;
     let mut tables = Tables::new();
     let mut pivots = BTreeMap::<u32, Vec<String>>::new();
     for (s, path) in paths {
@@ -100,8 +102,12 @@ pub(crate) fn import(
             continue;
         };
         if let (Ok(xml), Ok(cache)) = (read(path), read(&cache))
-            && let Some(spec) = definition(m, &xml, &cache, &tables)
+            && let Some(mut spec) = definition(m, &xml, &cache, &tables)
         {
+            if let Some((_, ws)) = sheet_paths.iter().find(|(sheet, _)| *sheet == s) {
+                let rels = parts(ws, read);
+                let _ = slicers::load(m, s, &mut spec, &rels, &xml, &cache, read);
+            }
             m.settings_mut(s).pivot = Some(spec);
         }
     }
@@ -175,11 +181,45 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
         return None;
     }
     let field = |i: usize| (i <= (b.right - b.left) as usize).then(|| b.left + i as i32);
-    let axes = |n: Node| {
-        n.children()
-            .filter(|c| c.has_tag_name("field"))
-            .map(|c| c.attribute("x")?.parse::<i32>().ok())
-            .collect::<Option<Vec<_>>>()
+    let cache_fields = child(root, "cacheFields")?
+        .children()
+        .filter(|c| c.has_tag_name("cacheField"))
+        .collect::<Vec<_>>();
+    let physical = (b.right - b.left + 1) as usize;
+    if !(physical..=physical + 12).contains(&cache_fields.len()) {
+        return None;
+    }
+    // Excel exposes a virtual year and a period as consecutive fields.
+    // Collapse the pair into one Helion axis only if they share a date base.
+    let mut grouped = BTreeMap::new();
+    let mut axes = |n: Node| {
+        let mut out = Vec::new();
+        let mut previous = None;
+        for f in n.children().filter(|v| v.has_tag_name("field")) {
+            let id = f.attribute("x")?.parse::<i32>().ok()?;
+            if id < physical as i32 {
+                out.push(id);
+                previous = None;
+                continue;
+            }
+            let group = child(*cache_fields.get(id as usize)?, "fieldGroup")?;
+            let base = index(group, "base")?;
+            if base >= physical {
+                return None;
+            }
+            let mode = match child(group, "rangePr")?.attribute("groupBy")? {
+                "years" => 2,
+                "quarters" => 3,
+                "months" => 4,
+                _ => return None,
+            };
+            if previous != Some(base) {
+                out.push(base as i32);
+            }
+            grouped.insert(base, mode);
+            previous = Some(base);
+        }
+        Some(out)
     };
     let rows = axes(child(t, "rowFields")?)?;
     if !(1..=4).contains(&rows.len()) {
@@ -233,19 +273,17 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
             }
         }
     }
+    if let Some(&mode) = grouped.values().next() {
+        if grouped.values().any(|&m| m != mode) {
+            return None;
+        }
+        p.date_mode = mode;
+    }
     let measures = child(t, "dataFields")?
         .children()
         .filter(|n| n.has_tag_name("dataField"))
         .collect::<Vec<_>>();
     if measures.is_empty() || measures.len() > 3 || (measures.len() > 1 && !values_axis) {
-        return None;
-    }
-    let cache_fields = child(root, "cacheFields")?
-        .children()
-        .filter(|c| c.has_tag_name("cacheField"))
-        .collect::<Vec<_>>();
-    let physical = (b.right - b.left + 1) as usize;
-    if !(physical..=physical + 2).contains(&cache_fields.len()) {
         return None;
     }
     let operands = cache_fields[..physical]
@@ -334,12 +372,14 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
     for (i, pf) in fields.into_iter().enumerate() {
         let cf = cache_fields[i];
         if i >= physical {
-            cf.attribute("formula")?;
+            if child(cf, "fieldGroup").is_none() {
+                cf.attribute("formula")?;
+            }
             continue;
         }
         let c = field(i)?;
         if cf.attribute("formula").is_some()
-            || child(cf, "fieldGroup").is_some()
+            || (child(cf, "fieldGroup").is_some() && !grouped.contains_key(&i))
             || yes(pf, "autoShow")
             || cf.attribute("name")?.to_uppercase() != value(m, s, b.top, c).to_uppercase()
         {

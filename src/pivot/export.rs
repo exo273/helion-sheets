@@ -1,4 +1,6 @@
 // Emit independent worksheet pivot definitions and workbook caches (SpreadsheetML).
+mod calendar;
+mod slicers;
 use super::*;
 use crate::{drawing::Parts, validation::xml};
 const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -31,22 +33,24 @@ fn part(parts: &mut Parts, path: String, kind: &str, body: String) {
     );
     parts.files.insert(path, body);
 }
-pub(crate) fn build(m: &Book, parts: &mut Parts) -> String {
+pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
     let mut caches = String::new();
     for s in 0..m.get_worksheets_properties().len() as u32 {
         let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
             continue;
         };
         let id = s + 1;
-        let Some((mut table, cache, records)) = serialize(m, s, p) else {
+        let Some((mut table, cache, records)) = serialize(m, s, p, parts) else {
             continue;
         };
         if let Some(charts) = parts.pivot_charts.get(&s) {
             let mut formats = String::new();
             for (fmt, path) in charts {
                 let xml = parts.files.get_mut(path).expect("registered chart part");
+                let book = validation::xml(filename);
+                let sheet = validation::xml(&m.get_worksheets_properties()[s as usize].name);
                 let source = format!(
-                    r#"<c:pivotSource><c:name>HelionPivot{id}</c:name><c:fmtId val="{fmt}"/></c:pivotSource><c:chart>"#
+                    r#"<c:pivotSource><c:name>[{book}]{sheet}!HelionPivot{id}</c:name><c:fmtId val="{fmt}"/></c:pivotSource><c:chart>"#
                 );
                 *xml=xml.replacen("<c:chart>",&source,1).replacen("<c:plotArea>",r#"<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts><c:plotArea>"#,1);
                 formats += &format!(
@@ -159,13 +163,25 @@ impl Field {
         )
     }
 }
-fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
+fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<(String, String, String)> {
     if !p.valid() || p.height < 2 || p.width < 2 {
         return None;
     }
     let source = p.sheet(m).ok()?;
     let dates = dates::axes(m, source, p);
-    let refresh = u8::from(dates.is_empty());
+    // Text dates, partial days and blanks cannot be reliably refreshed as Excel date groups.
+    let whole_dates = |col| {
+        (p.data.top + 1..=p.data.bottom).all(|r| {
+            matches!(m.get_model().get_cell_value_by_index(source,r,col),
+            Ok(CellValue::Number(v)) if v.fract()==0. && v!=60.)
+        })
+    };
+    let native = dates
+        .iter()
+        .filter(|&(&col, _)| whole_dates(col))
+        .map(|(&c, &mode)| (c, mode))
+        .collect::<BTreeMap<_, _>>();
+    let refresh = u8::from(native.len() == dates.len());
     let b = p.data;
     let id = s + 1;
     let n = b.right - b.left + 1;
@@ -173,7 +189,12 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
     let all = p.all();
     let ix = |c: i32| (c - b.left) as usize;
     let mut fields = (0..n).map(|_| Field::default()).collect::<Vec<_>>();
-    let count = n as usize + all.iter().filter(|m| m.calc.is_some()).count();
+    let base_count = n as usize + all.iter().filter(|m| m.calc.is_some()).count();
+    let count = base_count
+        + native
+            .values()
+            .map(|&mode| if mode == 2 { 1 } else { 2 })
+            .sum::<usize>();
     let sheet = xml(&m.get_worksheets_properties()[source as usize].name);
     let mut cache = format!(
         r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="{refresh}" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
@@ -204,7 +225,15 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
                         && r <= f.block.bottom
                         && f.keep.get(&c).is_some_and(|set| !set.contains(&v))
                 });
-            let idx = if dates.contains_key(&c) && !v.is_empty() {
+            let idx = if native.contains_key(&c) {
+                let CellValue::Number(serial) =
+                    m.get_model().get_cell_value_by_index(source, r, c).ok()?
+                else {
+                    return None;
+                };
+                let date = ironcalc::base::formatter::dates::from_excel_date(serial as i64).ok()?;
+                fields[ix(c)].add(format!("d{date}T00:00:00"), &v, hidden)
+            } else if dates.contains_key(&c) && !v.is_empty() {
                 let bucket = dates::label(&dates, m, source, r, c);
                 fields[ix(c)].add(format!("s{bucket}"), &bucket, hidden)
             } else {
@@ -225,14 +254,37 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
     );
     let mut names = BTreeSet::new();
     let mut pages = vec![];
+    let mut groups = BTreeMap::new();
+    let mut next = base_count;
+    for (&col, &mode) in &native {
+        groups.insert(col, calendar::Calendar::new(&fields[ix(col)], next, mode)?);
+        next += if mode == 2 { 1 } else { 2 };
+    }
     for col in b.left..=b.right {
         let field = &mut fields[ix(col)];
         let name = value(m, source, b.top, col);
         if name.trim().is_empty() || !names.insert(name.to_uppercase()) {
             return None;
         }
-        cache += &field.cache(&name);
-        let axis = if levels.contains(&col) {
+        if let Some(group) = groups.get(&col) {
+            cache += &format!(
+                r#"<cacheField name="{}" numFmtId="14"><sharedItems containsDate="1" containsString="0" containsSemiMixedTypes="0" count="{}">{}</sharedItems>{}</cacheField>"#,
+                xml(&name),
+                field.indices.len(),
+                field.items,
+                group.base()
+            );
+        } else {
+            cache += &field.cache(&name);
+        }
+        let axis = if groups.contains_key(&col) {
+            if field.hidden.is_empty() {
+                ""
+            } else {
+                pages.push(ix(col));
+                "axisPage"
+            }
+        } else if levels.contains(&col) {
             "axisRow"
         } else if Some(col) == p.column {
             "axisCol"
@@ -316,10 +368,29 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
             measure_fields.push(ix(a.field));
         }
     }
+    for (&col, group) in &groups {
+        group.append(
+            ix(col),
+            levels.contains(&col),
+            &mut cache,
+            &mut table,
+            &mut names,
+        );
+    }
+    let extra = |col: &i32| usize::from(native.get(col).is_some_and(|&v| v != 2));
+    let axis_fields = |col: i32| {
+        groups.get(&col).map_or_else(
+            || format!(r#"<field x="{}"/>"#, ix(col)),
+            calendar::Calendar::fields,
+        )
+    };
     cache += "</cacheFields></pivotCacheDefinition>";
-    table += &format!(r#"</pivotFields><rowFields count="{}">"#, levels.len());
+    table += &format!(
+        r#"</pivotFields><rowFields count="{}">"#,
+        levels.len() + levels.iter().map(extra).sum::<usize>()
+    );
     for &col in &levels {
-        table += &format!(r#"<field x="{}"/>"#, ix(col));
+        table += &axis_fields(col);
     }
     table += &format!(r#"</rowFields><rowItems count="{}">"#, p.height - headers);
     let mut path = vec![0; levels.len()];
@@ -350,15 +421,22 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
                 .unwrap_or(&0);
             String::new()
         };
-        table += &format!(r#"<i r="{depth}"{attr}><x v="{}"/></i>"#, path[depth]);
+        let skip = depth + levels[..depth].iter().map(extra).sum::<usize>();
+        let indices = if let Some(group) = groups.get(&levels[depth]) {
+            group.indices(value(m, s, r + headers + i + 1, c + 1).trim())
+        } else {
+            format!(r#"<x v="{}"/>"#, path[depth])
+        };
+        table += &format!(r#"<i r="{skip}"{attr}>{indices}</i>"#);
     }
     table += "</rowItems>";
     let multi = all.len() > 1;
-    let axes = usize::from(p.column.is_some()) + usize::from(multi);
+    let axes =
+        usize::from(p.column.is_some()) + usize::from(multi) + p.column.as_ref().map_or(0, extra);
     if axes > 0 {
         table += &format!(r#"<colFields count="{axes}">"#);
         if let Some(col) = p.column {
-            table += &format!(r#"<field x="{}"/>"#, ix(col));
+            table += &axis_fields(col);
         }
         if multi {
             table += r#"<field x="-2"/>"#;
@@ -390,7 +468,13 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
                     .get(&text.to_uppercase())
                     .unwrap_or(&0)
             };
-            table += &format!(r#"<x v="{x}"/>"#);
+            if let Some(group) = groups.get(&col)
+                && !grand
+            {
+                table += &group.indices(&label);
+            } else {
+                table += &format!(r#"<x v="{x}"/>"#);
+            }
         }
         if multi || p.column.is_none() {
             table += &format!(r#"<x v="{j}"/>"#);
@@ -425,5 +509,6 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         );
     }
     table += "</dataFields></pivotTableDefinition>";
+    slicers::write(m, s, p, &fields, parts, &mut cache);
     Some((table, cache, records))
 }

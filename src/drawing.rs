@@ -85,6 +85,8 @@ fn chart_xml(m: &Book, s: u32, ch: &Chart) -> String {
 pub struct Parts {
     pub files: BTreeMap<String, String>,
     pub types: String,
+    pub slicer_names: Vec<String>,
+    pub slicer_sheets: BTreeMap<u32, String>,
     pub pivot_charts: BTreeMap<u32, Vec<(usize, String)>>,
 }
 impl Parts {

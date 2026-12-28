@@ -32,13 +32,13 @@ fn get_fonts_xml(styles: &Styles) -> String {
         let scheme = format!("<scheme val=\"{}\"/>", font.scheme);
         fonts_str.push(format!(
             "<font>\
+                {bold}\
+                {italic}\
+                {strike}\
+                {underline}\
                 {size}\
                 {color}\
                 {name}\
-                {bold}\
-                {italic}\
-                {underline}\
-                {strike}\
                 {family}\
                 {scheme}\
              </font>"

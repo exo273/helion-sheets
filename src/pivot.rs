@@ -87,6 +87,9 @@ pub struct Spec {
     pub width: i32,
 }
 impl Spec {
+    pub(crate) fn panel_count(&self) -> usize {
+        self.floating.len()
+    }
     pub(crate) fn leaf(&self, i: usize) -> bool {
         self.detail.is_none() || self.layout.get(i) == Some(&-1)
     }
@@ -1658,6 +1661,26 @@ mod tests {
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
     }
     #[test]
+    fn two_native_slicers_without_chart() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.floating.insert(2, (100, 150));
+        p.floating.insert(7, (400, 200));
+        p.slices.insert(7, BTreeSet::from(["Enviado".into()]));
+        let sheet = publish(&mut m, p, None).unwrap();
+        let bytes = encode(&m).unwrap();
+        if let Some(path) = std::env::var_os("SHEETS_PANELS_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        let copy = decode(&native_only(bytes)).unwrap();
+        let p = copy.settings(sheet).unwrap().pivot.as_ref().unwrap();
+        assert_eq!(p.floating[&7], (400, 200));
+        assert_eq!(p.floating[&2], (100, 150));
+        assert_eq!(p.slices[&7], BTreeSet::from(["Enviado".into()]));
+        assert_eq!(summarize(&copy, p).unwrap().records, 3);
+    }
+
+    #[test]
     fn calculated_slices_and_linked_chart() {
         let mut m = orders().unwrap();
         let mut p = spec(&m);
@@ -1704,7 +1727,7 @@ mod tests {
         let mut xml = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("xl/charts/chart1.xml").unwrap(), &mut xml)
             .unwrap();
-        assert!(xml.contains("<c:name>HelionPivot2</c:name>"));
+        assert!(xml.contains("<c:name>[Libro.xlsx]Resumen 1!HelionPivot2</c:name>"));
         drop(zip);
         assert_eq!(
             decode(&bytes)
@@ -1725,6 +1748,8 @@ mod tests {
             let d = copy.settings(sheet).unwrap();
             let mut p = d.pivot.clone().unwrap();
             let ch = &d.charts[0];
+            assert_eq!(p.floating.get(&2), Some(&(520, 36)));
+            assert_eq!(p.slices[&2].len(), 2);
             assert_eq!((ch.pivot, ch.start, ch.end, ch.values), (Some(1), 2, 3, 7));
             assert_eq!(
                 ch.points(&copy, sheet, false),

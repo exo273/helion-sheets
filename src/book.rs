@@ -63,11 +63,14 @@ pub fn check(a: &Area) -> Res<()> {
     Ok(())
 }
 pub fn encode(m: &Book) -> Res<Vec<u8>> {
+    encode_named(m, "Libro.xlsx")
+}
+pub fn encode_named(m: &Book, filename: &str) -> Res<Vec<u8>> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let bytes = save_xlsx_to_writer(m.get_model(), Cursor::new(Vec::new()))
             .map_err(|e| e.to_string())?
             .into_inner();
-        crate::validation::write(m, bytes)
+        crate::validation::write(m, bytes, filename)
     }))
     .map_err(|_| "No se pudo generar el archivo XLSX")?
 }
