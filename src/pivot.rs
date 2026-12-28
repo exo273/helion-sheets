@@ -2,7 +2,24 @@ use super::*;
 use records::Block;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-const OPS: [&str; 5] = ["Suma", "Recuento", "Promedio", "Mínimo", "Máximo"];
+const OPS: [&str; 9] = [
+    "Suma",
+    "Recuento",
+    "Promedio",
+    "Mínimo",
+    "Máximo",
+    "Recuento numérico",
+    "Producto",
+    "Desv. estándar",
+    "Varianza",
+];
+const SHOW: [&str; 4] = [
+    "Valores",
+    "% del total general",
+    "% de la fila",
+    "% de la columna",
+];
+const ORDER: [&str; 3] = ["A → Z", "↓  Descendente", "↑  Ascendente"];
 const MAX_CELLS: usize = 50000;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Spec {
@@ -12,6 +29,10 @@ pub struct Spec {
     column: Option<i32>,
     measure: i32,
     op: usize,
+    #[serde(default)]
+    show: usize,
+    #[serde(default)]
+    sort: usize,
     filter: Option<(i32, String)>,
     visible: bool,
     totals: bool,
@@ -50,6 +71,8 @@ impl Spec {
             && b.right > b.left
             && b.right - b.left < 256
             && self.op < OPS.len()
+            && self.show < SHOW.len()
+            && self.sort < ORDER.len()
             && field(self.row)
             && field(self.measure)
             && self.column.is_none_or(|c| field(c) && c != self.row)
@@ -127,6 +150,8 @@ impl Spec {
             column: None,
             measure,
             op: if numeric(measure) { 0 } else { 1 },
+            show: 0,
+            sort: 0,
             filter: None,
             visible: true,
             totals: true,
@@ -179,6 +204,10 @@ pub fn read(m: &mut Book, s: u32, text: &str) {
 #[derive(Default, Clone, Copy)]
 struct Stats {
     sum: f64,
+    residual: f64,
+    product: f64,
+    mean: f64,
+    m2: f64,
     count: usize,
     n: usize,
     min: f64,
@@ -196,22 +225,38 @@ impl Stats {
             }
             self.min = self.min.min(*x);
             self.max = self.max.max(*x);
-            self.sum += *x;
+            self.product = if self.n == 0 { *x } else { self.product * x };
+            let next = self.sum + x;
+            self.residual += if self.sum.abs() >= x.abs() {
+                (self.sum - next) + x
+            } else {
+                (x - next) + self.sum
+            };
+            self.sum = next;
             self.n += 1;
+            let delta = x - self.mean;
+            self.mean += delta / self.n as f64;
+            self.m2 += delta * (x - self.mean);
         }
     }
     fn result(self, op: usize) -> Option<f64> {
         if op == 1 {
             return Some(self.count as f64);
         }
-        if self.n == 0 {
+        if op == 5 {
+            return Some(self.n as f64);
+        }
+        if self.n == 0 || (op >= 7 && self.n < 2) {
             return None;
         }
         Some(match op {
-            0 => self.sum,
-            2 => self.sum / self.n as f64,
+            0 => self.sum + self.residual,
+            2 => (self.sum + self.residual) / self.n as f64,
             3 => self.min,
-            _ => self.max,
+            4 => self.max,
+            6 => self.product,
+            7 => (self.m2 / (self.n - 1) as f64).sqrt(),
+            _ => self.m2 / (self.n - 1) as f64,
         })
     }
 }
@@ -280,7 +325,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
     if records == 0 {
         return Err("No hay registros para estos filtros.".into());
     }
-    if p.op != 1 && grand.n == 0 {
+    if !matches!(p.op, 1 | 5) && grand.n == 0 {
         return Err("Elige un campo numérico o usa Recuento.".into());
     }
     let heading = |c| {
@@ -297,21 +342,54 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
     if side {
         headings.push("Total general".into())
     }
+    // Denominators always come from the original records, even without visible totals.
+    let shown = |item: Option<Stats>, row: Stats, column: Stats| -> Res<Option<f64>> {
+        let Some(n) = item.and_then(|v| v.result(p.op)) else {
+            return Ok(None);
+        };
+        let base = match p.show {
+            1 => grand,
+            2 => row,
+            3 => column,
+            _ => return Ok(Some(n)),
+        };
+        let Some(d) = base.result(p.op) else {
+            return Ok(None);
+        };
+        if d == 0. || !d.is_finite() {
+            return Err("No se puede calcular el porcentaje con este total.".into());
+        }
+        Ok(Some(n / d))
+    };
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    if p.sort != 0 {
+        groups.sort_by(
+            |(a, _), (b, _)| match (totals[a].result(p.op), totals[b].result(p.op)) {
+                (Some(x), Some(y)) if p.sort == 1 => y.total_cmp(&x),
+                (Some(x), Some(y)) => x.total_cmp(&y),
+                (x, y) => y.is_some().cmp(&x.is_some()),
+            },
+        );
+    }
     let mut rows = vec![];
     for (key, items) in groups {
-        let mut numbers: Vec<_> = cols
-            .keys()
-            .map(|c| items.get(c).and_then(|v| v.result(p.op)))
-            .collect();
+        let row = totals[&key];
+        let mut numbers = cols
+            .iter()
+            .map(|(c, &column)| shown(items.get(c).copied(), row, column))
+            .collect::<Res<Vec<_>>>()?;
         if side {
-            numbers.push(totals[&key].result(p.op))
+            numbers.push(shown(Some(row), row, grand)?)
         }
         rows.push((group(&key).to_string(), numbers));
     }
     if p.totals {
-        let mut numbers: Vec<_> = cols.values().map(|v| v.result(p.op)).collect();
+        let mut numbers = cols
+            .values()
+            .map(|&c| shown(Some(c), grand, c))
+            .collect::<Res<Vec<_>>>()?;
         if side {
-            numbers.push(grand.result(p.op))
+            numbers.push(shown(Some(grand), grand, grand)?)
         }
         rows.push(("Total general".to_string(), numbers))
     }
@@ -404,8 +482,12 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         ops += 1;
         styles::style_table(m, &a, 0, [true, true, true, p.totals])?;
         ops += 1;
-        if p.op != 1 {
-            m.update_range_style(&area(s, 2, 2, h - 1, w - 1), "num_fmt", "#,##0.00")?;
+        if p.show != 0 || !matches!(p.op, 1 | 5) {
+            m.update_range_style(
+                &area(s, 2, 2, h - 1, w - 1),
+                "num_fmt",
+                if p.show != 0 { "0.00%" } else { "#,##0.00" },
+            )?;
             ops += 1;
         }
         if target.is_none() || w > p.width {
@@ -543,6 +625,18 @@ impl Ui {
         status.set_xalign(0.);
         status.add_css_class("heading");
         right.append(&status);
+        let controls = Row::new(Horizontal, 8);
+        let show = tools::dropdown(&SHOW.map(tr));
+        show.set_selected(p.show as u32);
+        let sort = tools::dropdown(&ORDER.map(tr));
+        sort.set_selected(p.sort as u32);
+        for (title, dd) in [("Valores", &show), ("Ordenar", &sort)] {
+            dd.set_hexpand(true);
+            dd.update_property(&[gtk::accessible::Property::Label(tr(title))]);
+            controls.append(&label(tr(title)));
+            controls.append(dd);
+        }
+        right.append(&controls);
         let scroll = gtk::ScrolledWindow::builder()
             .hexpand(true)
             .vexpand(true)
@@ -565,6 +659,8 @@ impl Ui {
             let column = column.clone();
             let measure = measure.clone();
             let op = op.clone();
+            let show = show.clone();
+            let sort = sort.clone();
             let filter = filter.clone();
             let options = options.clone();
             let choices = choices.clone();
@@ -578,6 +674,8 @@ impl Ui {
                 spec.column = column.selected().checked_sub(1).map(|v| b.left + v as i32);
                 spec.measure = b.left + measure.selected() as i32;
                 spec.op = op.selected() as usize;
+                spec.show = show.selected() as usize;
+                spec.sort = sort.selected() as usize;
                 spec.filter = filter.selected().checked_sub(1).and_then(|i| {
                     choices
                         .borrow()
@@ -639,8 +737,8 @@ impl Ui {
                             tr("grupos")
                         ));
                         let body = Row::new(Vertical, 18);
-                        body.append(&preview(&report, spec.totals, spec.op));
-                        if spec.totals || spec.column.is_none() {
+                        body.append(&preview(&report, &spec));
+                        if spec.show != 2 && (spec.totals || spec.column.is_none()) {
                             let title = format!(
                                 "{} · {} / {}",
                                 tr(OPS[spec.op]),
@@ -661,7 +759,16 @@ impl Ui {
                 busy.set(false);
             })
         };
-        for dd in [row, column, measure, op, options, filter.clone()] {
+        for dd in [
+            row,
+            column,
+            measure,
+            op,
+            show,
+            sort,
+            options,
+            filter.clone(),
+        ] {
             let rebuild = dd == filter;
             let weak = Rc::downgrade(&update);
             dd.connect_selected_notify(move |_| {
@@ -731,11 +838,7 @@ fn comparison(report: &Summary, title: &str, p: &Spec) -> Row {
         }
         bar.add_css_class("summary");
         row.append(&bar);
-        let amount = label(&if p.op == 1 {
-            number(n)
-        } else {
-            format!("{n:.2}").replace('.', ",")
-        });
+        let amount = label(&display_value(n, p));
         amount.set_width_chars(12);
         amount.set_max_width_chars(12);
         amount.set_xalign(1.);
@@ -744,7 +847,17 @@ fn comparison(report: &Summary, title: &str, p: &Spec) -> Row {
     }
     body
 }
-fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
+fn display_value(x: f64, p: &Spec) -> String {
+    if p.show != 0 {
+        format!("{:.2}%", x * 100.).replace('.', ",")
+    } else if matches!(p.op, 1 | 5) {
+        number(x)
+    } else {
+        format!("{x:.2}").replace('.', ",")
+    }
+}
+fn preview(report: &Summary, p: &Spec) -> gtk::Grid {
+    let totals = p.totals;
     let grid = gtk::Grid::new();
     grid.set_valign(gtk::Align::Start);
     let cell = |r: i32, c: i32, t: &str, head: bool| {
@@ -772,15 +885,7 @@ fn preview(report: &Summary, totals: bool, op: usize) -> gtk::Grid {
         let r = i as i32 + 1;
         cell(r, 0, k, head);
         for (j, v) in values.iter().take(15).enumerate() {
-            let t = v
-                .map(|x| {
-                    if op == 1 {
-                        number(x)
-                    } else {
-                        format!("{x:.2}").replace('.', ",")
-                    }
-                })
-                .unwrap_or_default();
+            let t = v.map(|x| display_value(x, p)).unwrap_or_default();
             cell(r, j as i32 + 1, &t, head)
         }
     }
@@ -803,6 +908,55 @@ mod tests {
         assert_eq!((p.row, p.measure), (2, 6));
         p.column = Some(3);
         p
+    }
+    #[test]
+    fn numeric_aggregations() {
+        let mut st = Stats::default();
+        for v in [2., 4., 6.] {
+            st.add(&CellValue::Number(v));
+        }
+        st.add(&CellValue::String("x".into()));
+        for (op, n) in [12., 4., 4., 2., 6., 3., 48., 2., 4.]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(st.result(op), Some(n));
+        }
+        let mut sums = Stats::default();
+        for n in [1e16, 1., -1e16] {
+            sums.add(&CellValue::Number(n));
+        }
+        assert_eq!(sums.result(0), Some(1.));
+    }
+    #[test]
+    fn percentages_and_ranking() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.sort = 1;
+        p.totals = false;
+        let sum = |row: &Vec<Option<f64>>| row.iter().flatten().sum::<f64>();
+        let raw = summarize(&m, &p).unwrap();
+        assert!(raw.rows.windows(2).all(|r| sum(&r[0].1) >= sum(&r[1].1)));
+        p.show = 2;
+        let r = summarize(&m, &p).unwrap();
+        assert!(r.rows.iter().all(|(_, v)| (sum(v) - 1.).abs() < 1e-12));
+        p.show = 3;
+        let r = summarize(&m, &p).unwrap();
+        for i in 0..r.headings.len() - 1 {
+            assert!((r.rows.iter().filter_map(|(_, v)| v[i]).sum::<f64>() - 1.).abs() < 1e-12);
+        }
+        p.show = 1;
+        p.totals = true;
+        let s = publish(&mut m, p, None).unwrap();
+        let copy = decode(&encode(&m).unwrap()).unwrap();
+        let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
+        assert_eq!((p.show, p.sort), (1, 1));
+        assert!(value(&copy, s, p.height, p.width).contains("100"));
+        assert!(matches!(
+            copy.get_model()
+                .get_cell_value_by_index(s, p.height, p.width),
+            Ok(CellValue::Number(1.))
+        ));
     }
     #[test]
     fn aggregate() {

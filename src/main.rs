@@ -1017,6 +1017,16 @@ fn editor_smoke() {
     })
     .unwrap();
     columns.set_selected(3);
+    let percentage = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
+        d.selected_item()
+            .and_then(|i| i.downcast::<gtk::StringObject>().ok())
+            .is_some_and(|i| i.string() == "Valores")
+    })
+    .unwrap();
+    percentage.set_selected(1);
+    settle();
+    assert!(find_widget::<Label>(w.upcast_ref(), |l| l.text() == "100,00%").is_some());
+    percentage.set_selected(0);
     let filter = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
         d.selected_item()
             .and_then(|i| i.downcast::<gtk::StringObject>().ok())
