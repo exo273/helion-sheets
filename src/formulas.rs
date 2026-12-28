@@ -373,6 +373,42 @@ mod compatibility_rc6 {
     }
 
     #[test]
+    fn regional_text_dates_and_amounts() {
+        let mut m = empty();
+        let cases = [
+            (r#"=FIXED(1234.5,2)"#, "1.234,50", "1,234.50"),
+            (r#"=DOLLAR(1234.5,2)"#, "$1.234,50", "$1,234.50"),
+            (r#"=VALUE(FIXED(1234.5,2))"#, "1234,5", "1234,5"),
+            (r#"=VALUE("1,,000")"#, "#¡VALOR!", "#¡VALOR!"),
+            (r#"=VALUE("1..000")"#, "#¡VALOR!", "#¡VALOR!"),
+            (r#"=DAY(DATEVALUE("03/04/2025"))"#, "3", "4"),
+            (r#"=MONTH(DATEVALUE("2025-04-03"))"#, "4", "4"),
+            (r#"=DAY(DATEVALUE("27/02/2024"))"#, "27", "27"),
+            (r#"=DATEVALUE("29/02/1900")"#, "60", "60"),
+            (r#"=NUMBERVALUE("1,000")"#, "1", "1000"),
+            (r#"=NUMBERVALUE("1.234,50")"#, "1234,5", "#¡VALOR!"),
+            (r#"=NUMBERVALUE("1,234.50")"#, "#¡VALOR!", "1234,5"),
+            (r#"=NUMBERVALUE("1 234,50",",a",".b")"#, "1234,5", "1234,5"),
+            (r#"=NUMBERVALUE("300%%")"#, "0,03", "0,03"),
+            (r#"=NUMBERVALUE("")"#, "0", "0"),
+            (r#"=NUMBERVALUE("1,2,3",",",".")"#, "#¡VALOR!", "#¡VALOR!"),
+        ];
+        for (i, (expr, _, _)) in cases.iter().enumerate() {
+            formula(&mut m, i as i32 + 1, expr);
+        }
+        for us in [false, true] {
+            m.set_us_text_numbers(us);
+            let copy = decode(&m.snapshot()().unwrap()).unwrap();
+            for (i, (expr, es, en)) in cases.iter().enumerate() {
+                let expected = if us { en } else { es };
+                for book in [&m, &copy] {
+                    assert_eq!(value(book, 0, i as i32 + 1, 5), *expected, "{expr} US={us}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn numeric_text_region_follows_book() {
         let mut m = empty();
         formula(&mut m, 1, r#"=VALUE("$1,000")"#);
@@ -380,7 +416,7 @@ mod compatibility_rc6 {
         formula(&mut m, 3, r#"=DOLLAR(DOLLAR(1))"#);
         assert_eq!(value(&m, 0, 1, 5), "1");
         assert_eq!(value(&m, 0, 2, 5), "$534,00");
-        assert_eq!(value(&m, 0, 3, 5), "$1.00");
+        assert_eq!(value(&m, 0, 3, 5), "$1,00");
         m.set_us_text_numbers(true);
         m.record(0);
         assert_eq!(value(&m, 0, 1, 5), "1000");
@@ -391,6 +427,7 @@ mod compatibility_rc6 {
         assert!(copy.us_text_numbers());
         assert_eq!(value(&copy, 0, 1, 5), "1000");
         assert_eq!(value(&copy, 0, 2, 5), "$534.00");
+        assert_eq!(value(&copy, 0, 3, 5), "$1.00");
         copy.set_user_input(0, 4, 5, "=SUMA(1,5;2)").unwrap();
         assert_eq!(value(&copy, 0, 4, 5), "3,5");
     }

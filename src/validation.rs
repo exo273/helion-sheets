@@ -463,7 +463,7 @@ fn range_lists_roundtrip() {
 }
 
 // Cached results are evidence of a possible region mismatch, never inputs to
-// the calculation. Only flag direct VALUE calls with a numeric cache.
+// the calculation. Only flag direct number/date conversions with a numeric cache.
 fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
     let doc = Document::parse(xml).ok()?;
     let name = &m.get_model().workbook.worksheets.get(sheet as usize)?.name;
@@ -471,7 +471,14 @@ fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
         .filter(|n| n.has_tag_name("c"))
         .find_map(|c| {
             let f = c.children().find(|n| n.has_tag_name("f"))?.text()?.trim();
-            if !f.get(..6)?.eq_ignore_ascii_case("VALUE(") || !f.ends_with(')') {
+            let (name_raw, _) = f.split_once('(')?;
+            let label = match name_raw.to_ascii_uppercase().trim_start_matches("_XLFN.") {
+                "VALUE" => "VALOR",
+                "DATEVALUE" => "FECHANUMERO",
+                "NUMBERVALUE" => "VALOR.NUMERO",
+                _ => return None,
+            };
+            if !f.ends_with(')') {
                 return None;
             }
             let saved = c
@@ -490,7 +497,7 @@ fn number_warning(m: &Book, sheet: u32, xml: &str) -> Option<String> {
                 _ => value(m, sheet, r, col),
             };
             Some(format!(
-                "{name}!{address} · VALOR\n{}   {saved}\nHelion Sheets   {current}",
+                "{name}!{address} · {label}\n{}   {saved}\nHelion Sheets   {current}",
                 tr("Original")
             ))
         })
@@ -505,4 +512,29 @@ fn warn_on_value_mismatch() {
     assert_eq!(value(&m, 0, 1, 1), "1");
     m.set_us_text_numbers(true);
     assert!(number_warning(&m, 0, xml).is_none());
+}
+
+#[test]
+fn warn_on_ambiguous_date_and_number() {
+    let mut m = empty();
+    for (local, stored, expected) in [
+        (
+            r#"FECHANUMERO("03/04/2025")"#,
+            r#"DATEVALUE("03/04/2025")"#,
+            45720,
+        ),
+        (
+            r#"VALOR.NUMERO("1,000")"#,
+            r#"_xlfn.NUMBERVALUE("1,000")"#,
+            1000,
+        ),
+    ] {
+        m.set_us_text_numbers(false);
+        m.set_user_input(0, 1, 1, &format!("={local}")).unwrap();
+        let xml =
+            format!(r#"<worksheet><c r="A1"><f>{stored}</f><v>{expected}</v></c></worksheet>"#);
+        assert!(number_warning(&m, 0, &xml).is_some());
+        m.set_us_text_numbers(true);
+        assert!(number_warning(&m, 0, &xml).is_none(), "{stored}");
+    }
 }

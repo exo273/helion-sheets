@@ -1,8 +1,23 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC6
+# Compatibilidad de Excel en Helion Sheets 1.0 RC7
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce 497 de esos nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+
+## Cobertura de ejecución en RC7
+
+El motor ejecutó 2.774 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
+
+~~~sh
+SHEETS_TRACE_FUNCTIONS=1 cargo test --manifest-path vendor/ironcalc_base/Cargo.toml --lib -- --nocapture 2> /tmp/helion-functions.log
+awk '$1=="EXEC" && $2=="value" {print $3}' /tmp/helion-functions.log | sort -u | wc -l
+~~~
+
+Se observaron 492 nombres con algún resultado sin error de nivel superior, incluyendo ECMA.CEILING. Una matriz puede contener errores internos. LAMBDA sigue una ruta propia y se verificó con `LAMBDA(x,x+1)(4)`. NA devuelve un error por definición y se comprobó con ISNA. Así quedan casos ejecutados para 493 nombres del índice de Microsoft. Las cuatro funciones ETS siguen sin implementación. Esta medición no certifica cada argumento ni todos los resultados contra Excel.
+
+La [batería de referencia](vendor/ironcalc_base/src/test/test_helion_coverage.rs) usa identidades matemáticas, series lineales, flujos anuales y el [ejemplo ODDFYIELD de Microsoft](https://support.microsoft.com/en-us/excel/functions/oddfyield-function). Para las fechas de 1900 se contrastan el número almacenado y la representación visible, incluido el [día ficticio de Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/wrongly-assumes-1900-is-leap-year).
+
+Las expectativas heredadas se ajustaron para representar el calendario de Excel, la coerción de cadenas vacías directas en OR y XOR y la normalización de prefijos conocidos en el editor. Un nombre desconocido conserva el prefijo y puede cambiar a minúsculas. La prueba alemana distingue una coma de escala para miles de dos para millones. Por precaución, una agrupación incompleta como `1,234567` en la entrada inglesa queda como texto en lugar de convertirse en 1234567.
 
 ## AGREGADO en RC5
 
@@ -15,7 +30,7 @@ Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.m
 
 ## Comparación con libros públicos
 
-Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con punto decimal, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con la configuración española predeterminada coinciden 8.667 al abrirlos. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con punto decimal, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con la configuración española predeterminada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
 
 | Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
 |---|---:|---:|---:|---:|
@@ -50,7 +65,19 @@ Los casos límite de las sumas por pares siguen los valores del libro y el [comp
 
 ### Separadores por libro
 
-En **Fórmulas → Separadores**, elige coma o punto decimal para las conversiones de TEXTO, VALOR y MONEDA. Sheets mantiene la sintaxis española del editor. Al importar, si detecta una diferencia en una llamada directa a VALUE con resultado numérico almacenado, muestra el primer caso para que puedas revisar el importe. El valor guardado puede estar desactualizado. Sheets nunca lo usa para sustituir el cálculo. Este aviso no cubre todas las expresiones anidadas ni los libros sin resultados almacenados.
+En **Fórmulas → Separadores**, elige coma o punto decimal para las conversiones de TEXTO, VALOR, MONEDA, FIJO, VALOR.NUMERO y FECHANUMERO. Sheets mantiene la sintaxis española del editor. Al importar, si detecta una diferencia en una llamada directa a VALUE, NUMBERVALUE o DATEVALUE con resultado numérico almacenado, muestra el primer caso para que puedas revisar el importe. El valor guardado puede estar desactualizado. Sheets nunca lo usa para sustituir el cálculo. Este aviso no cubre todas las expresiones anidadas ni los libros sin resultados almacenados.
+
+En `FormulaEvalTestData_Copy.xlsx` se localizaron las once diferencias respecto a los valores estadounidenses almacenados.
+
+| Celdas | Fórmula | Coma decimal | Punto decimal |
+|---|---|---|---|
+| D420:H420 y J420:L420 | MONEDA | Por ejemplo, $1,00 | $1.00 |
+| E1372 y F1372 | TEXTO | 321,32' y $534,00' | 321.32' y $534.00' |
+| E1444 | VALOR("$1,000") | 1 | 1000 |
+
+Las diez primeras son cadenas. Solo E1444 cambia de valor numérico. Las cadenas también pueden afectar comparaciones. MONEDA conserva el símbolo $ en ambos perfiles. El perfil cambia las conversiones de fórmulas, sin modificar el idioma de la interfaz, la sintaxis de entrada ni todas las convenciones monetarias de un país.
+
+Con [VALOR.NUMERO](https://support.microsoft.com/en-us/excel/functions/numbervalue-function), los separadores explícitos prevalecen sobre el perfil. Para evitar ambigüedades, usa `=VALOR.NUMERO("1.234,50";",";".")`. En FECHANUMERO, `03/04/2025` es el 3 de abril con coma y el 4 de marzo con punto. Se mantiene el orden de `2025-04-03`. La prueba `cargo test --locked regional_text_dates_and_amounts` comprueba ambas configuraciones antes y después de reabrir una copia.
 
 El cambio se puede deshacer. Sheets guarda la selección de punto decimal como extensión del libro XLSX. Otras aplicaciones pueden ignorarla o eliminarla al guardar.
 

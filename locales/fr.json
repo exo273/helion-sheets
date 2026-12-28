@@ -2,7 +2,7 @@
   "Separadores": "Séparateurs",
   "Coma decimal": "Virgule décimale",
   "Punto decimal": "Point décimal",
-  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Recalcule TEXTE, CNUM et DEVISE dans tout le classeur.",
+  "Recalcula números y fechas a partir de texto en todo el libro.": "Recalcule les nombres et dates issus du texte dans tout le classeur.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Ouvrez un fichier de code ou un classeur avec des macros.",
   "Abrir": "Ouvrir",
   "Abrir código…": "Ouvrir le code…",

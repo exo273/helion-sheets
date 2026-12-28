@@ -2,7 +2,7 @@
   "Separadores": "Trennzeichen",
   "Coma decimal": "Dezimalkomma",
   "Punto decimal": "Dezimalpunkt",
-  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "TEXT, WERT und DM in der gesamten Arbeitsmappe neu berechnen.",
+  "Recalcula números y fechas a partir de texto en todo el libro.": "Berechnet Zahlen und Datumswerte aus Text in der gesamten Arbeitsmappe neu.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Öffnen Sie eine Codedatei oder eine Arbeitsmappe mit Makros.",
   "Abrir": "Öffnen",
   "Abrir código…": "Code öffnen…",

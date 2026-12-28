@@ -179,7 +179,7 @@ impl Ui {
             let comma = tr("Coma decimal");
             let point = tr("Punto decimal");
             let label = if current { point } else { comma };
-            let detail = tr("Recalcula TEXTO, VALOR y MONEDA en todo el libro.");
+            let detail = tr("Recalcula números y fechas a partir de texto en todo el libro.");
             let imported = warning.is_some();
             let notice = warning
                 .map(|text| format!("{text}\n\n"))
@@ -187,7 +187,7 @@ impl Ui {
             let prompt = gtk::AlertDialog::builder()
                 .message(format!("{} · {label}", tr("Separadores")))
                 .detail(format!(
-                    "{notice}{detail}\n\n{comma}   1,000 → 1\n{point}   1,000 → 1000"
+                    "{notice}{detail}\n\n{comma}   1,000 → 1      ·   03/04/2025 → 2025-04-03\n{point}   1,000 → 1000   ·   03/04/2025 → 2025-03-04"
                 ))
                 .buttons([tr("Cancelar"), comma, point])
                 .default_button(if current { 2 } else { 1 })

@@ -7,9 +7,11 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC6
+## Helion Sheets 1.0 RC7
 
-- **Fórmulas → Separadores.** Elige cómo interpretar el texto numérico en cada libro. Con coma decimal, `1,000` equivale a 1. Con punto decimal, equivale a 1000. Revisa el aviso de VALOR si la cantidad calculada difiere de la guardada.
+- **Fórmulas → Separadores.** Elige cómo interpretar el texto numérico en cada libro. Con coma decimal, `1,000` equivale a 1. Con punto decimal, equivale a 1000. La fecha de texto `03/04/2025` corresponde al 3 de abril con coma o al 4 de marzo con punto. Para intercambiar datos entre regiones, usa fechas ISO como `2025-04-03` o la función FECHA.
+- **Importación.** Revisa los avisos de VALOR, VALOR.NUMERO y FECHANUMERO cuando el cálculo difiera del resultado almacenado. Puedes deshacer el cambio de perfil.
+- **Presentación.** FIJO y MONEDA usan los separadores del libro. El motor muestra fracciones mixtas simples y corrige la agrupación de miles, el redondeo científico y las primeras fechas de 1900.
 - **Compatibilidad XLSX.** Se corrigieron las comparaciones dentro de concatenaciones, los rangos de SUMAR.SI, los pares sin números de la familia SUMX y los casos escalares de MODE, T y SUMAPRODUCTO.
 
 - **AGREGADO.** Elige entre 19 operaciones y ocho opciones para tratar filas ocultas, errores y totales anidados. Los filtros de valores se aplican también al cálculo de SUBTOTALES.

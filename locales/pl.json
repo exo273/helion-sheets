@@ -2,7 +2,7 @@
   "Separadores": "Separatory",
   "Coma decimal": "Przecinek dziesiętny",
   "Punto decimal": "Kropka dziesiętna",
-  "Recalcula TEXTO, VALOR y MONEDA en todo el libro.": "Przelicza konwersje tekstu, liczb i walut w całym skoroszycie.",
+  "Recalcula números y fechas a partir de texto en todo el libro.": "Przelicza liczby i daty z tekstu w całym skoroszycie.",
   "Abre un archivo de código o un libro con macros para comenzar.": "Otwórz plik kodu lub skoroszyt z makrami.",
   "Abrir": "Otwórz",
   "Abrir código…": "Otwórz kod…",
