@@ -38,6 +38,13 @@ impl<'a> Model<'a> {
                     ))
                 }
                 e @ CalcResult::Error { .. } => return Err(e),
+                CalcResult::EmptyCell if matches!(arg, Node::ReferenceKind { .. }) => {
+                    return Err(CalcResult::new_error(
+                        Error::VALUE,
+                        cell,
+                        "Blank scalar mode argument".into(),
+                    ));
+                }
                 CalcResult::EmptyCell | CalcResult::EmptyArg => {}
                 _ => {}
             }

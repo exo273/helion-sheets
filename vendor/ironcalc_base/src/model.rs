@@ -194,6 +194,7 @@ fn formula_value_to_spill_value(v: &FormulaValue) -> SpillValue {
 pub struct Model<'a> {
     /// A Rust internal representation of an Excel workbook
     pub workbook: Workbook,
+    pub(crate) us_text_numbers: bool,
     pub(crate) filtered_rows: std::collections::BTreeMap<u32, std::collections::BTreeSet<i32>>,
     /// A list of parsed formulas. They are shared, not owned, so that the
     /// evaluation can hold on to the formula it is running, while the model is
@@ -1844,6 +1845,7 @@ impl<'a> Model<'a> {
 
         let mut model = Model {
             workbook,
+            us_text_numbers: false,
             filtered_rows: Default::default(),
             parsed_formulas,
             shared_formula_lookup: Vec::new(),
@@ -3540,6 +3542,16 @@ impl<'a> Model<'a> {
         self.workbook
             .worksheet_mut(sheet)?
             .set_column_hidden(column, hidden)
+    }
+
+    // Formula text conversions can follow the source workbook without
+    // changing the editor's input syntax, date settings or function names.
+    pub(crate) fn text_number_locale(&self) -> &Locale {
+        if self.us_text_numbers {
+            get_default_locale()
+        } else {
+            self.locale
+        }
     }
 
     #[inline]

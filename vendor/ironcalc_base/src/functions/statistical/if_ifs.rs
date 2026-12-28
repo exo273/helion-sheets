@@ -340,7 +340,7 @@ impl<'a> Model<'a> {
         node: &Node,
         cell: CellReferenceIndex,
     ) -> Result<Range, CalcResult> {
-        let value = self.evaluate_node_in_context(node, cell);
+        let value = self.evaluate_node_with_reference(node, cell);
         if value.is_error() {
             return Err(value);
         }
@@ -372,58 +372,69 @@ impl<'a> Model<'a> {
         sum_range: &Node,
         cell: CellReferenceIndex,
     ) -> CalcResult {
-        // Collect the criteria into a 2-D grid of scalar values. A scalar
-        // criterion takes the ordinary (non-spilling) SUMIFS path.
-        let criteria_grid: Vec<Vec<CalcResult>> = match self
-            .evaluate_node_in_context(criteria, cell)
-        {
-            CalcResult::Range { left, right } => {
-                if left.sheet != right.sheet {
-                    return CalcResult::new_error(
-                        Error::VALUE,
-                        cell,
-                        "Ranges are in different sheets".to_string(),
-                    );
-                }
-                let mut grid = Vec::new();
-                for r in left.row..=right.row {
-                    let mut row = Vec::new();
-                    for c in left.column..=right.column {
-                        row.push(self.evaluate_cell(CellReferenceIndex {
-                            sheet: left.sheet,
-                            row: r,
-                            column: c,
-                        }));
-                    }
-                    grid.push(row);
-                }
-                grid
-            }
-            CalcResult::Array(array) => array
-                .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|node| array_node_to_calc_result(node, cell))
-                        .collect()
-                })
-                .collect(),
-            _ => {
-                // Single criterion: delegate to SUMIFS, which returns a scalar.
-                let arguments = vec![sum_range.clone(), criteria_range.clone(), criteria.clone()];
-                return self.fn_sumifs(&arguments, cell);
-            }
-        };
-
-        // Range/array criteria: resolve the ranges once, then compute one sum
-        // per criterion and spill the results.
-        let sum_range = match self.node_to_range(sum_range, cell) {
-            Ok(r) => r,
-            Err(e) => return e,
-        };
         let criteria_range = match self.node_to_range(criteria_range, cell) {
             Ok(r) => r,
             Err(e) => return e,
         };
+        let mut sum_range = match self.node_to_range(sum_range, cell) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // SUMIF uses sum_range as the upper-left anchor, unlike SUMIFS.
+        sum_range.right.row =
+            sum_range.left.row + (criteria_range.right.row - criteria_range.left.row);
+        sum_range.right.column =
+            sum_range.left.column + (criteria_range.right.column - criteria_range.left.column);
+        if sum_range.right.row > LAST_ROW || sum_range.right.column > LAST_COLUMN {
+            return CalcResult::new_error(Error::REF, cell, "SUMIF range outside worksheet".into());
+        }
+        let criteria_grid: Vec<Vec<CalcResult>> =
+            match self.evaluate_node_in_context(criteria, cell) {
+                CalcResult::Range { left, right } => {
+                    if left.sheet != right.sheet {
+                        return CalcResult::new_error(
+                            Error::VALUE,
+                            cell,
+                            "Ranges are in different sheets".to_string(),
+                        );
+                    }
+                    let mut grid = Vec::new();
+                    for r in left.row..=right.row {
+                        let mut row = Vec::new();
+                        for c in left.column..=right.column {
+                            row.push(self.evaluate_cell(CellReferenceIndex {
+                                sheet: left.sheet,
+                                row: r,
+                                column: c,
+                            }));
+                        }
+                        grid.push(row);
+                    }
+                    grid
+                }
+                CalcResult::Array(array) => array
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|node| array_node_to_calc_result(node, cell))
+                            .collect()
+                    })
+                    .collect(),
+                criterion => {
+                    let mut total = 0.;
+                    let pred = [build_criteria(&criterion, self.locale)];
+                    return match self.run_ifs(
+                        &sum_range,
+                        std::slice::from_ref(&criteria_range),
+                        &pred,
+                        cell,
+                        |v| total += v,
+                    ) {
+                        Ok(()) => CalcResult::Number(total),
+                        Err(e) => e,
+                    };
+                }
+            };
 
         let mut output: Vec<Vec<ArrayNode>> = Vec::with_capacity(criteria_grid.len());
         for criteria_row in &criteria_grid {

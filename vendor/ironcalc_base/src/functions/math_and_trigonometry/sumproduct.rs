@@ -54,6 +54,15 @@ impl<'a> Model<'a> {
                 for node in row {
                     let v = match node {
                         ArrayNode::Number(v) => *v,
+                        // A 1x1 reference is a scalar product. Larger arrays
+                        // use zero for text and blanks instead.
+                        ArrayNode::String(_) | ArrayNode::Empty if rows == 1 && cols == 1 => {
+                            return CalcResult::new_error(
+                                Error::VALUE,
+                                cell,
+                                "Non-numeric scalar".into(),
+                            );
+                        }
                         ArrayNode::Boolean(_) | ArrayNode::String(_) | ArrayNode::Empty => 0.0,
                         ArrayNode::Error(e) => {
                             return CalcResult::Error {

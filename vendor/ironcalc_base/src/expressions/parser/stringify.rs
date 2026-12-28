@@ -684,48 +684,26 @@ fn stringify(
                 language
             )
         ),
-        OpConcatenateKind { left, right } => format!(
-            "{}&{}",
-            stringify(
-                left,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            ),
-            stringify(
-                right,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            )
-        ),
-        CompareKind { kind, left, right } => format!(
-            "{}{}{}",
-            stringify(
-                left,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            ),
-            kind,
-            stringify(
-                right,
-                context,
-                displace_data,
-                export_to_excel,
-                locale,
-                language
-            )
-        ),
+        OpConcatenateKind { left, right } | CompareKind { left, right, .. } => {
+            // Comparison binds less tightly than concatenation. Rebuilding the
+            // formula without these parentheses would change its result.
+            let operand = |n: &Node| {
+                let text = stringify(n, context, displace_data, export_to_excel, locale, language);
+                if matches!(n, CompareKind { .. }) {
+                    format!("({text})")
+                } else {
+                    text
+                }
+            };
+            let op = match node {
+                CompareKind { kind, .. } => kind.to_string(),
+                _ => "&".to_string(),
+            };
+            format!("{}{op}{}", operand(left), operand(right))
+        }
         OpSumKind { kind, left, right } => {
             // CompareKind has lower precedence than +/-, so wrap it to preserve semantics
-            let left_str = if matches!(**left, CompareKind { .. }) {
+            let left_str = if matches!(**left, CompareKind { .. } | OpConcatenateKind { .. }) {
                 format!(
                     "({})",
                     stringify(
@@ -749,7 +727,7 @@ fn stringify(
             };
             // if kind is minus then we need parentheses in the right side if they are OpSumKind or CompareKind
             let right_str = if (matches!(kind, OpSum::Minus) && matches!(**right, OpSumKind { .. }))
-                | matches!(**right, CompareKind { .. })
+                | matches!(**right, CompareKind { .. } | OpConcatenateKind { .. })
             {
                 format!(
                     "({})",
@@ -777,7 +755,7 @@ fn stringify(
         }
         OpProductKind { kind, left, right } => {
             let x = match **left {
-                OpSumKind { .. } | CompareKind { .. } => format!(
+                OpSumKind { .. } | OpConcatenateKind { .. } | CompareKind { .. } => format!(
                     "({})",
                     stringify(
                         left,
@@ -798,7 +776,10 @@ fn stringify(
                 ),
             };
             let y = match **right {
-                OpSumKind { .. } | CompareKind { .. } | OpProductKind { .. } => format!(
+                OpSumKind { .. }
+                | OpConcatenateKind { .. }
+                | CompareKind { .. }
+                | OpProductKind { .. } => format!(
                     "({})",
                     stringify(
                         right,

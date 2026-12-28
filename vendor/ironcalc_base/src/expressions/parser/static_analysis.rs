@@ -169,7 +169,13 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
         }
         Node::FunctionKind { kind, args } => {
             let arg_count = args.len();
-            let signature = get_function_args_signature(kind, arg_count);
+            // Legacy scalar Excel SUMIF intersects the criterion before
+            // matching. Array formulas and user-entered spills bypass this path.
+            let signature = if add && matches!(kind, Function::Sumif) {
+                args_signature_sumif(arg_count)
+            } else {
+                get_function_args_signature(kind, arg_count)
+            };
             for index in 0..arg_count {
                 if matches!(signature[index], Signature::Scalar)
                     && matches!(
@@ -272,7 +278,13 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
         }
         Node::FunctionKind { kind, args } => {
             let arg_count = args.len();
-            let signature = get_function_args_signature(kind, arg_count);
+            // Legacy scalar Excel SUMIF intersects the criterion before
+            // matching. Array formulas and user-entered spills bypass this path.
+            let signature = if add && matches!(kind, Function::Sumif) {
+                args_signature_sumif(arg_count)
+            } else {
+                get_function_args_signature(kind, arg_count)
+            };
             for index in 0..arg_count {
                 // Scalar arguments are an intersecting context; vector arguments
                 // (ranges/arrays) are not.
@@ -1161,7 +1173,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Regexextract => args_signature_scalars(arg_count, 2, 1),
         Function::Regexreplace => args_signature_scalars(arg_count, 3, 0),
         Function::Regextest => args_signature_scalars(arg_count, 2, 0),
-        Function::T => args_signature_scalars(arg_count, 1, 0),
+        Function::T => args_signature_one_vector(arg_count),
         Function::Text => args_signature_scalars(arg_count, 2, 0),
         Function::Textafter => args_signature_textafter(arg_count),
         Function::Textbefore => args_signature_textafter(arg_count),

@@ -309,6 +309,19 @@ impl<'a> UserModel<'a> {
         &self.model
     }
 
+    /// Whether numeric text in formulas uses US separators.
+    pub fn us_text_numbers(&self) -> bool {
+        self.model.us_text_numbers
+    }
+
+    /// Change numeric text conversions without changing the display language.
+    pub fn set_us_text_numbers(&mut self, enabled: bool) {
+        if self.model.us_text_numbers != enabled {
+            self.model.us_text_numbers = enabled;
+            self.evaluate_if_not_paused();
+        }
+    }
+
     /// Filter state belongs to the application, separate from manual hiding.
     pub fn set_filtered_rows(
         &mut self,

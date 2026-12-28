@@ -38,14 +38,21 @@ impl<'a> Model<'a> {
             return CalcResult::new_error(Error::NA, cell, "Different array lengths".into());
         }
         let mut sum = 0.;
+        let mut has_pair = false;
         for (x, y) in a.into_iter().flatten().zip(b.into_iter().flatten()) {
             match (x, y) {
                 (ArrayNode::Error(e), _) | (_, ArrayNode::Error(e)) => {
                     return CalcResult::new_error(e, cell, "Input error".into())
                 }
-                (ArrayNode::Number(x), ArrayNode::Number(y)) => sum += op(x, y),
+                (ArrayNode::Number(x), ArrayNode::Number(y)) => {
+                    has_pair = true;
+                    sum += op(x, y)
+                }
                 _ => {}
             }
+        }
+        if !has_pair {
+            return CalcResult::new_error(Error::DIV, cell, "No numeric pairs".into());
         }
         CalcResult::Number(sum)
     }

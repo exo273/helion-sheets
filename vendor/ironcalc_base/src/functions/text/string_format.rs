@@ -69,9 +69,32 @@ impl<'a> Model<'a> {
         if args.is_empty() || args.len() > 2 {
             return CalcResult::new_args_number_error(cell);
         }
-        let value = match self.get_number(&args[0], cell) {
-            Ok(f) => f,
-            Err(e) => return e,
+        let input = self.evaluate_node_in_context(&args[0], cell);
+        // DOLLAR emits "$1.00" even in a comma-decimal UI. Accept its
+        // own output when the selected region cannot parse that currency.
+        let value = if let CalcResult::String(ref text) = input {
+            use crate::formatter::format::parse_formatted_number;
+            let currency = ["$", "€"];
+            let parsed = parse_formatted_number(text, &currency, self.text_number_locale())
+                .or_else(|err| {
+                    if text.trim_start().starts_with('$') {
+                        parse_formatted_number(text, &currency, crate::locale::get_default_locale())
+                    } else {
+                        Err(err)
+                    }
+                });
+            match parsed {
+                Ok((v, _)) => v,
+                Err(_) => match self.cast_to_number(input, cell) {
+                    Ok(v) => v,
+                    Err(e) => return e,
+                },
+            }
+        } else {
+            match self.cast_to_number(input, cell) {
+                Ok(v) => v,
+                Err(e) => return e,
+            }
         };
         let decimals = if args.len() == 2 {
             match self.get_number(&args[1], cell) {

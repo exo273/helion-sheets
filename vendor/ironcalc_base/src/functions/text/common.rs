@@ -401,7 +401,7 @@ impl<'a> Model<'a> {
                         })
                     }
                 };
-                let locale = self.locale;
+                let locale = self.text_number_locale();
                 let mut output = Vec::with_capacity(arr.len());
                 for row in arr {
                     let mut data_row = Vec::with_capacity(row.len());
@@ -457,7 +457,7 @@ impl<'a> Model<'a> {
                         unreachable!()
                     }
                 };
-                let d = format_number(value, &format_code, self.locale);
+                let d = format_number(value, &format_code, self.text_number_locale());
                 if let Some(_e) = d.error {
                     return CalcResult::Error {
                         error: Error::VALUE,
@@ -1184,7 +1184,9 @@ impl<'a> Model<'a> {
         match self.evaluate_node_in_context(&args[0], cell) {
             CalcResult::String(text) => {
                 let currencies = vec!["$", "€"];
-                if let Ok((value, _)) = parse_formatted_number(&text, &currencies, self.locale) {
+                if let Ok((value, _)) =
+                    parse_formatted_number(&text, &currencies, self.text_number_locale())
+                {
                     return CalcResult::Number(value);
                 };
                 // A plain decimal from an invariant formula can still be valid
@@ -1228,8 +1230,14 @@ impl<'a> Model<'a> {
         if args.len() != 1 {
             return CalcResult::new_args_number_error(cell);
         }
-        // FIXME: Implicit intersection
-        let result = self.evaluate_node_in_context(&args[0], cell);
+        // Legacy T takes the upper-left cell of a reference, regardless
+        // of the position of the formula. An explicit @ is resolved first.
+        let result = match self.evaluate_node_in_context(&args[0], cell) {
+            CalcResult::Range { left, right } if left.sheet == right.sheet => {
+                self.evaluate_cell(left)
+            }
+            other => other,
+        };
         match result {
             CalcResult::String(_) => result,
             error @ CalcResult::Error { .. } => error,

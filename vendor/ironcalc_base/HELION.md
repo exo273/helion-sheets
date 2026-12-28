@@ -9,3 +9,5 @@ The lexer recognizes a deleted reference after a sheet qualifier. The build scri
 RC4 exposes function names, display translation and effective links. It patches the Spanish RECEIVED name, simple 3-D aggregates on import, array XLOOKUP, exact whole-column VLOOKUP, optional OFFSET arguments, early 1900 date functions, text conversion, logical and statistical arguments, and matrix and paired sums. See the application compatibility report for coverage.
 
 RC5 adds AGGREGATE, runtime filter state keyed by sheet ID, recalculation after visibility edits and undo/redo, and fixes SUBTOTAL 110 and 111 for hidden rows.
+
+RC6 preserves comparison precedence in concatenations and adjusts legacy SUMIF intersection and anchoring, T references, MODE and SUMPRODUCT scalars, and empty numeric pairs in the SUMX family. An optional workbook setting selects US numeric text conversions without changing the formula editor.
