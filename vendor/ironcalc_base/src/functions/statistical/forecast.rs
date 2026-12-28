@@ -318,8 +318,18 @@ impl<'a> Model<'a> {
         // Approximate deleted-phase residuals for diagnostics. A seasonal mean
         // fitted on all cycles absorbs p/n of each innovation. The prediction
         // interval already accounts for fitted parameters independently.
-        let correction = if period > 0 && model.phase_scatter.is_some() && !model.windowed {
-            data.len() as f64 / (data.len() - period) as f64
+        let correction = if period > 0 && model.phase_scatter.is_some() {
+            // Discount incomplete cycles. Centered moving windows only use
+            // interior observations to estimate the phase template.
+            let n = data.len() as f64;
+            let coverage = (data.len() / period * period) as f64 / n;
+            let leverage = period as f64 / n * coverage;
+            1. / (1.
+                - if model.windowed {
+                    leverage * 0.5
+                } else {
+                    leverage
+                })
         } else {
             1.
         };
@@ -343,7 +353,7 @@ impl<'a> Model<'a> {
                     }
                     model.mae * correction / naive
                 }
-                5. => (model.smape * correction).min(2.),
+                5. => (model.smape * if model.windowed { correction } else { 1. }).min(2.),
                 6. => model.mae * correction,
                 7. => model.rmse * correction,
                 _ => return Err(fail(Error::NUM)),
@@ -641,7 +651,14 @@ fn fit(y: &[f64], period: usize) -> Fit {
             absolute += error.abs();
             let denom = v.abs() + predicted.abs();
             if denom > 0. {
-                symmetric += 2. * error.abs() / denom
+                // Normalize each relative residual by the observations in its own phase.
+                let count = (y.len() - i % lag).div_ceil(lag);
+                let adjust = if regression && !partial && period > 0 && count > 1 {
+                    count as f64 / (count - 1) as f64
+                } else {
+                    1.
+                };
+                symmetric += 2. * error.abs() * adjust / denom
             }
         }
         let n = (y.len() - 1) as f64;
@@ -716,7 +733,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
     // in-sample diagnostics and uncertainty on the fitted model.
     if period > 0 && y.len() >= 3 * period && best.phase_scatter.is_some() {
         let early = simulate(best.coeffs, true, true);
-        let weight = period as f64 / (y.len() as f64 + period as f64);
+        let weight = period as f64 / y.len() as f64;
         best.level += weight * (early.level - best.level);
         best.trend += weight * (early.trend - best.trend);
         for (v, w) in best.season.iter_mut().zip(early.season) {
