@@ -229,6 +229,32 @@ fn mixed_hours_and_blanks() {
                 .any(|(k, v)| k == "2026-08-05 12:00" && v[0] == Some(1200.))
         );
     }
+    // Compare an external resize against two complete exports with identical data.
+    let mut full = decode(&large).unwrap();
+    for (fixed, output) in [
+        (false, "SHEETS_COMPLETE_SAMPLE"),
+        (true, "SHEETS_FIXED_SAMPLE"),
+    ] {
+        let mut spec = full.settings(sheet).unwrap().pivot.clone().unwrap();
+        spec.fixed_range = fixed;
+        full.set_selected_sheet(sheet).unwrap();
+        publish(&mut full, spec, Some(sheet)).unwrap();
+        let bytes = encode(&full).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        assert_eq!(zip.by_name("xl/tables/table1.xml").is_ok(), !fixed);
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("xl/workbook.xml").unwrap(), &mut xml)
+            .unwrap();
+        assert_eq!(xml.contains("ROWS(HelionData1[#Data])"), !fixed);
+        if let Some(path) = std::env::var_os(output) {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        let saved = decode(&bytes).unwrap();
+        let pivot = saved.settings(sheet).unwrap().pivot.as_ref().unwrap();
+        let summary = summarize(&saved, pivot).unwrap();
+        assert_eq!(summary.records, 611);
+        assert_eq!(summary.rows.last().unwrap().1[0], Some(4520.));
+    }
     let copy = decode(&data).unwrap();
     assert_eq!(copy.get_worksheets_properties().len(), 2);
     let q = copy.settings(sheet).unwrap().pivot.as_ref().unwrap();

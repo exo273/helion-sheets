@@ -131,6 +131,7 @@ pub(crate) fn import(
             if !(2..=256).contains(&width)
                 || !f.contains(&name)
                 || !f.contains(&format!("ROWS({table})"))
+                    && !f.contains(&format!("ROWS({table}[#Data])"))
             {
                 continue;
             }

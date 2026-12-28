@@ -131,12 +131,17 @@ pub(super) fn project(
             .iter()
             .any(|d| d.name.eq_ignore_ascii_case(&key))
         {
-            tail = Some(format!("MAX({},ROWS({table})+{})", b.bottom + 1, b.top));
+            tail = Some(format!(
+                "MAX({},ROWS({table}[#Data])+{})",
+                b.bottom + 1,
+                b.top
+            ));
             let last = crate::book::col(width);
             let top = b.top;
 
-            let formula =
-                format!("'{name}'!$A${top}:INDEX('{name}'!${last}:${last},ROWS({table})+{top})");
+            let formula = format!(
+                "'{name}'!$A${top}:INDEX('{name}'!${last}:${last},ROWS({table}[#Data])+{top})"
+            );
             parts.dynamic_sources.insert(name.clone(), (key, formula));
         }
     }
