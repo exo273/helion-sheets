@@ -194,6 +194,7 @@ fn formula_value_to_spill_value(v: &FormulaValue) -> SpillValue {
 pub struct Model<'a> {
     /// A Rust internal representation of an Excel workbook
     pub workbook: Workbook,
+    pub(crate) filtered_rows: std::collections::BTreeMap<u32, std::collections::BTreeSet<i32>>,
     /// A list of parsed formulas. They are shared, not owned, so that the
     /// evaluation can hold on to the formula it is running, while the model is
     /// borrowed mutably, without copying it.
@@ -598,11 +599,7 @@ impl<'a> Model<'a> {
     /// Translates an internally-stored (English) formula into the active
     /// language and locale for display to the user. Any leading `=` is
     /// preserved. If the formula fails to parse it is returned unchanged.
-    pub fn internal_formula_to_display(
-        &self,
-        formula: &str,
-        context: &CellReferenceRC,
-    ) -> String {
+    pub fn internal_formula_to_display(&self, formula: &str, context: &CellReferenceRC) -> String {
         let trimmed = formula.trim();
         let had_equals = trimmed.starts_with('=');
         let body = trimmed.strip_prefix('=').unwrap_or(trimmed);
@@ -1847,6 +1844,7 @@ impl<'a> Model<'a> {
 
         let mut model = Model {
             workbook,
+            filtered_rows: Default::default(),
             parsed_formulas,
             shared_formula_lookup: Vec::new(),
             shared_strings,
@@ -3544,8 +3542,14 @@ impl<'a> Model<'a> {
             .set_column_hidden(column, hidden)
     }
 
-    /// Sets whether a row is hidden
     #[inline]
+    pub(crate) fn is_filtered_out(&self, sheet: u32, row: i32) -> bool {
+        self.filtered_rows
+            .get(&self.workbook.worksheets[sheet as usize].sheet_id)
+            .is_some_and(|rows| rows.contains(&row))
+    }
+
+    /// Sets whether a row is hidden
     pub fn set_row_hidden(&mut self, sheet: u32, row: i32, hidden: bool) -> Result<(), String> {
         self.workbook
             .worksheet_mut(sheet)?

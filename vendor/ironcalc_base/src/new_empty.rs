@@ -652,6 +652,7 @@ impl<'a> Model<'a> {
         let parser = Parser::new(worksheet_names, vec![], HashMap::new(), locale, language);
 
         let mut model = Model {
+            filtered_rows: Default::default(),
             workbook,
             shared_strings: HashMap::new(),
             parsed_formulas,

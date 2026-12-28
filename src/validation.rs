@@ -343,6 +343,7 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
             }
         }
         if !f.keep.is_empty() {
+            m.pause_evaluation();
             for r in b.top + 1..=b.bottom {
                 if m.get_model().is_row_hidden(s, r)?
                     && f.keep
@@ -352,6 +353,7 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
                     m.set_rows_hidden(s, r, r, false)?;
                 }
             }
+            m.resume_evaluation();
         }
         m.settings_mut(s).filter = Some(f)
     }

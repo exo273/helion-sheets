@@ -184,3 +184,182 @@ fn forecast_ets_catalog_limit() {
         assert_eq!(&value(&m, 0, row, 3), unsupported, "{formula}");
     }
 }
+
+#[cfg(test)]
+mod aggregate_tests {
+    use super::*;
+    fn check(m: &Book, row: i32, want: f64) {
+        let v = m.get_model().get_cell_value_by_index(0, row, 2).unwrap();
+        let CellValue::Number(n) = v else {
+            panic!("B{row}: {}", value(m, 0, row, 2))
+        };
+        assert!((n - want).abs() < 1e-10, "B{row}: {n} vs {want}");
+    }
+    #[test]
+    fn operations_and_roundtrip() {
+        let mut m = empty();
+        for (r, v) in ["1", "2", "2", "3", "7"].iter().enumerate() {
+            m.set_user_input(0, r as i32 + 1, 1, v).unwrap()
+        }
+        let cases = [
+            3.,
+            5.,
+            5.,
+            7.,
+            1.,
+            84.,
+            5.5_f64.sqrt(),
+            4.4_f64.sqrt(),
+            15.,
+            5.5,
+            4.4,
+            2.,
+            2.,
+            3.,
+            2.,
+            2.,
+            2.,
+            2.,
+            1.5,
+        ];
+        for op in 1..=19 {
+            let extra = match op {
+                14 | 15 => ",2",
+                16 | 18 => ",0.5",
+                17 | 19 => ",1",
+                _ => "",
+            };
+            let en = format!("=AGGREGATE({op},0,A1:A5{extra})");
+            let local = translate(&m, 0, (op, 2), &en);
+            assert!(local.starts_with("=AGREGADO("), "{local}");
+            m.set_user_input(0, op, 2, &local).unwrap();
+            check(&m, op, cases[op as usize - 1]);
+        }
+        let data = encode(&m).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&data)).unwrap();
+        let sheet =
+            std::io::read_to_string(zip.by_name("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        assert!(sheet.contains("_xlfn.AGGREGATE("));
+        let mut n = decode(&data).unwrap();
+        for (i, x) in cases.into_iter().enumerate() {
+            check(&n, i as i32 + 1, x)
+        }
+        n.set_user_input(0, 5, 1, "12").unwrap();
+        check(&n, 9, 20.);
+    }
+
+    #[test]
+    fn errors_and_arrays() {
+        let mut m = empty();
+        for (i, x) in [
+            "=1/0",
+            "72",
+            "30",
+            "=RAIZ(-1)",
+            "31",
+            "96",
+            "32",
+            "81",
+            "33",
+            "53",
+            "34",
+        ]
+        .iter()
+        .enumerate()
+        {
+            m.set_user_input(0, i as i32 + 1, 1, x).unwrap();
+        }
+        for (i, (args, result)) in [
+            ("4;6;A1:A11", "96"),
+            ("14;6;A1:A11;3", "72"),
+            ("15;6;A1:A11", "#¡VALOR!"),
+            ("12;4;A1:A11", "#¡DIV/0!"),
+            ("15;6;A1:A11;0", "#¡NUM!"),
+            ("2;0;A:A", "9"),
+            ("3;4;A1:A11", "11"),
+            ("3;6;A1:A11", "9"),
+            ("9;8;A1:A11", "#¡VALOR!"),
+            ("14;6;A1:A11/(A1:A11<90);1", "81"),
+            ("9;;A2:A3;A5", "133"),
+            ("19;6;A1:A11;4", "#¡NUM!"),
+            ("13;6;A1:A11", "#N/A"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let row = i as i32 + 1;
+            m.set_user_input(0, row, 2, &format!("=AGREGADO({args})"))
+                .unwrap();
+            assert_eq!(value(&m, 0, row, 2), result, "{args}");
+        }
+    }
+    #[test]
+    fn ignore_errors_and_preserve_small_amounts() {
+        let mut m = empty();
+        for (i, v) in [
+            "100000000000000",
+            "0,01",
+            "-100000000000000",
+            "=1/0",
+            "=SUBTOTALES(9;A2:A2)*2",
+        ]
+        .iter()
+        .enumerate()
+        {
+            m.set_user_input(0, i as i32 + 1, 1, v).unwrap();
+        }
+        m.set_rows_hidden(0, 2, 2, true).unwrap();
+        for opt in 0..8 {
+            m.set_user_input(0, opt + 1, 2, &format!("=AGREGADO(9;{opt};A:A)"))
+                .unwrap();
+            if opt & 2 == 0 {
+                assert_eq!(value(&m, 0, opt + 1, 2), "#¡DIV/0!")
+            } else {
+                check(
+                    &m,
+                    opt + 1,
+                    (if opt & 1 == 0 { 0.01 } else { 0. }) + (if opt >= 4 { 0.02 } else { 0. }),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn visibility_and_nested_totals() {
+        let mut m = empty();
+        for (i, x) in [
+            "2",
+            "4",
+            "6",
+            "=SUBTOTALES(9;A1:A3)",
+            "=AGREGADO(9;0;A1:A3)",
+            "=1/0",
+        ]
+        .iter()
+        .enumerate()
+        {
+            m.set_user_input(0, i as i32 + 1, 1, x).unwrap();
+        }
+        for opts in 0..8 {
+            m.set_user_input(0, opts + 1, 2, &format!("=AGREGADO(9;{opts};A1:A5)"))
+                .unwrap();
+        }
+        m.set_user_input(0, 9, 2, "=SUBTOTALES(110;A1:A3)").unwrap();
+        m.set_user_input(0, 10, 2, "=SUBTOTALES(111;A1:A3)")
+            .unwrap();
+        m.set_rows_hidden(0, 2, 2, true).unwrap();
+        for (i, x) in [12., 8., 12., 8., 36., 32., 36., 32., 8., 4.]
+            .into_iter()
+            .enumerate()
+        {
+            check(&m, i as i32 + 1, x)
+        }
+        m.set_rows_hidden(0, 2, 2, false).unwrap();
+        check(&m, 2, 12.);
+        check(&m, 9, 4.);
+        m.undo().unwrap();
+        check(&m, 2, 8.);
+        m.redo().unwrap();
+        check(&m, 2, 12.);
+    }
+}

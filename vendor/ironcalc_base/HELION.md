@@ -7,3 +7,5 @@ Helion uses the lower midpoint for approximate text VLOOKUP and HLOOKUP probes. 
 The lexer recognizes a deleted reference after a sheet qualifier. The build script reports a stable engine version independently of the host Git repository.
 
 RC4 exposes function names, display translation and effective links. It patches the Spanish RECEIVED name, simple 3-D aggregates on import, array XLOOKUP, exact whole-column VLOOKUP, optional OFFSET arguments, early 1900 date functions, text conversion, logical and statistical arguments, and matrix and paired sums. See the application compatibility report for coverage.
+
+RC5 adds AGGREGATE, runtime filter state keyed by sheet ID, recalculation after visibility edits and undo/redo, and fixes SUBTOTAL 110 and 111 for hidden rows.

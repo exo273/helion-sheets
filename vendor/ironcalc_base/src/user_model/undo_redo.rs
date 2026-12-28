@@ -138,6 +138,7 @@ impl<'a> UserModel<'a> {
                     old_value,
                 } => {
                     self.model.set_row_hidden(*sheet, *row, *old_value)?;
+                    needs_evaluation = true;
                 }
                 Diff::SetRowHeight {
                     sheet,
@@ -702,6 +703,7 @@ impl<'a> UserModel<'a> {
                     old_value: _,
                 } => {
                     self.model.set_row_hidden(*sheet, *row, *new_value)?;
+                    needs_evaluation = true;
                 }
                 Diff::SetRowHeight {
                     sheet,

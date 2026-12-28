@@ -309,6 +309,17 @@ impl<'a> UserModel<'a> {
         &self.model
     }
 
+    /// Filter state belongs to the application, separate from manual hiding.
+    pub fn set_filtered_rows(
+        &mut self,
+        rows: std::collections::BTreeMap<u32, std::collections::BTreeSet<i32>>,
+    ) {
+        if self.model.filtered_rows != rows {
+            self.model.filtered_rows = rows;
+            self.evaluate_if_not_paused();
+        }
+    }
+
     /// Returns the workbook name
     pub fn get_name(&self) -> String {
         self.model.workbook.name.clone()
@@ -1487,6 +1498,8 @@ impl<'a> UserModel<'a> {
             self.set_selected_cell(row, 1)?;
             self.set_selected_range(row, 1, row, LAST_COLUMN)?;
         }
+        // SUBTOTAL and AGGREGATE depend on visibility even when no value changed.
+        self.evaluate_if_not_paused();
         self.push_diff_list(diff_list);
         Ok(())
     }

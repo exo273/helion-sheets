@@ -221,6 +221,7 @@ impl Book {
             )?));
             copy.meta = meta;
             copy.evaluate();
+            copy.refilter();
             encode(&copy)
         }
     }
@@ -338,19 +339,29 @@ impl Book {
         Ok(())
     }
     pub fn refilter(&mut self) {
-        let s = self.get_selected_sheet();
-        self.hidden.clear();
-        if let Some(f) = self.settings(s).and_then(|d| d.filter.as_ref())
-            && !f.keep.is_empty()
-        {
-            self.hidden = (f.block.top + 1..=f.block.bottom)
-                .filter(|&r| {
-                    f.keep
-                        .iter()
-                        .any(|(&c, allowed)| !allowed.contains(&value(self, s, r, c)))
-                })
-                .collect()
+        let mut filters = std::collections::BTreeMap::new();
+        for (s, ws) in self.get_model().workbook.worksheets.iter().enumerate() {
+            let s = s as u32;
+            if let Some(f) = self.settings(s).and_then(|d| d.filter.as_ref())
+                && !f.keep.is_empty()
+            {
+                let excluded: BTreeSet<_> = (f.block.top + 1..=f.block.bottom)
+                    .filter(|&r| {
+                        f.keep
+                            .iter()
+                            .any(|(&c, allowed)| !allowed.contains(&value(self, s, r, c)))
+                    })
+                    .collect();
+                if !excluded.is_empty() {
+                    filters.insert(ws.sheet_id, excluded);
+                }
+            }
         }
+        self.hidden = filters
+            .get(&self.id(self.get_selected_sheet()))
+            .cloned()
+            .unwrap_or_default();
+        self.inner.set_filtered_rows(filters);
     }
     pub fn rule(&self, s: u32, r: i32, c: i32) -> Option<&Rule> {
         self.settings(s)?
@@ -544,6 +555,39 @@ mod tests {
         m.travel(false).unwrap();
         assert_eq!(value(&m, 0, 2, 4), "José");
     }
+    #[test]
+    fn filtered_totals_roundtrip() {
+        let mut m = empty();
+        for (i, v) in ["Clave", "X", "Y", "X"].iter().enumerate() {
+            m.set_user_input(0, i as i32 + 1, 1, v).unwrap();
+            m.set_user_input(0, i as i32 + 1, 2, &i.to_string())
+                .unwrap();
+        }
+        m.set_user_input(0, 5, 2, "=AGREGADO(9;4;B2:B4)").unwrap();
+        m.set_user_input(0, 6, 2, "=SUBTOTALES(9;B2:B4)").unwrap();
+        m.settings_mut(0).filter = Some(Filter {
+            block: Block::from(&area(0, 1, 1, 4, 2)),
+            keep: BTreeMap::from([(1, BTreeSet::from(["X".into()]))]),
+        });
+        m.record(0);
+        for r in [5, 6] {
+            assert_eq!(value(&m, 0, r, 2), "4")
+        }
+        m.new_sheet().unwrap();
+        m.set_selected_sheet(1).unwrap();
+        m.refilter();
+        assert!(m.hidden.is_empty());
+        let mut copy = decode(&m.snapshot()().unwrap()).unwrap();
+        for r in [5, 6] {
+            assert_eq!(value(&copy, 0, r, 2), "4")
+        }
+        copy.settings_mut(0).filter = None;
+        copy.refilter();
+        for r in [5, 6] {
+            assert_eq!(value(&copy, 0, r, 2), "6")
+        }
+    }
+
     #[test]
     fn data_roundtrip() {
         let mut m = sample().unwrap();
