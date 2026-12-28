@@ -1,0 +1,566 @@
+mod book;
+mod files;
+mod grid;
+mod install;
+mod ribbon;
+use adw::prelude::*;
+use book::*;
+use gtk::{
+    Adjustment, ApplicationWindow, Box as Row, Button, DrawingArea, Entry, Label, Orientation::*,
+    gdk, gio, glib,
+};
+use std::{
+    cell::{Cell, RefCell},
+    fs,
+    path::PathBuf,
+    rc::Rc,
+};
+const ID: &str = "io.github.exo273.HelionSheets";
+fn data() -> PathBuf {
+    glib::user_data_dir().join("helion-sheets")
+}
+type Pos = (i32, i32);
+struct Ui {
+    win: ApplicationWindow,
+    book: RefCell<Book>,
+    path: RefCell<Option<PathBuf>>,
+    original: Option<PathBuf>,
+    stamp: RefCell<Option<String>>,
+    dirty: Cell<bool>,
+    title: Label,
+    grid: DrawingArea,
+    h: Adjustment,
+    v: Adjustment,
+    zoom: Cell<f64>,
+    anchor: Cell<Pos>,
+    end: Cell<Pos>,
+    fx: Entry,
+    name: Entry,
+    status: Label,
+    stats: Label,
+    sheets: Row,
+    editing: Cell<bool>,
+    sheet: Cell<u32>,
+    active: RefCell<Vec<(&'static str, Button)>>,
+    gridlines: Cell<bool>,
+    clip: RefCell<Option<(String, serde_json::Value)>>,
+    saving: Cell<bool>,
+    allow_close: Cell<bool>,
+}
+thread_local! {static OPEN:RefCell<Vec<Rc<Ui>>>=const{RefCell::new(Vec::new())};}
+fn button(name: &str, icon: &str) -> Button {
+    let b = if icon.is_empty() {
+        Button::with_label(name)
+    } else {
+        Button::from_icon_name(icon)
+    };
+    b.set_tooltip_text(Some(name));
+    b.set_focus_on_click(false);
+    b.add_css_class("flat");
+    b
+}
+fn bind(b: &Button, u: &Rc<Ui>, f: impl Fn(&Rc<Ui>) + 'static) {
+    let weak = Rc::downgrade(u);
+    b.connect_clicked(move |_| {
+        if let Some(u) = weak.upgrade() {
+            f(&u)
+        }
+    });
+}
+fn label(s: &str) -> Label {
+    let l = Label::new(Some(s));
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    l
+}
+impl Ui {
+    fn area(&self) -> Area {
+        let (r, c) = self.anchor.get();
+        let (x, y) = self.end.get();
+        area(
+            self.sheet.get(),
+            r.min(x),
+            c.min(y),
+            (r - x).abs() + 1,
+            (c - y).abs() + 1,
+        )
+    }
+    fn error(&self, e: &str) {
+        self.status.set_text(e);
+        self.status.set_tooltip_text(Some(e))
+    }
+    fn caption(&self) {
+        let p = self.path.borrow();
+        let n = p
+            .as_ref()
+            .or(self.original.as_ref())
+            .and_then(|p| p.file_name()?.to_str())
+            .unwrap_or("Sin título");
+        let name = format!(
+            "{}{n}   ·   Helion Sheets",
+            if self.dirty.get() || self.editing.get() {
+                "•  "
+            } else {
+                ""
+            }
+        );
+        self.title.set_text(&name);
+        self.win.set_title(Some(&format!("{n} — Helion Sheets")));
+    }
+    fn commit(&self) -> bool {
+        if !self.editing.replace(false) {
+            return true;
+        }
+        let (r, c) = self.anchor.get();
+        let s = self.sheet.get();
+        let mut m = self.book.borrow_mut();
+        let v = self.fx.text();
+        if m.get_cell_content(s, r, c).unwrap_or_default() != v.as_str() {
+            if let Err(e) = m.set_user_input(s, r, c, v.as_str()) {
+                self.editing.set(true);
+                self.error(&e);
+                return false;
+            }
+            self.dirty.set(true);
+            m.flush_send_queue();
+        }
+        drop(m);
+        self.refresh();
+        true
+    }
+    fn edit(&self, start: Option<&str>) {
+        self.fx.grab_focus();
+        if let Some(v) = start {
+            self.fx.set_text(v);
+            self.editing.set(true)
+        }
+        self.fx.set_position(-1);
+        self.caption()
+    }
+    fn refresh(&self) {
+        let a = self.area();
+        let m = self.book.borrow();
+        let (r, c) = self.anchor.get();
+        self.name.set_text(&addr(r, c));
+        if !self.editing.get() {
+            self.fx
+                .set_text(&m.get_cell_content(a.sheet, r, c).unwrap_or_default());
+            self.editing.set(false)
+        }
+        self.caption();
+        let mut sum = 0.;
+        let mut nums = 0;
+        let mut count = 0;
+        if i64::from(a.width) * i64::from(a.height) <= 50_000 {
+            for i in a.row..a.row + a.height {
+                for j in a.column..a.column + a.width {
+                    match m.get_model().get_cell_value_by_index(a.sheet, i, j) {
+                        Ok(CellValue::Number(v)) => {
+                            sum += v;
+                            nums += 1;
+                            count += 1
+                        }
+                        Ok(CellValue::None) | Err(_) => {}
+                        _ => count += 1,
+                    }
+                }
+            }
+        }
+        self.stats.set_text(&if nums > 0 {
+            format!(
+                "Promedio   {:.2}      Recuento   {count}      Suma   {sum:.2}",
+                sum / nums as f64
+            )
+            .replace('.', ",")
+        } else if count > 1 {
+            format!("Recuento   {count}")
+        } else {
+            String::new()
+        });
+        self.error(&if a.width == 1 && a.height == 1 {
+            "Listo".into()
+        } else {
+            format!(
+                "{}:{}     ·     {} × {}",
+                addr(a.row, a.column),
+                addr(a.row + a.height - 1, a.column + a.width - 1),
+                a.height,
+                a.width
+            )
+        });
+        if let Ok(st) = m.get_cell_style(a.sheet, r, c) {
+            for (key, b) in self.active.borrow().iter() {
+                let on = match *key {
+                    "Negrita" => st.font.b,
+                    "Cursiva" => st.font.i,
+                    "Subrayado" => st.font.u,
+                    "Cuadrícula" => self.gridlines.get(),
+                    "Tamaño" => {
+                        b.set_label(&format!("{}  ▾", st.font.sz));
+                        false
+                    }
+                    _ => false,
+                };
+                if on {
+                    b.add_css_class("chosen")
+                } else {
+                    b.remove_css_class("chosen")
+                }
+            }
+        }
+        self.grid.queue_draw();
+    }
+    fn change(&self, f: impl FnOnce(&mut Book, &Area) -> Res<()>) {
+        if !self.commit() {
+            return;
+        }
+        let a = self.area();
+        if let Err(e) = check(&a) {
+            self.error(&e);
+            return;
+        }
+        let mut m = self.book.borrow_mut();
+        let result = f(&mut m, &a);
+        m.flush_send_queue();
+        drop(m);
+        if result.is_ok() {
+            self.dirty.set(true)
+        }
+        self.refresh();
+        if let Err(e) = result {
+            self.error(&e)
+        }
+    }
+    fn select(&self, pos: Pos, extend: bool) {
+        if !self.commit() {
+            return;
+        }
+        let p = (pos.0.clamp(1, ROWS), pos.1.clamp(1, COLS));
+        if !extend {
+            self.anchor.set(p)
+        }
+        self.end.set(p);
+        self.grid.grab_focus();
+        self.reveal(p);
+        self.refresh()
+    }
+    fn switch(self: &Rc<Self>, s: u32) {
+        if !self.commit() {
+            return;
+        }
+        if self.book.borrow_mut().set_selected_sheet(s).is_err() {
+            return;
+        }
+        self.sheet.set(s);
+        self.v.set_value(1.);
+        self.h.set_value(1.);
+        self.tabs();
+        self.select((1, 1), false);
+    }
+    fn tabs(self: &Rc<Self>) {
+        while let Some(w) = self.sheets.first_child() {
+            self.sheets.remove(&w)
+        }
+        for (i, s) in self
+            .book
+            .borrow()
+            .get_worksheets_properties()
+            .iter()
+            .enumerate()
+        {
+            if !s.state.eq_ignore_ascii_case("visible") {
+                continue;
+            }
+            let b = button(&s.name, "");
+            if self.sheet.get() == i as u32 {
+                b.add_css_class("chosen")
+            }
+            bind(&b, self, move |u| u.switch(i as u32));
+            self.sheets.append(&b);
+        }
+    }
+    fn paste(&self, t: &str) {
+        let (r, c) = self.anchor.get();
+        self.change(|m, a| {
+            let end = paste(m, a.sheet, r, c, t, b'\t')?;
+            self.end.set(end);
+            Ok(())
+        });
+    }
+    fn transcript(&self) -> String {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let (r, c) = dim(&m, s);
+        let mut text = format!("{}\n", m.get_worksheets_properties()[s as usize].name);
+        for row in 1..=r.min(1000) {
+            for column in 1..=c.min(100) {
+                let v = value(&m, s, row, column);
+                if !v.is_empty() {
+                    text.push_str(&format!("{}\t{v}\n", addr(row, column)))
+                }
+                if text.len() > 128000 {
+                    return text;
+                }
+            }
+        }
+        text
+    }
+}
+fn build(app: &adw::Application, mut book: Book, source: Option<PathBuf>) -> Rc<Ui> {
+    let win = ApplicationWindow::builder()
+        .application(app)
+        .icon_name(ID)
+        .default_width(1320)
+        .default_height(850)
+        .title("Helion Sheets")
+        .build();
+    let root = Row::new(Vertical, 0);
+    win.set_child(Some(&root));
+    let bar = gtk::HeaderBar::new();
+    bar.add_css_class("flat");
+    win.set_titlebar(Some(&bar));
+    let logo = gtk::Image::from_gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(
+        include_bytes!("../helion-sheets-sticker.svg"),
+    )));
+    logo.set_pixel_size(30);
+    bar.pack_start(&logo);
+    let first = book
+        .get_worksheets_properties()
+        .iter()
+        .position(|s| s.state.eq_ignore_ascii_case("visible"))
+        .unwrap_or(0) as u32;
+    let _ = book.set_selected_sheet(first);
+    let u = Rc::new(Ui {
+        win: win.clone(),
+        book: RefCell::new(book),
+        path: Default::default(),
+        original: source,
+        stamp: Default::default(),
+        dirty: Default::default(),
+        title: label(""),
+        grid: DrawingArea::builder()
+            .focusable(true)
+            .hexpand(true)
+            .vexpand(true)
+            .build(),
+        h: Adjustment::new(1., 1., COLS as f64 + 1., 1., 8., 1.),
+        v: Adjustment::new(1., 1., ROWS as f64 + 1., 1., 20., 1.),
+        zoom: Cell::new(1.),
+        anchor: Cell::new((1, 1)),
+        end: Cell::new((1, 1)),
+        fx: Entry::new(),
+        name: Entry::new(),
+        status: label(""),
+        stats: label(""),
+        sheets: Row::new(Horizontal, 2),
+        editing: Default::default(),
+        sheet: Cell::new(first),
+        active: Default::default(),
+        gridlines: Cell::new(true),
+        clip: Default::default(),
+        saving: Default::default(),
+        allow_close: Default::default(),
+    });
+    u.title.set_max_width_chars(42);
+    u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    u.title.add_css_class("heading");
+    bar.set_title_widget(Some(&u.title));
+    u.ribbon(&bar, &root);
+    let line = Row::new(Horizontal, 6);
+    line.add_css_class("formula");
+    u.name.set_width_chars(8);
+    u.name.set_max_width_chars(10);
+    u.name.set_tooltip_text(Some("Ir a una celda · Ctrl+G"));
+    line.append(&u.name);
+    for (t, i) in [
+        ("Cancelar", "window-close-symbolic"),
+        ("Aceptar", "object-select-symbolic"),
+        ("Funciones", ""),
+    ] {
+        let b = button(t, i);
+        if i.is_empty() {
+            b.set_label("ƒx");
+            b.add_css_class("heading")
+        }
+        bind(&b, &u, move |u| u.action(t));
+        line.append(&b)
+    }
+    u.fx.set_hexpand(true);
+    u.fx.set_placeholder_text(Some("Escribe un valor o una fórmula"));
+    line.append(&u.fx);
+    root.append(&line);
+    let body = Row::new(Horizontal, 0);
+    root.append(&body);
+    let center = Row::new(Vertical, 0);
+    body.append(&center);
+    let cells = Row::new(Horizontal, 0);
+    cells.append(&u.grid);
+    cells.append(&gtk::Scrollbar::new(Vertical, Some(&u.v)));
+    center.append(&cells);
+    let sheets = Row::new(Horizontal, 5);
+    sheets.add_css_class("sheets");
+    center.append(&sheets);
+    let add = button("Nueva hoja", "list-add-symbolic");
+    bind(&add, &u, |u| u.action("Nueva hoja"));
+    sheets.append(&add);
+    let strip = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .hexpand(true)
+        .child(&u.sheets)
+        .build();
+    sheets.append(&strip);
+    let scroll = gtk::Scrollbar::new(Horizontal, Some(&u.h));
+    scroll.set_width_request(300);
+    sheets.append(&scroll);
+    let footer = Row::new(Horizontal, 14);
+    footer.add_css_class("foot");
+    u.status.set_hexpand(true);
+    u.status.set_xalign(0.);
+    footer.append(&u.status);
+    footer.append(&u.stats);
+    let percent = label("100 %");
+    footer.append(&percent);
+    let scale = gtk::Scale::with_range(Horizontal, 60., 200., 5.);
+    scale.set_width_request(140);
+    scale.set_value(100.);
+    footer.append(&scale);
+    root.append(&footer);
+    let weak = Rc::downgrade(&u);
+    scale.connect_value_changed(move |s| {
+        if let Some(u) = weak.upgrade() {
+            percent.set_text(&format!("{:.0} %", s.value()));
+            u.zoom.set(s.value() / 100.);
+            u.grid.queue_draw()
+        }
+    });
+    let p = Rc::downgrade(&u);
+    let r = p.clone();
+    let e = p.clone();
+    let _reset = helion_core::panel::attach(
+        &win,
+        &bar,
+        &body,
+        helion_core::panel::Document {
+            path: Box::new(move || p.upgrade().and_then(|u| u.path.borrow().clone())),
+            text: Box::new(move || r.upgrade().map(|u| u.transcript()).unwrap_or_default()),
+            insert: Box::new(move |s| {
+                if let Some(u) = e.upgrade() {
+                    u.paste(s)
+                }
+            }),
+            insert_label: "Pegar desde la celda activa",
+        },
+    );
+    u.wire();
+    u.tabs();
+    u.refresh();
+    if u.original.is_some() {
+        u.error("Importado   ·   Guarda una copia para conservar el original")
+    }
+    OPEN.with_borrow_mut(|o| o.push(u.clone()));
+    win.present();
+    u.grid.grab_focus();
+    u
+}
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version") => return println!("Helion Sheets {}", env!("CARGO_PKG_VERSION")),
+        Some("--mcp") => return helion_core::mcp::desktop("sheets", ID, env!("CARGO_PKG_VERSION")),
+        Some("--install") => return install::run().unwrap(),
+        _ => {}
+    }
+    let app = adw::Application::builder()
+        .application_id(ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    app.connect_startup(|_| {
+        let css = gtk::CssProvider::new();
+        css.load_from_string(include_str!("style.css"));
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    });
+    app.connect_activate(|a| {
+        build(a, empty(), None);
+    });
+    app.connect_open(|a, files, _| {
+        for f in files {
+            if let Some(p) = f.path() {
+                files::open(a, p)
+            }
+        }
+    });
+    app.run();
+}
+
+#[test]
+#[ignore = "Necesita una pantalla GTK aislada"]
+fn editor_smoke() {
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.SheetsVisualTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let u = build(
+        &app,
+        decode(include_bytes!("../Presupuesto.xlsx")).unwrap(),
+        None,
+    );
+    fn settle() {
+        for _ in 0..24 {
+            let ctx = glib::MainContext::default();
+            while ctx.pending() {
+                ctx.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    settle();
+    u.select((7, 5), false);
+    settle();
+    if std::env::var_os("SHEETS_SHOT").is_some() {
+        let shot = gtk::WidgetPaintable::new(Some(&u.win));
+        let snap = gtk::Snapshot::new();
+        shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
+        u.win
+            .renderer()
+            .unwrap()
+            .render_texture(snap.to_node().unwrap(), None)
+            .save_to_png("editor.png")
+            .unwrap();
+    }
+    let cell = |r, c| u.book.borrow().get_cell_content(0, r, c).unwrap();
+    u.select((3, 2), false);
+    u.edit(Some("900"));
+    u.action("Aceptar");
+    assert_eq!(cell(3, 2), "900");
+    u.action("Deshacer");
+    assert_eq!(cell(3, 2), "850");
+    u.action("Rehacer");
+    assert_eq!(cell(3, 2), "900");
+    u.select((3, 5), false);
+    u.action("Copiar");
+    u.select((9, 5), false);
+    u.action("Pegar");
+    settle();
+    assert_eq!(cell(9, 5), "=SUMA(B9:D9)");
+    u.action("Nueva hoja");
+    assert_eq!(u.sheet.get(), 1);
+    u.action("Deshacer");
+    settle();
+    assert_eq!(u.sheet.get(), 0);
+    u.allow_close.set(true);
+    u.win.close();
+    assert!(OPEN.with_borrow(|v| v.is_empty()));
+}

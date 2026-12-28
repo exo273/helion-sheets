@@ -1,0 +1,512 @@
+use super::*;
+use gtk::cairo::Context;
+use ironcalc::base::types::{Color, HorizontalAlignment as Align};
+const X: f64 = 52.;
+const Y: f64 = 29.;
+type Axis = Vec<(i32, f64, f64)>;
+fn axis(start: i32, limit: i32, offset: f64, size: f64, dim: impl Fn(i32) -> f64) -> Axis {
+    let mut v = vec![];
+    let mut x = offset;
+    for i in start..=limit {
+        if x >= size {
+            break;
+        }
+        let n = dim(i);
+        if n <= 0. {
+            if i - start > 10000 {
+                break;
+            }
+            continue;
+        }
+        v.push((i, x, n));
+        x += n;
+    }
+    v
+}
+fn color(cr: &Context, s: &str) {
+    let n = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
+    cr.set_source_rgb(
+        ((n >> 16) & 255) as f64 / 255.,
+        ((n >> 8) & 255) as f64 / 255.,
+        (n & 255) as f64 / 255.,
+    );
+}
+fn rect(cr: &Context, x: f64, y: f64, w: f64, h: f64) {
+    cr.rectangle(x, y, w, h);
+    let _ = cr.fill();
+}
+fn ink(m: &Book, c: &Color, default: &str) -> String {
+    if matches!(c, Color::None) {
+        default.into()
+    } else {
+        m.resolve_color(c)
+    }
+}
+impl Ui {
+    fn axes(&self) -> (Axis, Axis) {
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let z = self.zoom.get();
+        let cols = axis(
+            self.h.value() as i32,
+            COLS,
+            X,
+            self.grid.width() as f64,
+            |c| (m.get_column_width(s, c).unwrap_or(90.) * z).round(),
+        );
+        let rows = axis(
+            self.v.value() as i32,
+            ROWS,
+            Y,
+            self.grid.height() as f64,
+            |r| (m.get_row_height(s, r).unwrap_or(25.) * z).round(),
+        );
+        (cols, rows)
+    }
+    pub fn reveal(&self, (r, c): Pos) {
+        let (cols, rows) = self.axes();
+        for (n, v, adj, size) in [
+            (c, cols, &self.h, self.grid.width()),
+            (r, rows, &self.v, self.grid.height()),
+        ] {
+            if n < adj.value() as i32 {
+                adj.set_value(n as f64)
+            } else if !v.iter().any(|(i, x, w)| *i == n && x + w <= size as f64) {
+                adj.set_value((n - v.len() as i32 + 2).clamp(1, n) as f64);
+            }
+        }
+    }
+    fn hit(&self, x: f64, y: f64) -> Pos {
+        let (cols, rows) = self.axes();
+        let find = |a: Axis, p: f64| {
+            a.into_iter()
+                .find(|(_, t, w)| p >= *t && p < t + w)
+                .map(|v| v.0)
+                .unwrap_or(0)
+        };
+        (find(rows, y), find(cols, x))
+    }
+    fn draw(&self, cr: &Context) {
+        let (cols, rows) = self.axes();
+        let m = self.book.borrow();
+        let s = self.sheet.get();
+        let z = self.zoom.get();
+        let a = self.area();
+        let dark = adw::StyleManager::default().is_dark();
+        let (paper, fg, head, lines, sel, accent) = if dark {
+            (
+                "#202225", "#e8eaec", "#292c2f", "#393c40", "#164b41", "#39d7a7",
+            )
+        } else {
+            (
+                "#ffffff", "#222b33", "#f5f6f7", "#e2e5e7", "#d2f4e9", "#00835f",
+            )
+        };
+        color(cr, paper);
+        let _ = cr.paint();
+        let layout = pangocairo::functions::create_layout(cr);
+        layout.set_single_paragraph_mode(true);
+        let print = |txt: &str,
+                     x: f64,
+                     y: f64,
+                     w: f64,
+                     h: f64,
+                     align: i32,
+                     font: &str,
+                     size: f64,
+                     bold: bool,
+                     italic: bool,
+                     under: bool| {
+            if w < 9. || txt.is_empty() {
+                return;
+            }
+            let mut fd = gtk::pango::FontDescription::new();
+            fd.set_family(font);
+            fd.set_absolute_size(size * 1024.);
+            if bold {
+                fd.set_weight(gtk::pango::Weight::Bold)
+            }
+            if italic {
+                fd.set_style(gtk::pango::Style::Italic)
+            }
+            layout.set_font_description(Some(&fd));
+            layout.set_text(txt);
+            layout.set_width(-1);
+            let (tw, th) = layout.pixel_size();
+            let tx = match align {
+                1 => x + (w - tw as f64) / 2.,
+                2 => x + w - tw as f64 - 6.,
+                _ => x + 6.,
+            }
+            .max(x + 3.);
+            let _ = cr.save();
+            cr.rectangle(x + 2., y, w - 4., h - 1.);
+            cr.clip();
+            cr.move_to(tx.round(), (y + (h - th as f64) / 2.).round());
+            pangocairo::functions::show_layout(cr, &layout);
+            if under {
+                rect(cr, tx, y + (h + th as f64) / 2. - 1., tw as f64, 1.)
+            }
+            let _ = cr.restore();
+        };
+        let merges = m.get_merged_cells(s).unwrap_or_default();
+        let mut selected = None;
+        for &(row, y, h) in &rows {
+            let inrow = row >= a.row && row < a.row + a.height;
+            color(cr, if inrow { sel } else { head });
+            rect(cr, 0., y, X, h);
+            color(cr, if inrow { accent } else { fg });
+            print(
+                &row.to_string(),
+                0.,
+                y,
+                X,
+                h,
+                1,
+                "Sans",
+                12.,
+                inrow,
+                false,
+                false,
+            );
+            for &(col, x, w) in &cols {
+                let mut width = w;
+                let mut height = h;
+                let mut r = row;
+                let mut c = col;
+                if let Some(g) = merges.iter().find(|g| {
+                    row >= g.row && row <= g.last_row() && col >= g.column && col <= g.last_column()
+                }) {
+                    if row != g.row.max(rows[0].0) || col != g.column.max(cols[0].0) {
+                        continue;
+                    }
+                    r = g.row;
+                    c = g.column;
+                    width = cols
+                        .iter()
+                        .filter(|(i, _, _)| *i >= col && *i <= g.last_column())
+                        .map(|v| v.2)
+                        .sum();
+                    height = rows
+                        .iter()
+                        .filter(|(i, _, _)| *i >= row && *i <= g.last_row())
+                        .map(|v| v.2)
+                        .sum();
+                }
+                let st = m
+                    .get_model()
+                    .get_style_for_cell(s, r, c)
+                    .unwrap_or_default();
+                let bg = ink(&m, &st.fill.color, paper);
+                color(cr, &bg);
+                rect(cr, x, y, width, height);
+                if self.gridlines.get() {
+                    color(cr, lines);
+                    rect(cr, x + width - 1., y, 1., height);
+                    rect(cr, x, y + height - 1., width, 1.);
+                }
+                if inrow
+                    && col >= a.column
+                    && col < a.column + a.width
+                    && self.anchor.get() != (row, col)
+                {
+                    cr.set_source_rgba(0., 0.72, 0.5, 0.14);
+                    rect(cr, x, y, width, height)
+                }
+                if self.anchor.get() == (r, c) {
+                    selected = Some((x, y, width, height))
+                }
+                let t = value(&m, s, r, c);
+                if t.is_empty() {
+                    continue;
+                }
+                let f = &st.font;
+                let mut fc = ink(&m, &f.color, fg);
+                if dark && bg == paper && fc.eq_ignore_ascii_case("#000000") {
+                    fc = fg.into()
+                }
+                color(cr, &fc);
+                let align = match st.alignment.as_ref().map(|a| &a.horizontal) {
+                    Some(Align::Right) => 2,
+                    Some(Align::Center) => 1,
+                    Some(Align::Left) => 0,
+                    _ => {
+                        if matches!(
+                            m.get_model().get_cell_value_by_index(s, r, c),
+                            Ok(CellValue::Number(_))
+                        ) {
+                            2
+                        } else {
+                            0
+                        }
+                    }
+                };
+                print(
+                    &t,
+                    x,
+                    y,
+                    width,
+                    height,
+                    align,
+                    &f.name,
+                    (f.sz as f64 * 1.3 * z).clamp(7., 120.),
+                    f.b,
+                    f.i,
+                    f.u,
+                );
+            }
+        }
+        for &(c, x, w) in &cols {
+            let on = c >= a.column && c < a.column + a.width;
+            color(cr, if on { sel } else { head });
+            rect(cr, x, 0., w, Y);
+            color(cr, if on { accent } else { fg });
+            print(&col(c), x, 0., w, Y, 1, "Sans", 12., on, false, false);
+            color(cr, lines);
+            rect(cr, x + w - 1., 0., 1., Y)
+        }
+        color(cr, head);
+        rect(cr, 0., 0., X, Y);
+        color(cr, lines);
+        rect(cr, X - 1., 0., 1., self.grid.height() as f64);
+        rect(cr, 0., Y - 1., self.grid.width() as f64, 1.);
+        color(cr, accent);
+        cr.set_line_width(2.);
+        if let Some((x, y, w, h)) = selected {
+            cr.rectangle(x + 1., y + 1., w - 2., h - 2.);
+            let _ = cr.stroke();
+        }
+        if let (Some(left), Some(right), Some(top), Some(bottom)) = (
+            cols.iter().find(|v| v.0 == a.column),
+            cols.iter().find(|v| v.0 == a.column + a.width - 1),
+            rows.iter().find(|v| v.0 == a.row),
+            rows.iter().find(|v| v.0 == a.row + a.height - 1),
+        ) && a.height + a.width > 2
+        {
+            cr.rectangle(
+                left.1 + 1.,
+                top.1 + 1.,
+                right.1 + right.2 - left.1 - 2.,
+                bottom.1 + bottom.2 - top.1 - 2.,
+            );
+            let _ = cr.stroke();
+        }
+    }
+    pub fn wire(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.win.connect_close_request(move |_| {
+            weak.upgrade()
+                .map_or(glib::Propagation::Proceed, |u| u.closing())
+        });
+        let weak = Rc::downgrade(self);
+        self.grid.set_draw_func(move |_, cr, _, _| {
+            if let Some(u) = weak.upgrade() {
+                u.draw(cr)
+            }
+        });
+        for adj in [&self.h, &self.v] {
+            let weak = Rc::downgrade(self);
+            adj.connect_value_changed(move |_| {
+                if let Some(u) = weak.upgrade() {
+                    u.grid.queue_draw()
+                }
+            });
+        }
+        let weak = Rc::downgrade(self);
+        self.name.connect_activate(move |v| {
+            if let Some(u) = weak.upgrade() {
+                if let Some(p) = parse(&v.text()) {
+                    u.select(p, false)
+                } else {
+                    u.error("Referencia no válida")
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.fx.connect_changed(move |v| {
+            if let Some(u) = weak.upgrade()
+                && gtk::prelude::GtkWindowExt::focus(&u.win).is_some_and(|f| f.is_ancestor(v))
+            {
+                u.editing.set(true);
+                u.caption()
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.fx.connect_activate(move |_| {
+            if let Some(u) = weak.upgrade() {
+                u.action("Aceptar")
+            }
+        });
+        let click = gtk::GestureClick::new();
+        click.set_button(0);
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |g, n, x, y| {
+            let Some(u) = weak.upgrade() else { return };
+            let (r, c) = u.hit(x, y);
+            let extend = g
+                .current_event_state()
+                .contains(gdk::ModifierType::SHIFT_MASK);
+            if g.current_button() == 3 {
+                let a = u.area();
+                if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
+                    u.select((r, c), false)
+                }
+                u.context(x, y);
+                return;
+            }
+            if r == 0 || c == 0 {
+                let (rows, cols) = dim(&u.book.borrow(), u.sheet.get());
+                u.select((r.max(1), c.max(1)), false);
+                u.select(
+                    (
+                        if r == 0 { rows.max(1) } else { r },
+                        if c == 0 { cols.max(1) } else { c },
+                    ),
+                    true,
+                );
+            } else {
+                u.select((r, c), extend);
+                if n == 2 {
+                    u.edit(None)
+                }
+            }
+        });
+        self.grid.add_controller(click);
+        let drag = gtk::GestureDrag::new();
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_update(move |d, dx, dy| {
+            if let Some(u) = weak.upgrade()
+                && let Some((x, y)) = d.start_point()
+            {
+                let p = u.hit(x + dx, y + dy);
+                if p.0 > 0 && p.1 > 0 && p != u.end.get() {
+                    u.end.set(p);
+                    u.refresh()
+                }
+            }
+        });
+        self.grid.add_controller(drag);
+        let scroll = gtk::EventControllerScroll::new(
+            gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
+        );
+        let weak = Rc::downgrade(self);
+        scroll.connect_scroll(move |e, x, y| {
+            if let Some(u) = weak.upgrade() {
+                if x != 0.
+                    || e.current_event_state()
+                        .contains(gdk::ModifierType::SHIFT_MASK)
+                {
+                    u.h.set_value(u.h.value() + x + y)
+                } else {
+                    u.v.set_value(u.v.value() + y * 3.)
+                }
+            }
+            glib::Propagation::Stop
+        });
+        self.grid.add_controller(scroll);
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, k, _, mods| {
+            let Some(u) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            u.key(k, mods)
+        });
+        self.grid.add_controller(keys);
+        for e in [&self.fx, &self.name] {
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let weak = Rc::downgrade(self);
+            keys.connect_key_pressed(move |_, k, _, mods| {
+                if let Some(u) = weak.upgrade() {
+                    if k == gdk::Key::Escape {
+                        u.action("Cancelar");
+                        return glib::Propagation::Stop;
+                    }
+                    if k == gdk::Key::Tab
+                        || k == gdk::Key::ISO_Left_Tab
+                        || mods.contains(gdk::ModifierType::CONTROL_MASK)
+                            && matches!(k, gdk::Key::s | gdk::Key::S)
+                    {
+                        return u.key(k, mods);
+                    }
+                }
+                glib::Propagation::Proceed
+            });
+            e.add_controller(keys);
+        }
+    }
+    fn key(self: &Rc<Self>, k: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+        use gdk::{Key as K, ModifierType as M};
+        use glib::Propagation::*;
+        let shift = mods.contains(M::SHIFT_MASK);
+        let ctrl = mods.contains(M::CONTROL_MASK);
+        if ctrl {
+            let a = match k.to_lower() {
+                K::s if shift => "Guardar como",
+                K::s => "Guardar",
+                K::o => "Abrir",
+                K::n => "Nuevo",
+                K::z if shift => "Rehacer",
+                K::z => "Deshacer",
+                K::y => "Rehacer",
+                K::c => "Copiar",
+                K::x => "Cortar",
+                K::v => "Pegar",
+                K::b => "Negrita",
+                K::i => "Cursiva",
+                K::u => "Subrayado",
+                K::g => "Ir a",
+                K::a => "Seleccionar todo",
+                K::f => "Buscar",
+                K::Home => {
+                    self.select((1, 1), shift);
+                    return Stop;
+                }
+                K::End => {
+                    let p = dim(&self.book.borrow(), self.sheet.get());
+                    self.select(p, shift);
+                    return Stop;
+                }
+                _ => return Proceed,
+            };
+            self.action(a);
+            return Stop;
+        }
+        let (r, c) = self.end.get();
+        let p = match k {
+            K::Up => (r - 1, c),
+            K::Down => (r + 1, c),
+            K::Left => (r, c - 1),
+            K::Right => (r, c + 1),
+            K::Home => (r, 1),
+            K::Page_Down => (r + 20, c),
+            K::Page_Up => (r - 20, c),
+            K::Return | K::KP_Enter => (r + if shift { -1 } else { 1 }, c),
+            K::Tab => (r, c + 1),
+            K::ISO_Left_Tab => (r, c - 1),
+            K::Delete | K::BackSpace => {
+                self.action("Borrar");
+                return Stop;
+            }
+            K::F2 => {
+                self.edit(None);
+                return Stop;
+            }
+            _ => {
+                if let Some(ch) = k.to_unicode().filter(|c| !c.is_control())
+                    && !mods.intersects(M::ALT_MASK | M::SUPER_MASK)
+                {
+                    self.edit(Some(&ch.to_string()));
+                    return Stop;
+                }
+                return Proceed;
+            }
+        };
+        self.select(
+            p,
+            shift && !matches!(k, K::Tab | K::ISO_Left_Tab | K::Return | K::KP_Enter),
+        );
+        Stop
+    }
+}

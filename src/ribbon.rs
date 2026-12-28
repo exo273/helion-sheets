@@ -1,0 +1,683 @@
+use super::*;
+const TABS: &[(&str, &[&str])] = &[
+    (
+        "Inicio",
+        &[
+            "Pegar",
+            "Copiar",
+            "Cortar",
+            "|",
+            "Tamaño",
+            "Negrita",
+            "Cursiva",
+            "Subrayado",
+            "Color de texto",
+            "Relleno",
+            "|",
+            "Izquierda",
+            "Centrar",
+            "Derecha",
+            "Combinar",
+            "|",
+            "Número",
+            "%",
+            "Moneda",
+            "|",
+            "Autosuma",
+            "Funciones",
+        ],
+    ),
+    (
+        "Insertar",
+        &[
+            "Nueva hoja",
+            "Duplicar hoja",
+            "|",
+            "Insertar fila",
+            "Insertar columna",
+            "|",
+            "Funciones",
+            "Fecha",
+        ],
+    ),
+    (
+        "Fórmulas",
+        &[
+            "Autosuma",
+            "Promedio",
+            "Contar",
+            "Máximo",
+            "Mínimo",
+            "|",
+            "Funciones",
+            "Recalcular",
+        ],
+    ),
+    (
+        "Datos",
+        &[
+            "Abrir",
+            "Exportar CSV",
+            "|",
+            "Rellenar abajo",
+            "Rellenar derecha",
+            "|",
+            "Borrar",
+            "Borrar formato",
+            "Seleccionar todo",
+        ],
+    ),
+    (
+        "Formato",
+        &[
+            "Tamaño",
+            "Negrita",
+            "Cursiva",
+            "Subrayado",
+            "Color de texto",
+            "Relleno",
+            "|",
+            "General",
+            "Número",
+            "%",
+            "Moneda",
+            "Fecha",
+            "|",
+            "Ancho",
+            "Alto",
+            "Separar",
+        ],
+    ),
+    (
+        "Vista",
+        &[
+            "Cuadrícula",
+            "Ir a",
+            "Buscar",
+            "|",
+            "Nueva hoja",
+            "Renombrar hoja",
+            "Duplicar hoja",
+            "Eliminar hoja",
+            "|",
+            "Claro",
+            "Oscuro",
+            "Sistema",
+        ],
+    ),
+    (
+        "Archivo",
+        &[
+            "Nuevo",
+            "Abrir",
+            "Guardar",
+            "Guardar como",
+            "Exportar CSV",
+            "|",
+            "Presupuesto de ejemplo",
+        ],
+    ),
+];
+fn icon(t: &str) -> &'static str {
+    match t {
+        "Nuevo" => "document-new-symbolic",
+        "Guardar" => "document-save-symbolic",
+        "Abrir" => "document-open-symbolic",
+        "Deshacer" => "edit-undo-symbolic",
+        "Rehacer" => "edit-redo-symbolic",
+        "Buscar" => "system-search-symbolic",
+        "Copiar" => "edit-copy-symbolic",
+        "Cortar" => "edit-cut-symbolic",
+        "Pegar" => "edit-paste-symbolic",
+        "Negrita" => "format-text-bold-symbolic",
+        "Cursiva" => "format-text-italic-symbolic",
+        "Subrayado" => "format-text-underline-symbolic",
+        "Izquierda" => "format-justify-left-symbolic",
+        "Centrar" => "format-justify-center-symbolic",
+        "Derecha" => "format-justify-right-symbolic",
+        "Borrar" => "edit-delete-symbolic",
+        _ => "",
+    }
+}
+impl Ui {
+    fn tool(self: &Rc<Self>, key: &'static str) -> Button {
+        let b = button(key, icon(key));
+        match key {
+            "Color de texto" | "Relleno" => {
+                let t = if key == "Relleno" { "▰" } else { "A" };
+                let col = if key == "Relleno" {
+                    "#ffca47"
+                } else {
+                    "#ef5350"
+                };
+                let l = Label::new(None);
+                l.set_markup(&format!(
+                    "<b><span underline=\"double\" underline_color=\"{col}\">{t}</span></b>  ▾"
+                ));
+                b.set_child(Some(&l))
+            }
+            "Funciones" => b.set_label("ƒx"),
+            "Autosuma" => b.set_label("Σ  Autosuma"),
+            "Moneda" => b.set_label("$"),
+            _ => {}
+        }
+        bind(&b, self, move |u| u.action(key));
+        b
+    }
+    pub fn ribbon(self: &Rc<Self>, bar: &gtk::HeaderBar, root: &Row) {
+        for k in ["Nuevo", "Abrir", "Guardar", "Deshacer", "Rehacer"] {
+            bar.pack_start(&self.tool(k))
+        }
+        let save = self.tool("Guardar como");
+        save.remove_css_class("flat");
+        save.add_css_class("suggested-action");
+        bar.pack_end(&save);
+        bar.pack_end(&self.tool("Buscar"));
+        let tabs = Row::new(Horizontal, 1);
+        tabs.add_css_class("tabs");
+        root.append(&tabs);
+        let strip = Row::new(Horizontal, 2);
+        strip.add_css_class("ribbon");
+        let frame = gtk::ScrolledWindow::builder()
+            .child(&strip)
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .build();
+        root.append(&frame);
+        let mut first = None;
+        for &(title, items) in TABS {
+            let b = gtk::ToggleButton::with_label(title);
+            b.add_css_class("flat");
+            b.set_group(first.as_ref());
+            b.set_focus_on_click(false);
+            tabs.append(&b);
+            let w = Rc::downgrade(self);
+            let row = strip.clone();
+            let scroll = frame.clone();
+            b.connect_toggled(move |b| {
+                if b.is_active()
+                    && let Some(u) = w.upgrade()
+                {
+                    while let Some(c) = row.first_child() {
+                        row.remove(&c)
+                    }
+                    u.active.borrow_mut().clear();
+                    for &key in items {
+                        if key == "|" {
+                            row.append(&gtk::Separator::new(Vertical));
+                            continue;
+                        }
+                        let t = u.tool(key);
+                        row.append(&t);
+                        u.active.borrow_mut().push((key, t));
+                    }
+                    scroll.hadjustment().set_value(0.);
+                    u.refresh();
+                }
+            });
+            if first.is_none() {
+                first = Some(b.clone());
+                b.set_active(true)
+            }
+        }
+    }
+    pub fn context(self: &Rc<Self>, x: f64, y: f64) {
+        let p = gtk::Popover::new();
+        let list = Row::new(Vertical, 2);
+        for k in [
+            "Copiar",
+            "Cortar",
+            "Pegar",
+            "Insertar fila",
+            "Insertar columna",
+            "Eliminar fila",
+            "Eliminar columna",
+            "Borrar",
+            "Relleno",
+        ] {
+            let b = button(k, "");
+            let row = Row::new(Horizontal, 10);
+            let i = if k.starts_with("Insertar") {
+                "list-add-symbolic"
+            } else if k.starts_with("Eliminar") {
+                "list-remove-symbolic"
+            } else if k == "Relleno" {
+                "applications-graphics-symbolic"
+            } else {
+                icon(k)
+            };
+            row.append(&gtk::Image::from_icon_name(i));
+            row.append(&label(k));
+            b.set_child(Some(&row));
+            let pop = p.downgrade();
+            bind(&b, self, move |u| {
+                if let Some(pop) = pop.upgrade() {
+                    pop.popdown()
+                }
+                u.action(k)
+            });
+            list.append(&b);
+        }
+        p.set_child(Some(&list));
+        p.set_parent(&self.grid);
+        p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        p.connect_closed(|p| p.unparent());
+        p.popup()
+    }
+    #[allow(deprecated)]
+    fn prompt(
+        self: &Rc<Self>,
+        title: &str,
+        default: &str,
+        apply: impl Fn(&Rc<Ui>, &str) + 'static,
+    ) {
+        let d = gtk::Dialog::builder()
+            .title(title)
+            .modal(true)
+            .transient_for(&self.win)
+            .default_width(350)
+            .build();
+        let e = Entry::builder()
+            .text(default)
+            .activates_default(true)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .build();
+        d.content_area().append(&e);
+        d.add_button("Cancelar", gtk::ResponseType::Cancel);
+        d.add_button("Aceptar", gtk::ResponseType::Accept);
+        d.set_default_response(gtk::ResponseType::Accept);
+        let w = Rc::downgrade(self);
+        d.connect_response(move |d, res| {
+            if res == gtk::ResponseType::Accept
+                && let Some(u) = w.upgrade()
+            {
+                apply(&u, e.text().trim())
+            }
+            d.close()
+        });
+        d.present()
+    }
+    fn style(&self, k: &str, v: &str) {
+        self.change(|m, a| m.update_range_style(a, k, v))
+    }
+    fn copy(&self, cut: bool) -> Res<()> {
+        let a = self.area();
+        check(&a)?;
+        let mut m = self.book.borrow_mut();
+        m.set_selected_cell(a.row, a.column)?;
+        m.set_selected_range(
+            a.row,
+            a.column,
+            a.row + a.height - 1,
+            a.column + a.width - 1,
+        )?;
+        let obj = serde_json::to_value(m.copy_to_clipboard()?).map_err(|e| e.to_string())?;
+        let t = obj["csv"].as_str().ok_or("No se pudo copiar")?.to_string();
+        self.grid.clipboard().set_text(&t);
+        self.clip.replace(Some((t, obj)));
+        if cut {
+            drop(m);
+            self.change(|m, a| m.range_clear_contents(a))
+        }
+        Ok(())
+    }
+    fn clipboard(self: &Rc<Self>) {
+        let u = self.clone();
+        let pos = u.anchor.get();
+        let s = u.sheet.get();
+        glib::spawn_future_local(async move {
+            let Ok(Some(t)) = u.grid.clipboard().read_text_future().await else {
+                u.error("No hay texto en el portapapeles");
+                return;
+            };
+            if pos != u.anchor.get() || s != u.sheet.get() {
+                return;
+            }
+            if let Some((old, v)) = u.clip.borrow().as_ref()
+                && old == &t
+            {
+                u.change(|m, _| {
+                    let from = v["sheet"].as_u64().ok_or("Origen inválido")? as u32;
+                    let range: (i32, i32, i32, i32) =
+                        serde_json::from_value(v["range"].clone()).map_err(|e| e.to_string())?;
+                    let data =
+                        serde_json::from_value(v["data"].clone()).map_err(|e| e.to_string())?;
+                    check(&area(
+                        s,
+                        pos.0,
+                        pos.1,
+                        range.2 - range.0 + 1,
+                        range.3 - range.1 + 1,
+                    ))?;
+                    m.set_selected_cell(pos.0, pos.1)?;
+                    m.paste_from_clipboard(from, range, &data, false)
+                })
+            } else {
+                u.paste(&t)
+            }
+        });
+    }
+    fn function(&self, k: &str) {
+        let a = self.area();
+        let last = a.row + a.height - 1;
+        let col = a.column + a.width - 1;
+        let (start, stop, target) = if a.height > 1 {
+            ((a.row, a.column), (last, col), (last + 1, a.column))
+        } else if a.width > 1 {
+            ((a.row, a.column), (last, col), (last, col + 1))
+        } else {
+            let m = self.book.borrow();
+            let mut r = a.row;
+            while r > 1 && !value(&m, a.sheet, r - 1, col).is_empty() {
+                r -= 1
+            }
+            if r == a.row {
+                drop(m);
+                self.edit(Some(&format!("={k}(")));
+                return;
+            }
+            ((r, col), (a.row - 1, col), (a.row, col))
+        };
+        if target.0 > ROWS || target.1 > COLS {
+            return;
+        }
+        self.select(target, false);
+        self.edit(Some(&format!(
+            "={k}({}:{})",
+            addr(start.0, start.1),
+            addr(stop.0, stop.1)
+        )));
+    }
+    #[allow(deprecated)]
+    pub fn action(self: &Rc<Self>, k: &str) {
+        if k == "Cancelar" {
+            self.editing.set(false);
+            self.grid.grab_focus();
+            self.refresh();
+            return;
+        }
+        if !self.commit() {
+            return;
+        }
+        match k {
+            "Aceptar" => {
+                let (r, c) = self.anchor.get();
+                self.select((r + 1, c), false)
+            }
+            "Ir a" => {
+                self.name.grab_focus();
+                self.name.select_region(0, -1);
+            }
+            "Nuevo" => {
+                build(&self.app(), empty(), None);
+            }
+            "Presupuesto de ejemplo" => match sample() {
+                Ok(m) => {
+                    build(&self.app(), m, None);
+                }
+                Err(e) => self.alert(&e),
+            },
+            "Abrir" => self.open(),
+            "Guardar" | "Guardar como" | "Exportar CSV" => {
+                self.save(k != "Guardar", k == "Exportar CSV", false)
+            }
+            "Copiar" | "Cortar" => {
+                if let Err(e) = self.copy(k == "Cortar") {
+                    self.error(&e)
+                }
+            }
+            "Pegar" => self.clipboard(),
+            "Borrar" => self.change(|m, a| m.range_clear_contents(a)),
+            "Borrar formato" => self.change(|m, a| m.range_clear_formatting(a)),
+            "Seleccionar todo" => {
+                let p = dim(&self.book.borrow(), self.sheet.get());
+                self.select((1, 1), false);
+                self.end.set(p);
+                self.refresh()
+            }
+            "Cuadrícula" => {
+                self.gridlines.set(!self.gridlines.get());
+                self.refresh()
+            }
+            "Claro" | "Oscuro" | "Sistema" => {
+                adw::StyleManager::default().set_color_scheme(match k {
+                    "Claro" => adw::ColorScheme::ForceLight,
+                    "Oscuro" => adw::ColorScheme::ForceDark,
+                    _ => adw::ColorScheme::Default,
+                })
+            }
+            "Renombrar hoja" => self.prompt(
+                k,
+                &self.book.borrow().get_worksheets_properties()[self.sheet.get() as usize].name,
+                |u, v| {
+                    u.change(|m, a| m.rename_sheet(a.sheet, v));
+                    u.tabs()
+                },
+            ),
+            "Deshacer" | "Rehacer" | "Nueva hoja" | "Duplicar hoja" | "Eliminar hoja" => {
+                let mut m = self.book.borrow_mut();
+                let s = self.sheet.get();
+                let res = match k {
+                    "Deshacer" if m.can_undo() => m.undo(),
+                    "Rehacer" if m.can_redo() => m.redo(),
+                    "Nueva hoja" => m.new_sheet(),
+                    "Duplicar hoja" => m.duplicate_sheet(s),
+                    "Eliminar hoja"
+                        if m.get_worksheets_properties()
+                            .iter()
+                            .filter(|v| v.state.eq_ignore_ascii_case("visible"))
+                            .count()
+                            > 1 =>
+                    {
+                        m.delete_sheet(s)
+                    }
+                    _ => return,
+                };
+                if let Err(e) = res {
+                    self.error(&e);
+                    return;
+                }
+                m.flush_send_queue();
+                let next = m
+                    .get_selected_sheet()
+                    .min(m.get_worksheets_properties().len() as u32 - 1);
+                drop(m);
+                self.clip.take();
+                self.dirty.set(true);
+                if next != s || k.ends_with("hoja") {
+                    self.switch(next)
+                } else {
+                    self.tabs();
+                    self.refresh()
+                }
+            }
+            "Insertar fila" => self.change(|m, a| m.insert_rows(a.sheet, a.row, a.height)),
+            "Insertar columna" => self.change(|m, a| m.insert_columns(a.sheet, a.column, a.width)),
+            "Eliminar fila" => self.change(|m, a| m.delete_rows(a.sheet, a.row, a.height)),
+            "Eliminar columna" => self.change(|m, a| m.delete_columns(a.sheet, a.column, a.width)),
+            "Combinar" => self.change(|m, a| m.merge_cells_center(a)),
+            "Separar" => self.change(|m, a| m.unmerge_cells(a)),
+            "Rellenar abajo" => self.change(|m, a| {
+                m.auto_fill_rows(
+                    &area(a.sheet, a.row, a.column, 1, a.width),
+                    a.row + a.height - 1,
+                )
+            }),
+            "Rellenar derecha" => self.change(|m, a| {
+                m.auto_fill_columns(
+                    &area(a.sheet, a.row, a.column, a.height, 1),
+                    a.column + a.width - 1,
+                )
+            }),
+            "Negrita" | "Cursiva" | "Subrayado" => self.change(|m, a| {
+                let f = m.get_cell_style(a.sheet, a.row, a.column)?.font;
+                let (prop, b) = match k {
+                    "Negrita" => ("font.b", f.b),
+                    "Cursiva" => ("font.i", f.i),
+                    _ => ("font.u", f.u),
+                };
+                m.update_range_style(a, prop, if b { "false" } else { "true" })
+            }),
+            "Izquierda" | "Centrar" | "Derecha" => self.style(
+                "alignment.horizontal",
+                match k {
+                    "Izquierda" => "left",
+                    "Centrar" => "center",
+                    _ => "right",
+                },
+            ),
+            "Número" | "Moneda" | "%" | "Fecha" | "General" => self.style(
+                "num_fmt",
+                match k {
+                    "Número" => "#,##0.00",
+                    "Moneda" => "\"$\" #,##0.00",
+                    "%" => "0.00%",
+                    "Fecha" => "dd/mm/yyyy",
+                    _ => "General",
+                },
+            ),
+            "Color de texto" | "Relleno" => {
+                let prop = if k == "Relleno" {
+                    "fill.color"
+                } else {
+                    "font.color"
+                };
+                let u = self.clone();
+                let d = gtk::ColorDialog::builder()
+                    .with_alpha(false)
+                    .title(k)
+                    .build();
+                glib::spawn_future_local(async move {
+                    if let Ok(v) = d.choose_rgba_future(Some(&u.win), None).await {
+                        u.style(
+                            prop,
+                            &format!(
+                                "#{:02X}{:02X}{:02X}",
+                                (v.red() * 255.).round() as u8,
+                                (v.green() * 255.).round() as u8,
+                                (v.blue() * 255.).round() as u8
+                            ),
+                        )
+                    }
+                });
+            }
+            "Tamaño" | "Ancho" | "Alto" => {
+                let kind = k.to_string();
+                self.prompt(
+                    k,
+                    match k {
+                        "Ancho" => "120",
+                        "Alto" => "32",
+                        _ => "12",
+                    },
+                    move |u, v| {
+                        u.change(|m, a| {
+                            let n = v
+                                .parse::<i32>()
+                                .ok()
+                                .filter(|n| (6..=1000).contains(n))
+                                .ok_or("Dimensión no válida")?;
+                            match kind.as_str() {
+                                "Ancho" => m.set_columns_width(
+                                    a.sheet,
+                                    a.column,
+                                    a.column + a.width - 1,
+                                    n as f64,
+                                ),
+                                "Alto" => m.set_rows_height(
+                                    a.sheet,
+                                    a.row,
+                                    a.row + a.height - 1,
+                                    n as f64,
+                                ),
+                                _ => m.update_range_style(a, "font.size", v),
+                            }
+                        })
+                    },
+                )
+            }
+            "Funciones" => {
+                let d = gtk::Dialog::builder()
+                    .title("Insertar función")
+                    .modal(true)
+                    .transient_for(&self.win)
+                    .build();
+                let grid = gtk::Grid::builder()
+                    .margin_top(14)
+                    .margin_bottom(14)
+                    .margin_start(14)
+                    .margin_end(14)
+                    .row_spacing(5)
+                    .column_spacing(5)
+                    .build();
+                d.content_area().append(&grid);
+                for (i, n) in [
+                    "SUMA",
+                    "PROMEDIO",
+                    "CONTAR",
+                    "MAX",
+                    "MIN",
+                    "CONTARA",
+                    "SI",
+                    "REDONDEAR",
+                    "BUSCARV",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let b = Button::with_label(n);
+                    let weak = d.downgrade();
+                    bind(&b, self, move |u| {
+                        if let Some(d) = weak.upgrade() {
+                            d.close()
+                        }
+                        if i < 6 {
+                            u.function(n)
+                        } else {
+                            u.edit(Some(&format!("={n}(")))
+                        }
+                    });
+                    grid.attach(&b, i as i32 % 3, i as i32 / 3, 1, 1)
+                }
+                d.present()
+            }
+            "Autosuma" | "Promedio" | "Contar" | "Máximo" | "Mínimo" => self.function(match k {
+                "Autosuma" => "SUMA",
+                "Promedio" => "PROMEDIO",
+                "Contar" => "CONTAR",
+                "Máximo" => "MAX",
+                _ => "MIN",
+            }),
+            "Recalcular" => {
+                self.book.borrow_mut().evaluate();
+                self.refresh()
+            }
+            "Buscar" => self.prompt("Buscar en la hoja", "", |u, q| {
+                let m = u.book.borrow();
+                let s = u.sheet.get();
+                let q = q.to_lowercase();
+                let p = u.anchor.get();
+                let found = m
+                    .get_model()
+                    .get_all_cells()
+                    .into_iter()
+                    .filter(|i| {
+                        i.index == s && value(&m, s, i.row, i.column).to_lowercase().contains(&q)
+                    })
+                    .map(|i| (i.row, i.column))
+                    .min_by_key(|v| (*v <= p, *v));
+                drop(m);
+                if let Some(p) = found {
+                    u.select(p, false)
+                } else {
+                    u.error("Sin coincidencias")
+                }
+            }),
+            _ => {}
+        }
+    }
+}

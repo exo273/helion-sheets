@@ -1,0 +1,216 @@
+pub use ironcalc::base::{cell::CellValue, expressions::types::Area};
+use ironcalc::{
+    base::{Model, UserModel, expressions::utils::number_to_column},
+    export::save_xlsx_to_writer,
+    import::load_from_xlsx_bytes,
+};
+use std::io::Cursor;
+pub type Book = UserModel<'static>;
+pub type Res<T> = Result<T, String>;
+pub const ROWS: i32 = 1048576;
+pub const COLS: i32 = 16384;
+pub const LIMIT: i64 = 250000;
+pub fn col(c: i32) -> String {
+    number_to_column(c).unwrap_or_default()
+}
+pub fn addr(r: i32, c: i32) -> String {
+    format!("{}{r}", col(c))
+}
+pub fn parse(s: &str) -> Option<(i32, i32)> {
+    let s = s.trim().to_ascii_uppercase();
+    let i = s.find(|c: char| c.is_ascii_digit())?;
+    if i == 0 || i > 3 {
+        return None;
+    }
+    let mut c = 0;
+    for ch in s[..i].bytes() {
+        if !ch.is_ascii_uppercase() {
+            return None;
+        }
+        c = 26 * c + i32::from(ch - b'A' + 1)
+    }
+    let r = s[i..].parse().ok()?;
+    ((1..=ROWS).contains(&r) && (1..=COLS).contains(&c)).then_some((r, c))
+}
+pub fn empty() -> Book {
+    Book::new_empty("Libro", "es", "UTC", "es").unwrap()
+}
+pub fn value(m: &Book, s: u32, r: i32, c: i32) -> String {
+    m.get_formatted_cell_value(s, r, c).unwrap_or_default()
+}
+pub fn dim(m: &Book, s: u32) -> (i32, i32) {
+    let v = m.get_model().workbook.worksheets[s as usize].dimension();
+    (v.max_row.max(1), v.max_column.max(1))
+}
+pub fn area(s: u32, r: i32, c: i32, h: i32, w: i32) -> Area {
+    Area {
+        sheet: s,
+        row: r,
+        column: c,
+        height: h,
+        width: w,
+    }
+}
+pub fn check(a: &Area) -> Res<()> {
+    if i64::from(a.width) * i64::from(a.height) > LIMIT
+        || a.width <= 0
+        || a.height <= 0
+        || a.width > COLS - a.column + 1
+        || a.height > ROWS - a.row + 1
+    {
+        return Err("Selección demasiado grande o fuera de la hoja".into());
+    }
+    Ok(())
+}
+pub fn encode(m: &Book) -> Res<Vec<u8>> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        save_xlsx_to_writer(m.get_model(), Cursor::new(Vec::new()))
+            .map(|c| c.into_inner())
+            .map_err(|e| e.to_string())
+    }))
+    .map_err(|_| "No se pudo generar el archivo XLSX")?
+}
+pub fn decode(data: &[u8]) -> Res<Book> {
+    std::panic::catch_unwind(|| -> Res<Book> {
+        let wb = load_from_xlsx_bytes(data, "Libro", "es", "UTC").map_err(|e| e.to_string())?;
+        if wb.worksheets.is_empty() {
+            return Err("Libro sin hojas".into());
+        }
+        let mut m = Book::from_model(Model::from_workbook(wb, "es")?);
+        m.evaluate();
+        Ok(m)
+    })
+    .map_err(|_| "No se pudo interpretar este libro")?
+}
+pub fn paste(m: &mut Book, s: u32, r: i32, c: i32, src: &str, delimiter: u8) -> Res<(i32, i32)> {
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(delimiter)
+        .from_reader(src.trim_start_matches('\u{feff}').as_bytes());
+    let mut rows = vec![];
+    let mut width = 0;
+    for record in reader.records() {
+        let v = record.map_err(|e| e.to_string())?;
+        width = width.max(v.len());
+        rows.push(v);
+        check(&area(s, r, c, rows.len() as i32, width as i32))?;
+    }
+    let h = rows.len() as i32;
+    let w = width as i32;
+    if h == 0 {
+        return Err("No hay datos para pegar".into());
+    }
+    let mut writer = csv::WriterBuilder::new()
+        .delimiter(b'\t')
+        .from_writer(vec![]);
+    for row in rows {
+        writer
+            .write_record((0..width).map(|i| row.get(i).unwrap_or("")))
+            .map_err(|e| e.to_string())?;
+    }
+    let data = String::from_utf8(writer.into_inner().map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    m.set_selected_sheet(s)?;
+    m.set_selected_cell(r, c)?;
+    m.paste_csv_string(&area(s, r, c, h, w), &data)?;
+    Ok((r + h - 1, c + w - 1))
+}
+pub fn csv_book(data: &[u8]) -> Res<Book> {
+    let src = std::str::from_utf8(data).map_err(|_| "Convierte el CSV a UTF-8")?;
+    let first = src.lines().next().unwrap_or("");
+    let sep = [';', ',', '\t']
+        .into_iter()
+        .max_by_key(|ch| first.matches(*ch).count())
+        .unwrap();
+    let mut m = empty();
+    paste(&mut m, 0, 1, 1, src, sep as u8)?;
+    decode(&encode(&m)?)
+}
+pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
+    check(a)?;
+    let mut w = csv::WriterBuilder::new()
+        .delimiter(delimiter)
+        .from_writer(vec![]);
+    for r in a.row..a.row + a.height {
+        w.write_record((a.column..a.column + a.width).map(|c| value(m, a.sheet, r, c)))
+            .map_err(|e| e.to_string())?;
+    }
+    w.into_inner().map_err(|e| e.to_string())
+}
+pub fn sample() -> Res<Book> {
+    let mut m = empty();
+    m.rename_sheet(0, "Presupuesto")?;
+    paste(
+        &mut m,
+        0,
+        1,
+        1,
+        "Presupuesto trimestral\t\t\t\t\nConcepto\tEnero\tFebrero\tMarzo\tTotal\nAlquiler\t850\t850\t850\t=SUMA(B3:D3)\nTransporte\t95\t120\t84\t=SUMA(B4:D4)\nMateriales\t165\t130\t230\t=SUMA(B5:D5)\nServicios\t112\t135\t112\t=SUMA(B6:D6)\nTotal\t=SUMA(B3:B6)\t=SUMA(C3:C6)\t=SUMA(D3:D6)\t=SUMA(E3:E6)",
+        b'\t',
+    )?;
+    m.set_columns_width(0, 1, 1, 214.)?;
+    m.set_columns_width(0, 2, 5, 128.)?;
+    m.set_rows_height(0, 1, 1, 42.)?;
+    m.merge_cells(&area(0, 1, 1, 1, 5))?;
+    for (r, h, bg, fg) in [
+        (1, 1, "#123C37", "#FFFFFF"),
+        (2, 1, "#008766", "#FFFFFF"),
+        (7, 1, "#C5F4DE", "#154D40"),
+    ] {
+        let a = area(0, r, 1, h, 5);
+        for (k, v) in [("font.b", "true"), ("fill.color", bg), ("font.color", fg)] {
+            m.update_range_style(&a, k, v)?;
+        }
+    }
+    m.update_range_style(&area(0, 1, 1, 1, 5), "font.size", "16")?;
+    m.update_range_style(&area(0, 3, 2, 5, 4), "num_fmt", "#,##0.00")?;
+    decode(&encode(&m)?)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn references() {
+        for (r, c) in [(1, 1), (4, 27), (ROWS, COLS)] {
+            assert_eq!(parse(&addr(r, c)), Some((r, c)))
+        }
+        assert!(parse("XFE1").is_none());
+        assert!(parse("A0").is_none())
+    }
+    #[test]
+    fn roundtrip() {
+        let mut m = sample().unwrap();
+        assert_eq!(m.get_cell_content(0, 7, 5).unwrap(), "=SUMA(E3:E6)");
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 7, 5).unwrap(),
+            CellValue::Number(3733.)
+        );
+        assert!(m.get_cell_style(0, 2, 2).unwrap().font.b);
+        m.set_user_input(0, 3, 2, "900").unwrap();
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 7, 5).unwrap(),
+            CellValue::Number(3783.)
+        );
+        m.undo().unwrap();
+        assert_eq!(value(&m, 0, 3, 2), value(&sample().unwrap(), 0, 3, 2));
+    }
+    #[test]
+    fn sheets() {
+        let mut m = empty();
+        m.rename_sheet(0, "Ventas").unwrap();
+        m.set_user_input(0, 1, 1, "25").unwrap();
+        m.new_sheet().unwrap();
+        m.set_user_input(1, 1, 1, "=Ventas!A1*2").unwrap();
+        assert_eq!(value(&decode(&encode(&m).unwrap()).unwrap(), 1, 1, 1), "50");
+    }
+    #[test]
+    fn csv() {
+        let m = csv_book(b"Nombre;Precio\n\"Pan; integral\";1,50\n").unwrap();
+        assert_eq!(value(&m, 0, 2, 1), "Pan; integral");
+        assert_eq!(
+            m.get_model().get_cell_value_by_index(0, 2, 2).unwrap(),
+            CellValue::Number(1.5)
+        );
+    }
+}
