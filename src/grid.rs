@@ -1,5 +1,8 @@
 use super::*;
+#[path = "interactions.rs"]
+mod interactions;
 use gtk::cairo::Context;
+pub(super) use interactions::Gesture;
 use ironcalc::base::types::{Color, HorizontalAlignment as Align};
 const X: f64 = 52.;
 const Y: f64 = 29.;
@@ -291,6 +294,7 @@ impl Ui {
             );
             let _ = cr.stroke();
         }
+        self.guides(cr, &cols, &rows, accent);
     }
     pub fn wire(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
@@ -308,6 +312,7 @@ impl Ui {
             let weak = Rc::downgrade(self);
             adj.connect_value_changed(move |_| {
                 if let Some(u) = weak.upgrade() {
+                    u.place_editor();
                     u.grid.queue_draw()
                 }
             });
@@ -325,6 +330,11 @@ impl Ui {
         let weak = Rc::downgrade(self);
         self.fx.connect_changed(move |v| {
             if let Some(u) = weak.upgrade()
+                && u.reference.take().is_some()
+            {
+                u.grid.queue_draw()
+            }
+            if let Some(u) = weak.upgrade()
                 && gtk::prelude::GtkWindowExt::focus(&u.win).is_some_and(|f| f.is_ancestor(v))
             {
                 u.editing.set(true);
@@ -337,55 +347,13 @@ impl Ui {
                 u.action("Aceptar")
             }
         });
-        let click = gtk::GestureClick::new();
-        click.set_button(0);
+        self.pointer();
         let weak = Rc::downgrade(self);
-        click.connect_pressed(move |g, n, x, y| {
-            let Some(u) = weak.upgrade() else { return };
-            let (r, c) = u.hit(x, y);
-            let extend = g
-                .current_event_state()
-                .contains(gdk::ModifierType::SHIFT_MASK);
-            if g.current_button() == 3 {
-                let a = u.area();
-                if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
-                    u.select((r, c), false)
-                }
-                u.context(x, y);
-                return;
-            }
-            if r == 0 || c == 0 {
-                let (rows, cols) = dim(&u.book.borrow(), u.sheet.get());
-                u.select((r.max(1), c.max(1)), false);
-                u.select(
-                    (
-                        if r == 0 { rows.max(1) } else { r },
-                        if c == 0 { cols.max(1) } else { c },
-                    ),
-                    true,
-                );
-            } else {
-                u.select((r, c), extend);
-                if n == 2 {
-                    u.edit(None)
-                }
+        self.inline.connect_activate(move |_| {
+            if let Some(u) = weak.upgrade() {
+                u.action("Aceptar")
             }
         });
-        self.grid.add_controller(click);
-        let drag = gtk::GestureDrag::new();
-        let weak = Rc::downgrade(self);
-        drag.connect_drag_update(move |d, dx, dy| {
-            if let Some(u) = weak.upgrade()
-                && let Some((x, y)) = d.start_point()
-            {
-                let p = u.hit(x + dx, y + dy);
-                if p.0 > 0 && p.1 > 0 && p != u.end.get() {
-                    u.end.set(p);
-                    u.refresh()
-                }
-            }
-        });
-        self.grid.add_controller(drag);
         let scroll = gtk::EventControllerScroll::new(
             gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE,
         );
@@ -413,7 +381,7 @@ impl Ui {
             u.key(k, mods)
         });
         self.grid.add_controller(keys);
-        for e in [&self.fx, &self.name] {
+        for e in [&self.fx, &self.name, &self.inline] {
             let keys = gtk::EventControllerKey::new();
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             let weak = Rc::downgrade(self);
@@ -424,6 +392,7 @@ impl Ui {
                         return glib::Propagation::Stop;
                     }
                     if k == gdk::Key::Tab
+                        || (k == gdk::Key::Return && mods.contains(gdk::ModifierType::SHIFT_MASK))
                         || k == gdk::Key::ISO_Left_Tab
                         || mods.contains(gdk::ModifierType::CONTROL_MASK)
                             && matches!(k, gdk::Key::s | gdk::Key::S)

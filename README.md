@@ -2,13 +2,22 @@
 
 Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita. Comparte la cinta compacta de [Docs](https://github.com/exo273/helion-docs) y [Slides](https://github.com/exo273/helion-slides). [Helion Core](https://github.com/exo273/helion-core) aporta el panel de agentes, MCP y Nextcloud.
 
-![Presupuesto trimestral con la fórmula de E7](editor.png)
+![Presupuesto trimestral con edición de la fórmula en B9](editor.png)
 
-## Prueba la versión 0.1.0
+## Prueba la versión 0.2.0
 
 Abre **Archivo → Presupuesto de ejemplo** o descarga [Presupuesto.xlsx](Presupuesto.xlsx). Cambia B3 de 850 a 900 y pulsa Intro. El total de E7 pasa de 3.733,00 a 3.783,00. Pulsa Ctrl+Z para deshacer.
 
 Para escribir una fórmula, selecciona una celda y empieza con `=`. El editor usa nombres en español, coma decimal y punto y coma entre argumentos. Para sumar una columna, selecciona el rango y pulsa **Σ Autosuma**. Comprueba el destino en la barra de fórmulas y confirma con Intro.
+
+## Edición en la cuadrícula
+
+- **Edición directa.** Escribe para sustituir el contenido o pulsa F2 o doble clic para editarlo. La celda y la barra de fórmulas comparten el texto. Esc cancela el cambio.
+- **Referencias con el ratón.** En B9 escribe `=SUMA(`, arrastra desde B3 hasta B6, cierra el paréntesis y pulsa Intro. El rango se resalta en azul. También puedes seleccionar una referencia en el texto de la fórmula para sustituirla por otra.
+- **Relleno.** Selecciona B9 y arrastra el cuadrado verde de la esquina inferior derecha hasta D9. Las referencias relativas se ajustan a cada columna. El relleno funciona en los dos sentidos de un eje y puede reemplazar datos del destino. Ctrl+Z revierte el arrastre.
+- **Ancho.** Arrastra la separación entre dos letras de la cabecera. Una guía vertical muestra el límite y la barra de estado indica el ancho. Suelta para aplicarlo.
+
+Los gestos de referencia y relleno operan en la hoja actual. Para hacer referencia a otra hoja, escribe su nombre en la fórmula.
 
 ## Funciones
 
@@ -24,7 +33,7 @@ Para escribir una fórmula, selecciona una celda y empieza con `=`. El editor us
 | Teclas | Acción |
 | --- | --- |
 | Ctrl+N / O / S / Mayús+S | Nuevo, abrir, guardar, guardar como |
-| F2 o doble clic | Editar en la barra de fórmulas |
+| F2 o doble clic | Editar dentro de la celda |
 | Intro / Tab / Esc | Confirmar y bajar, avanzar, cancelar |
 | Mayús + flechas | Extender selección |
 | Ctrl+Inicio / Fin | Ir a A1 o al final del área usada |
