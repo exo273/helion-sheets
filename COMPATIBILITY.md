@@ -1,10 +1,10 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC15
+# Compatibilidad de Excel en Helion Sheets 1.0 RC16
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
 
-## RC15 · Importación y exportación de tablas dinámicas
+## RC16 · Importación y exportación de tablas dinámicas
 
 El lector sigue las [relaciones de las tablas dinámicas de Excel](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-pivottables) hacia la definición de la caché y el rango o la tabla local de origen. Conserva la cuadrícula original al abrir. **Datos → Actualizar resumen** recalcula desde los datos actuales. La opción **Conservar filtros de Excel** mantiene las exclusiones por elemento importadas. Una actualización puede cambiar el orden y los estilos.
 
@@ -26,27 +26,27 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 ### Campos calculados, segmentación y gráficos
 
 - **Cálculos** permite sumar, restar, multiplicar y dividir las sumas de dos campos de origen en las dos medidas adicionales. Las expresiones se exportan en el atributo de fórmula de [cacheField](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.cachefield). Se reconoce el formato generado por Sheets con dos nombres entre comillas simples. No se garantiza la importación de expresiones arbitrarias de Excel.
-- **Segmentación** combina alternativas de un mismo campo y exige que se cumplan todos los campos seleccionados. El buscador presenta hasta 200 opciones por consulta. Las selecciones se conservan en Sheets y se exportan como filtros de elementos. Los controles visuales de segmentación de Excel no se generan.
-- **Gráfico dinámico** admite una medida por gráfico y hasta 1.000 filas. Con columnas necesita los totales generales. Al actualizar el resumen, Sheets ajusta las referencias del gráfico. Para tablas exportables, el XLSX incluye pivotSource, fmtId y pivotFmts en el gráfico y chartFormats en la tabla. La prueba elimina ambas extensiones privadas y recupera el vínculo a la segunda medida mediante el nombre generado y las referencias de la serie. Se validaron los esquemas de gráfico y tabla y se leyó el vínculo con openpyxl. El comportamiento de actualización y los botones de campo en Excel siguen sin verificar.
-- **Paneles flotantes**. Sheets recuerda hasta seis posiciones por hoja y permite deshacer selecciones, desplazamientos y cierres. Las posiciones se guardan en la extensión de Sheets.
-- **Fechas**. Se detectan ejes homogéneos con fechas ISO o números con formato de día o año. Se ignoran vacíos. Los filtros operan sobre valores individuales. Sheets recalcula grupos al actualizar la tabla y conserva los datos de origen. En XLSX se materializan las etiquetas en la caché y se desactiva la actualización al abrir para estas tablas. Excel puede perder la agrupación al actualizar desde el origen porque la caché no incluye una jerarquía de fechas nativa.
+- **Segmentación**. Cada panel fijado se exporta como un control x14 con su dibujo, caché tabular, elementos seleccionados y [vínculo a la caché de la tabla](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/2924f3f8-a9cb-4b09-8557-fda87770d5bd). Los filtros sin panel se guardan como filtros de elementos. Sheets admite seis paneles por hoja y hasta 200 resultados por búsqueda. Recupera controles locales de una sola tabla, con posición aproximada si el ancla usa celdas. Quedan fuera las escalas de tiempo, OLAP y segmentaciones compartidas entre tablas.
+- **Gráfico dinámico**. Se guarda el vínculo con el archivo, la hoja y la tabla. Se contrastó la estructura con los ejemplos [Bike Sales](https://github.com/SaiSurajMatta/Bike-Sales-Excel-Dashboard-Project) y [Sales Performance](https://github.com/mayurbarase/Sales-Performance-Dashboard-Excel). Sigue el límite de una medida por gráfico y 1.000 filas, con totales generales si hay columnas. La prueba borra los metadatos privados y verifica la recuperación de la segunda medida.
+- **Fechas**. Si el campo contiene fechas numéricas de Excel sin hora, vacíos ni el día ficticio 29/02/1900, la caché guarda las fechas originales y campos virtuales con agrupaciones por año y, cuando procede, por trimestre o mes. Las etiquetas de texto ISO, las horas y los huecos conservan la agrupación materializada de RC15 con actualización automática desactivada. El origen conserva sus valores. La prueba sin extensiones privadas cambia la última fecha a julio de 2026 y comprueba tras actualizar y reabrir que el gráfico incluye 2026 T3 por 540.
+- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en tres archivos de prueba. Uno combina fechas, gráfico y segmentación, otro usa una medida calculada y el tercero contiene dos segmentaciones sin gráfico. Se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML. Falta ejecutar la actualización interactiva en Excel de escritorio.
 - **Prueba combinada**. El ejemplo de ocho pedidos se filtró a cinco. El importe dividido por la cantidad devolvió 103 para Centro y 726/13 para Norte. Tras reabrir y quitar los filtros, el gráfico pasó de dos a tres puntos y su serie cambió de la columna G a la I. El lector independiente reconoció el gráfico, los ocho registros y la fórmula. No se ejecutó Excel de escritorio.
 
-## RC15 · Comparación ETS
+## RC16 · Comparación ETS
 
 Se usaron cinco libros que identifican Microsoft Excel como aplicación de origen. Se compararon 96 celdas con resultados guardados, incluidas fórmulas compartidas. No se ejecutó Excel en vivo. Son pruebas de compatibilidad en una muestra utilizada para ajustar el motor. Hay series repetidas y los resultados no miden el acierto frente a ventas futuras.
 
 | Cálculo | Celdas | Coincidencias estrictas | Diferencia porcentual absoluta media | Máxima |
 |---|---:|---:|---:|---:|
-| PRONOSTICO.ETS | 33 | 0 | 1,26 % | 5,81 % |
+| PRONOSTICO.ETS | 33 | 0 | 1,19 % | 5,81 % |
 | Intervalos CONFINT | 8 | 0 | 1,60 % | 8,06 % |
-| Límites calculados con otras operaciones | 30 | 0 | 2,05 % | 8,85 % |
+| Límites calculados con otras operaciones | 30 | 0 | 1,99 % | 9,07 % |
 | Período estacional | 2 | 2 | 0 % | 0 % |
-| Estadísticos y coeficientes STAT | 23 | 11 | 4,80 % | 27,52 % |
+| Estadísticos y coeficientes STAT | 23 | 11 | 2,51 % | 25,19 % |
 
-La RC14 obtuvo un 1,50 % en pronósticos, 1,60 % en intervalos, 2,27 % en límites compuestos y 14,21 % en estadísticos. La diferencia máxima de los pronósticos se mantiene en 5,81 %. Las métricas de RC15 se repitieron al guardar y reabrir en memoria.
+La RC15 obtuvo un 1,26 % en pronósticos, 1,60 % en intervalos, 2,05 % en límites compuestos y 4,80 % en estadísticos. La diferencia máxima de los pronósticos sigue en 5,81 %. La máxima de los límites compuestos subió del 8,85 % al 9,07 %. Las métricas de RC16 se repitieron al guardar y reabrir en memoria.
 
-En ajustes estacionales por regresión con tres ciclos completos o más, se combina el estado ajustado con una estimación inicializada a partir del primer ciclo y la misma pendiente. El peso de esta última disminuye al aumentar la historia. Los estadísticos de error de los ajustes por fase sin ventana aplican una corrección aproximada de n/(n−p), con n observaciones y período p. El intervalo conserva su propio cálculo de incertidumbre.
+Tras tres ciclos completos, la estimación del primer ciclo recibe un peso de p/n en los ajustes estacionales por regresión, con p observaciones por período y n en total. La corrección de los errores descuenta la parte incompleta del último ciclo y reduce a la mitad el ajuste cuando se usan ventanas centradas. Para el error porcentual simétrico sin ventana se usa el número real de observaciones de cada fase. Los intervalos conservan su cálculo independiente.
 
 Para períodos de al menos cuatro observaciones, con dos ciclos completos y más de la mitad del tercero, se usa una media móvil de un período para estimar el perfil estacional hasta el último ciclo completo. El intervalo de esta variante usa el error de las innovaciones sin la corrección por grados de libertad del ajuste por fases.
 
@@ -69,7 +69,7 @@ Para comparar otros libros, omitir SHEETS_ETS_REFERENCE. El modo ETS imprime los
 - **Pronósticos.** El ajuste compara la inicialización del primer ciclo con una regresión por fases sobre ciclos completos. La detección compara ciclos sin tendencia, penaliza los períodos largos y muestrea las series extensas. Las pruebas incluyen una serie con ruido y período seis, horizontes distintos, celdas vacías y meses irregulares. Se mantiene el aviso de estimación en el inspector. Véanse [PRONOSTICO.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) y [estadísticas de ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function).
 - **Datos faltantes.** La opción cero completa con ceros. La opción predeterminada interpola los huecos interiores y usa el dato más cercano en los extremos vacíos. Una serie con más del 30 % de huecos devuelve error.
 
-## Cobertura de ejecución en RC15
+## Cobertura de ejecución en RC16
 
 El motor ejecutó 2.786 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 
@@ -97,7 +97,7 @@ Las pruebas reproducen los [ejemplos publicados por Microsoft](https://support.m
 
 ## Comparación con libros públicos
 
-Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con detección automática y también con punto decimal forzado, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con coma decimal forzada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. Las auditorías estrictas de RC10 y RC15 confirmaron estas cifras con tolerancia relativa de 10⁻¹² y suelo absoluto de 10⁻¹². En el libro privado de costeo coincidieron las 16.649 celdas al abrir y al reabrir con detección automática. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. Con detección automática y también con punto decimal forzado, las 8.670 celdas de fórmula con resultado almacenado coincidieron tanto al abrir los libros como después de guardar y reabrir copias en memoria. Con coma decimal forzada coinciden 8.659 tanto al abrirlos como tras guardar y reabrir. Las auditorías estrictas de RC10 y RC16 confirmaron estas cifras con tolerancia relativa de 10⁻¹² y suelo absoluto de 10⁻¹². En el libro privado de costeo coincidieron las 16.649 celdas al abrir y al reabrir con detección automática. La tabla muestra la comparación con punto decimal. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
 
 | Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
 |---|---:|---:|---:|---:|
