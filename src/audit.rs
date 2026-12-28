@@ -216,7 +216,7 @@ fn compare_books() {
         assert_eq!(compared, 96);
         let forecasts = &metrics["FORECAST.ETS"];
         assert_eq!(forecasts.measured, 33);
-        assert!(forecasts.sum / 33. < 0.94 && forecasts.max < 4.32);
+        assert!(forecasts.sum / 33. < 0.88 && forecasts.max < 4.27);
         assert_eq!(metrics["ETS.PERIOD"].same, 2);
         assert_eq!(metrics["ETS.CONFINT"].measured, 8);
         assert!(metrics["ETS.CONFINT"].sum / 8. < 1.0);

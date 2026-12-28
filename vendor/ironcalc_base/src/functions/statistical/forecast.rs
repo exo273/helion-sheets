@@ -786,7 +786,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
         && best.phase_scatter.is_some()
         && !best.windowed
     {
-        best.trend += (initial_trend - slope) * 0.5;
+        best.trend += (initial_trend - slope) * lag as f64 / (y.len() - lag) as f64;
     }
     // When at least three complete cycles are available, average the
     // regression forecast with a first-cycle initialization. Decay the
@@ -794,7 +794,11 @@ fn fit(y: &[f64], period: usize) -> Fit {
     // in-sample diagnostics and uncertainty on the fitted model.
     if period > 0 && y.len() >= 3 * period && best.phase_scatter.is_some() {
         let early = simulate(best.coeffs, true, true);
-        let weight = period as f64 / y.len() as f64;
+        // Reduce the influence of the first cycle when the seasonal signal
+        // dominates the residuals. Compare RMSE with phase RMS / sqrt(period).
+        let rms = (best.season.iter().map(|v| v * v).sum::<f64>()).sqrt() / period as f64;
+        let weight =
+            period as f64 / y.len() as f64 * if rms > best.rmse { best.rmse / rms } else { 1. };
         // Only cycles after the initial one supply independent level updates.
         // Phase and slope estimates still use the entire series.
         best.level += weight / (1. - weight) * (early.level - best.level);
