@@ -6,6 +6,8 @@ fn compare_books() {
     let path = std::env::var("SHEETS_AUDIT").unwrap();
     use ironcalc::base::types::CellType;
     let precise = std::env::var_os("SHEETS_AUDIT_PRECISE").is_some();
+    let ets = std::env::var_os("SHEETS_AUDIT_ETS").is_some();
+    let mut metrics = std::collections::BTreeMap::new();
     let mut compared = 0;
     let mut failures = 0;
     let mut discrepancies = 0;
@@ -79,9 +81,36 @@ fn compare_books() {
             let mut f = z.by_name(&target).unwrap();
             f.read_to_string(&mut t).unwrap();
             let doc = roxmltree::Document::parse(&t).unwrap();
+            let shared: std::collections::HashMap<_, _> = doc
+                .descendants()
+                .filter(|n| ets && n.has_tag_name("f") && n.attribute("t") == Some("shared"))
+                .filter_map(|n| Some((n.attribute("si")?, n.text()?)))
+                .collect();
             for c in doc.descendants().filter(|n| n.has_tag_name("c")) {
-                let Some(_) = c.children().find(|n| n.has_tag_name("f")) else {
+                let Some(formula) = c.children().find(|n| n.has_tag_name("f")) else {
                     continue;
+                };
+                let formula_text = formula
+                    .text()
+                    .or_else(|| shared.get(formula.attribute("si")?).copied())
+                    .unwrap_or_default();
+                let func = if ets {
+                    let Some((prefix, tail)) = formula_text.split_once("FORECAST.ETS") else {
+                        continue;
+                    };
+                    if !matches!(prefix, "" | "_xlfn.") {
+                        "ETS.EXPR"
+                    } else {
+                        match tail.split('(').next() {
+                            Some("") => "FORECAST.ETS",
+                            Some(".STAT") => "ETS.STAT",
+                            Some(".SEASONALITY") => "ETS.PERIOD",
+                            Some(".CONFINT") => "ETS.CONFINT",
+                            _ => continue,
+                        }
+                    }
+                } else {
+                    ""
                 };
                 let Some(expected) = c.children().find(|n| n.has_tag_name("v")).and_then(|v| {
                     v.text()
@@ -136,6 +165,26 @@ fn compare_books() {
                         }
                         _ => expected == actual,
                     };
+                if ets {
+                    let metric = metrics.entry(func).or_insert(EtsMetric::default());
+                    metric.total += 1;
+                    metric.same += usize::from(same);
+                    let delta = match (expected.parse::<f64>(), actual.parse::<f64>()) {
+                        (Ok(a), Ok(b)) if type_ok && a.is_finite() && b.is_finite() && a != 0. => {
+                            let error = 100. * (b - a).abs() / a.abs();
+                            metric.measured += 1;
+                            metric.sum += error;
+                            metric.max = metric.max.max(error);
+                            format!("{error:.6}%")
+                        }
+                        _ => "—".into(),
+                    };
+                    println!(
+                        "ETS {name} {} {} {func} {expected} {actual} {delta}",
+                        s + 1,
+                        addr(r, col)
+                    );
+                }
                 if !same {
                     if precise && !type_ok {
                         println!("TYPE {name} {kind} {cell_type:?}");
@@ -155,6 +204,24 @@ fn compare_books() {
                 .map_or(0, |p| p.len())
         );
     }
+    for (name, metric) in &metrics {
+        let mean = metric.sum / metric.measured.max(1) as f64;
+        println!(
+            "METRIC {name} total={} same={} measured={} MAPE={mean:.4}% max={:.4}%",
+            metric.total, metric.same, metric.measured, metric.max
+        );
+    }
+    if ets && std::env::var_os("SHEETS_ETS_REFERENCE").is_some() {
+        // Regression limits for the five documented Excel fixtures, not a general guarantee.
+        assert_eq!(compared, 96);
+        let forecasts = &metrics["FORECAST.ETS"];
+        assert_eq!(forecasts.measured, 33);
+        assert!(forecasts.sum / 33. < 5. && forecasts.max < 18.);
+        assert_eq!(metrics["ETS.PERIOD"].same, 2);
+        assert_eq!(metrics["ETS.CONFINT"].measured, 8);
+        assert!(metrics["ETS.CONFINT"].sum / 8. < 8.);
+        assert!(metrics.values().all(|v| v.measured == v.total));
+    }
     assert!(compared > 0);
     assert_eq!(failures, 0);
     if std::env::var_os("SHEETS_AUDIT_STRICT").is_some() {
@@ -163,4 +230,13 @@ fn compare_books() {
             "Formula results differ from workbook caches"
         );
     }
+}
+
+#[derive(Default)]
+struct EtsMetric {
+    total: usize,
+    same: usize,
+    measured: usize,
+    sum: f64,
+    max: f64,
 }

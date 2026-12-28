@@ -138,17 +138,34 @@ impl<'a> Model<'a> {
                 .flatten()
                 .map(|a| match a {
                     ArrayNode::Number(n) if n.is_finite() => Ok(Some(n)),
-                    ArrayNode::Empty if i == start => Ok(None),
+                    ArrayNode::Empty => Ok(None),
                     ArrayNode::Error(e) => Err(fail(e)),
                     _ => Err(fail(Error::VALUE)),
                 })
                 .collect()
         };
-        let y = vector(start)?;
-        let x = vector(start + 1)?.into_iter().flatten().collect::<Vec<_>>();
+        let mut y = vector(start)?;
+        let mut x = vector(start + 1)?;
         if x.len() != y.len() {
             return Err(fail(Error::NA));
         }
+        // A copied range may extend into unused rows. Never turn a blank
+        // timestamp into day zero, or drop a value lacking a timestamp.
+        while matches!((x.last(), y.last()), (Some(None), Some(None))) {
+            x.pop();
+            y.pop();
+        }
+        let first = x
+            .iter()
+            .zip(&y)
+            .take_while(|(a, b)| a.is_none() && b.is_none())
+            .count();
+        let x = x
+            .into_iter()
+            .skip(first)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| fail(Error::VALUE))?;
+        let y = y.into_iter().skip(first);
         if x.len() < 2 || x.len() > 100000 {
             return Err(fail(Error::NUM));
         }
@@ -202,6 +219,8 @@ impl<'a> Model<'a> {
         } else {
             None
         };
+        let raw_step = unique[1].0 - unique[0].0;
+        let mut monthly = false;
         // For a calendar series, month boundaries have unequal day counts.
         // Keep regularly spaced numeric axes on their original scale.
         if unique.len() >= 3
@@ -213,6 +232,7 @@ impl<'a> Model<'a> {
                 }))
         {
             if let Some(months) = calendar_axis(&unique, target) {
+                monthly = true;
                 if start == 1 {
                     target = months.last().copied()
                 }
@@ -292,7 +312,7 @@ impl<'a> Model<'a> {
             return Err(fail(Error::NUM));
         }
         if stat == 8. {
-            return Ok(CalcResult::Number(step));
+            return Ok(CalcResult::Number(if monthly { raw_step } else { step }));
         }
         let model = fit(&data, period);
         let [a, b, g] = model.coeffs;
@@ -302,7 +322,7 @@ impl<'a> Model<'a> {
                 2. => b,
                 3. => g,
                 4. => {
-                    let lag = period.max(1);
+                    let lag = 1;
                     let naive = data
                         .iter()
                         .skip(lag)
@@ -342,7 +362,18 @@ impl<'a> Model<'a> {
                     + b * b * k * (k + 1.) * (2. * k + 1.) / 6.
                     + m * g * (2. * a + g)
                     + b * g * period as f64 * m * (m + 1.);
-                z * model.rmse * variance.sqrt()
+                // Account for the fitted initial level, trend and seasonal phases.
+                let observations = (data.len() - 1) as f64;
+                let residual_df = (observations - period.max(1) as f64).max(1.);
+                // For seasonal regression, approximate the uncertainty of the
+                // initial phase means and slope by their average prediction
+                // leverage. Smoothing reduces dependence on the initial fit.
+                let leverage = model.phase_scatter.map_or(0., |scatter| {
+                    (1. - a).powi(2)
+                        * (period as f64 / data.len() as f64
+                            + (horizon + observations / 2.).powi(2) / scatter)
+                });
+                z * model.rmse * ((variance + leverage) * observations / residual_df).sqrt()
             }
             _ => {
                 let phase = if period > 0 {
@@ -373,6 +404,7 @@ struct Fit {
     trend: f64,
     season: Vec<f64>,
     coeffs: [f64; 3],
+    phase_scatter: Option<f64>,
     rmse: f64,
     mae: f64,
     smape: f64,
@@ -389,7 +421,7 @@ fn detect(y: &[f64]) -> usize {
     let mut best = 0;
     // Compare detrended cycles directly. Penalize long harmonics and short overlaps.
     // Sample evenly across long series instead of ignoring all longer periods.
-    let mut score = 0.52;
+    let mut score = 0.;
     let limit = (y.len() / 2).min(8760);
     let count = y.len() as f64;
     let mid = (count - 1.) / 2.;
@@ -421,7 +453,14 @@ fn detect(y: &[f64]) -> usize {
             avg += delta / (k + 1) as f64;
             m2 += delta * (d - avg);
         }
-        let quality = 1. - m2 / (2. * samples as f64 * energy) - 0.25 * lag as f64 / n as f64;
+        // Use a separate acceptance threshold and ranking penalty. A longer
+        // harmonic must explain materially more variance than its fundamental.
+        let explained = 1. - m2 / (2. * samples as f64 * energy);
+        let complexity = lag as f64 / n as f64;
+        if explained - 0.08 * complexity <= 0.52 {
+            continue;
+        }
+        let quality = explained - 0.25 * complexity;
         if quality > score + 1e-8 {
             score = quality;
             best = lag;
@@ -446,16 +485,20 @@ fn fit(y: &[f64], period: usize) -> Fit {
     let base = (0..lag)
         .map(|i| y[i] - initial_level - initial_trend * i as f64)
         .collect::<Vec<_>>();
-    // Estimate a common trend within each phase using all complete cycles.
-    let cycles = y.len() / lag;
-    let center = (cycles - 1) as f64 / 2.;
-    let denom = (cycles as f64) * ((cycles as f64).powi(2) - 1.) / 12.;
-    let slope = y[..cycles * lag]
-        .iter()
-        .enumerate()
-        .map(|(i, v)| ((i / lag) as f64 - center) * (v - y[0]))
-        .sum::<f64>()
-        / (denom * (lag as f64).powi(2));
+    // Fit a common within-phase slope. Center each phase separately so a
+    // partial last cycle contributes without giving early phases extra trend.
+    let mut covariance = 0.;
+    let mut scatter = 0.;
+    for phase in 0..lag {
+        let points = y.iter().enumerate().skip(phase).step_by(lag);
+        let center = (points.len() - 1) as f64 * lag as f64 / 2.;
+        for (k, v) in points {
+            let dt = (k - phase) as f64 - center;
+            covariance += dt * (v - y[phase]);
+            scatter += dt * dt;
+        }
+    }
+    let slope = covariance / scatter;
     let phases = (0..lag)
         .map(|i| {
             let vals = y.iter().enumerate().skip(i).step_by(lag);
@@ -491,6 +534,7 @@ fn fit(y: &[f64], period: usize) -> Fit {
             trend,
             season,
             coeffs: [a, b, g],
+            phase_scatter: (regression && period > 0).then_some(scatter),
             rmse: (squared / n).sqrt(),
             mae: absolute / n,
             smape: symmetric / n,

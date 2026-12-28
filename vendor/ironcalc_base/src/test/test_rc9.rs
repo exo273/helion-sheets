@@ -234,3 +234,20 @@ fn ets_seasonal_trend_and_uncertainty() {
     let width = |a| m._get_text(a).parse::<f64>().unwrap();
     assert!(width("D3") > 0. && width("D4") > width("D3"));
 }
+
+#[test]
+fn ets_empty_pairs_and_calendar_step() {
+    let mut m = new_empty_model();
+    for i in 2..=6 {
+        m._set(&format!("A{i}"), &format!("=DATE(2025,{},1)", i - 1));
+        m._set(&format!("B{i}"), &(10 * i).to_string());
+    }
+    m._set("C1", "=FORECAST.ETS(DATE(2025,6,1),B1:B10,A1:A10,0)");
+    m._set("C2", "=FORECAST.ETS.STAT(B2:B6,A2:A6,8)");
+    m._set("D7", "10");
+    m._set("C3", "=FORECAST.ETS(DATE(2025,6,1),D2:D7,A2:A7,0)");
+    m.evaluate();
+    assert_eq!(m._get_text("C1"), "70");
+    assert_eq!(m._get_text("C2"), "31");
+    assert_eq!(m._get_text("C3"), "#VALUE!");
+}
