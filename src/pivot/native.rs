@@ -239,8 +239,41 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
     if measures.is_empty() || measures.len() > 3 || (measures.len() > 1 && !values_axis) {
         return None;
     }
+    let cache_fields = child(root, "cacheFields")?
+        .children()
+        .filter(|c| c.has_tag_name("cacheField"))
+        .collect::<Vec<_>>();
+    let physical = (b.right - b.left + 1) as usize;
+    if !(physical..=physical + 2).contains(&cache_fields.len()) {
+        return None;
+    }
+    let operands = cache_fields[..physical]
+        .iter()
+        .map(|n| {
+            Some(format!(
+                "'{}'",
+                n.attribute("name")?.replace(char::from(39), "''")
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
     for (i, data) in measures.into_iter().enumerate() {
-        let measure = field(index(data, "fld")?)?;
+        let fld = index(data, "fld")?;
+        let (measure, calc) = if fld < physical {
+            (field(fld)?, None)
+        } else {
+            if i == 0 {
+                return None;
+            }
+            let formula = cache_fields.get(fld)?.attribute("formula")?;
+            let (left, tail) = operands
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, name)| Some((idx, formula.strip_prefix(name)?)))
+                .find(|(_, tail)| MATH.iter().any(|op| tail.starts_with(op)))?;
+            let operator = MATH.iter().position(|op| tail.starts_with(op))?;
+            let right = field(operands.iter().position(|name| name == &tail[1..])?)?;
+            (field(left)?, Some(Calculation { right, operator }))
+        };
         let caption = data.attribute("name").map(str::to_string);
         let op = operation(data.attribute("subtotal").unwrap_or("sum"))?;
         let show = match data.attribute("showDataAs").unwrap_or("normal") {
@@ -257,6 +290,7 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
             p.show = show
         } else if show == p.show {
             p.measures.push(Measure {
+                calc,
                 field: measure,
                 op,
                 caption,
@@ -279,15 +313,11 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
     if p.column.is_some() && p.totals != enabled("rowGrandTotals") {
         return None;
     }
-    let cache_fields = child(root, "cacheFields")?
-        .children()
-        .filter(|c| c.has_tag_name("cacheField"))
-        .collect::<Vec<_>>();
     let fields = child(t, "pivotFields")?
         .children()
         .filter(|c| c.has_tag_name("pivotField"))
         .collect::<Vec<_>>();
-    if fields.len() != cache_fields.len() || fields.len() != (b.right - b.left + 1) as usize {
+    if fields.len() != cache_fields.len() {
         return None;
     }
     let mut pages = BTreeMap::new();
@@ -302,6 +332,10 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
     }
     for (i, pf) in fields.into_iter().enumerate() {
         let cf = cache_fields[i];
+        if i >= physical {
+            cf.attribute("formula")?;
+            continue;
+        }
         let c = field(i)?;
         if cf.attribute("formula").is_some()
             || child(cf, "fieldGroup").is_some()

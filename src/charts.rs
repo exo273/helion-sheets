@@ -32,6 +32,8 @@ const FINISH: [&str; 7] = [
 ];
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Chart {
+    #[serde(default)]
+    pub pivot: Option<usize>,
     pub title: String,
     pub kind: usize,
     pub palette: usize,
@@ -49,7 +51,8 @@ pub const H: f64 = 278.;
 pub type Point = (String, Option<f64>);
 impl Chart {
     pub fn valid(&self) -> bool {
-        self.kind < TYPES.len()
+        self.pivot.is_none_or(|idx| idx < 3)
+            && self.kind < TYPES.len()
             && self.palette < COLORS.len()
             && self.finish < FINISH.len()
             && (1..=ROWS).contains(&self.start)
@@ -61,7 +64,9 @@ impl Chart {
             && (1..=ROWS).contains(&self.anchor.0)
     }
     pub fn points(&self, m: &Book, s: u32, visible: bool) -> Vec<Point> {
+        let linked = self.pivot.and_then(|_| m.settings(s)?.pivot.as_ref());
         (self.start..=self.end)
+            .filter(|r| linked.is_none_or(|p| p.leaf((r - self.start) as usize)))
             .filter(|r| !visible || !m.hidden.contains(r))
             .map(|r| {
                 let v = match m.get_model().get_cell_value_by_index(s, r, self.values) {
@@ -442,13 +447,35 @@ fn glyph(c: &C, k: usize) {
 }
 impl Ui {
     pub fn chart_dialog(self: &Rc<Self>, index: Option<usize>) {
+        self.chart_editor(index, false)
+    }
+    pub fn pivot_chart(self: &Rc<Self>) {
+        self.chart_editor(None, true)
+    }
+    fn chart_editor(self: &Rc<Self>, index: Option<usize>, linked: bool) {
         if !self.commit() {
             return;
         }
         let s = self.sheet.get();
         let m = self.book.borrow();
         let current = index.and_then(|i| m.settings(s)?.charts.get(i)).cloned();
-        let b = if let Some(c) = &current {
+        let linked = linked || current.as_ref().is_some_and(|c| c.pivot.is_some());
+        let mut first = 0;
+        let b = if linked {
+            let Some(p) = m.settings(s).and_then(|d| d.pivot.as_ref()) else {
+                self.error("Selecciona una hoja de tabla dinámica");
+                return;
+            };
+            let (area, start) = match p.chart_area() {
+                Ok(pair) => pair,
+                Err(e) => {
+                    self.alert(&e);
+                    return;
+                }
+            };
+            first = start;
+            area
+        } else if let Some(c) = &current {
             records::Block {
                 top: (c.start - 1).max(1),
                 bottom: c.end,
@@ -473,9 +500,11 @@ impl Ui {
             .rev()
             .find(|&c| (b.top + 1..=b.bottom).any(|r| numeric(r, c)))
             .unwrap_or(b.right);
-        let with_header = current
-            .as_ref()
-            .map_or(!numeric(b.top, right), |c| c.start > b.top);
+        let right = if linked { first } else { right };
+        let with_header = linked
+            || current
+                .as_ref()
+                .map_or(!numeric(b.top, right), |c| c.start > b.top);
         let names: Vec<_> = (b.left..=b.right)
             .map(|c| heading(&m, s, b.top, c))
             .collect();
@@ -487,6 +516,7 @@ impl Ui {
             }
         }
         let initial = current.unwrap_or(Chart {
+            pivot: linked.then_some(0),
             title: if with_header {
                 value(&m, s, b.top, right)
             } else {
@@ -521,12 +551,19 @@ impl Ui {
         let source = Row::new(Horizontal, 6);
         let cat = dropdown(&items);
         cat.update_property(&[gtk::accessible::Property::Label(tr("Categorías"))]);
-        let val = dropdown(&items);
+        let base = if linked { first } else { b.left };
+        let val = dropdown(&items[(base - b.left) as usize..]);
         val.update_property(&[gtk::accessible::Property::Label(tr("Valores"))]);
         cat.set_selected((initial.category - b.left) as u32);
-        val.set_selected((initial.values - b.left) as u32);
+        val.set_selected(if linked {
+            initial.pivot.unwrap_or(0) as u32
+        } else {
+            (initial.values - base) as u32
+        });
+        cat.set_sensitive(!linked);
         let head = gtk::CheckButton::with_label(tr("Encabezados"));
         head.set_active(with_header);
+        head.set_sensitive(!linked);
         source.append(&label(tr("Categorías")));
         source.append(&cat);
         source.append(&label(tr("Valores")));
@@ -633,7 +670,17 @@ impl Ui {
                 w.queue_draw()
             }
         });
+        if linked {
+            let title = title.clone();
+            let labels = names[(first - b.left) as usize..].to_vec();
+            val.connect_selected_notify(move |dd| {
+                if let Some(name) = labels.get(dd.selected() as usize) {
+                    title.set_text(name)
+                }
+            });
+        }
         let draft = Rc::new(move || Chart {
+            pivot: linked.then_some(val.selected() as usize),
             title: title.text().into(),
             kind: choice(&types),
             palette: choice(&palettes),
@@ -643,7 +690,7 @@ impl Ui {
             start: b.top + i32::from(head.is_active()),
             end: b.bottom,
             category: b.left + cat.selected() as i32,
-            values: b.left + val.selected() as i32,
+            values: base + val.selected() as i32,
             anchor: initial.anchor,
         });
         let get = draft.clone();

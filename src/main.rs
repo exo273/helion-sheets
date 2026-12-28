@@ -1044,6 +1044,17 @@ fn editor_smoke() {
     settle();
     assert!(find_widget::<Label>(w.upcast_ref(), |l| l.text().contains("Zona / Estado")).is_some());
     sub.set_selected(0);
+    stack.set_visible_child_name("calc");
+    settle();
+    let calc = stack.visible_child().unwrap();
+    let field = find_widget::<gtk::DropDown>(&calc, |d| d.selected() == 0).unwrap();
+    field.set_selected(6);
+    let op = find_widget::<gtk::DropDown>(&calc, |d| d.model().is_some_and(|m| m.n_items() == 13))
+        .unwrap();
+    op.set_selected(12);
+    settle();
+    assert!(find_widget::<Entry>(&calc, gtk::prelude::WidgetExt::is_visible).is_some());
+    field.set_selected(0);
     stack.set_visible_child_name("main");
     let filter = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
         d.selected_item()
@@ -1077,6 +1088,37 @@ fn editor_smoke() {
     if std::env::var_os("SHEETS_PIVOT_TEST").is_some() {
         fs::write("Resumen.xlsx", encode(&u.book.borrow()).unwrap()).unwrap();
     }
+    u.action("Gráfico dinámico");
+    settle();
+    let chart = modal(&u);
+    find_widget::<Button>(chart.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Insertar gráfico")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(
+        u.book.borrow().settings(sheet).unwrap().charts[0].pivot,
+        Some(0)
+    );
+    u.action("Segmentación");
+    settle();
+    let slicer = modal(&u);
+    find_widget::<gtk::ToggleButton>(slicer.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Centro")
+    })
+    .unwrap()
+    .set_active(true);
+    settle();
+    find_widget::<Button>(slicer.upcast_ref(), |b| {
+        b.label().as_deref() == Some("Aplicar")
+    })
+    .unwrap()
+    .emit_clicked();
+    settle();
+    assert_eq!(u.book.borrow().settings(sheet).unwrap().charts[0].end, 2);
+    u.action("Deshacer");
+    u.action("Deshacer");
     u.action("Actualizar resumen");
     u.action("Deshacer");
     u.action("Deshacer");

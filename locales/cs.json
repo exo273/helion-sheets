@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Průřez",
+  "Gráfico dinámico": "Kontingenční graf",
+  "Cálculos": "Výpočty",
+  "Registros": "Záznamy",
+  "Nombre del campo": "Název pole",
+  "Afina la búsqueda": "Upřesněte hledání",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Výpočty používají součty skupin. Při dělení nulou zůstane buňka prázdná.",
   "Campos": "Pole",
   "Más campos": "Další pole",
   "Subgrupo": "Podskupina",

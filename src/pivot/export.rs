@@ -151,9 +151,10 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
     let all = p.all();
     let ix = |c: i32| (c - b.left) as usize;
     let mut fields = (0..n).map(|_| Field::default()).collect::<Vec<_>>();
+    let count = n as usize + all.iter().filter(|m| m.calc.is_some()).count();
     let sheet = xml(&m.get_worksheets_properties()[source as usize].name);
     let mut cache = format!(
-        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{n}">"#,
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet"><worksheetSource ref="{}:{}" sheet="{sheet}"/></cacheSource><cacheFields count="{count}">"#,
         b.bottom - b.top,
         addr(b.top, b.left),
         addr(b.bottom, b.right)
@@ -171,7 +172,8 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         for c in b.left..=b.right {
             let k = native::key(m, source, r, c)?;
             let v = value(m, source, r, c);
-            let hidden = p.excluded.get(&c).is_some_and(|set| set.contains(&k))
+            let hidden = p.slices.get(&c).is_some_and(|set| !set.contains(&v))
+                || p.excluded.get(&c).is_some_and(|set| set.contains(&k))
                 || p.filter
                     .as_ref()
                     .is_some_and(|(col, w)| *col == c && *w != v)
@@ -190,7 +192,7 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
     let headers = 1 + i32::from(p.extra_header);
     let totals = u8::from(p.totals);
     let mut table = format!(
-        r#"<pivotTableDefinition xmlns="{NS}" name="HelionPivot{id}" cacheId="{id}" dataCaption="Valores" rowGrandTotals="{totals}" colGrandTotals="{totals}" compact="1" compactData="1" createdVersion="6" updatedVersion="6" minRefreshableVersion="3"><location ref="{}:{}" firstHeaderRow="1" firstDataRow="{headers}" firstDataCol="1"/><pivotFields count="{n}">"#,
+        r#"<pivotTableDefinition xmlns="{NS}" name="HelionPivot{id}" cacheId="{id}" dataCaption="Valores" rowGrandTotals="{totals}" colGrandTotals="{totals}" compact="1" compactData="1" createdVersion="6" updatedVersion="6" minRefreshableVersion="3"><location ref="{}:{}" firstHeaderRow="1" firstDataRow="{headers}" firstDataCol="1"/><pivotFields count="{count}">"#,
         addr(r + 1, c + 1),
         addr(r + p.height, c + p.width)
     );
@@ -213,7 +215,7 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         } else {
             ""
         };
-        let data = if all.iter().any(|a| a.field == col) {
+        let data = if all.iter().any(|a| a.field == col && a.calc.is_none()) {
             r#" dataField="1""#
         } else {
             ""
@@ -256,6 +258,36 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
             }
         }
         table += &format!(r#"><items count="{count}">{items}</items></pivotField>"#);
+    }
+    let mut measure_fields = vec![];
+    for (i, a) in all.iter().enumerate() {
+        if let Some(calc) = &a.calc {
+            let mut name = format!("HelionCalc{}", i + 1);
+            while !names.insert(name.to_uppercase()) {
+                name.push('_');
+            }
+            let quote = |c| {
+                format!(
+                    "'{}'",
+                    value(m, source, b.top, c).replace(char::from(39), "''")
+                )
+            };
+            let formula = format!(
+                "{}{}{}",
+                quote(a.field),
+                MATH[calc.operator],
+                quote(calc.right)
+            );
+            cache += &format!(
+                r#"<cacheField name="{name}" databaseField="0" formula="{}"/>"#,
+                xml(&formula)
+            );
+            table += r#"<pivotField dataField="1" showAll="0"/>"#;
+            measure_fields.push(fields.len());
+            fields.push(Field::default());
+        } else {
+            measure_fields.push(ix(a.field));
+        }
     }
     cache += "</cacheFields></pivotCacheDefinition>";
     table += &format!(r#"</pivotFields><rowFields count="{}">"#, levels.len());
@@ -347,7 +379,7 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         table += "</pageFields>";
     }
     table += &format!(r#"<dataFields count="{}">"#, all.len());
-    for a in all {
+    for (a, fld) in all.into_iter().zip(measure_fields) {
         let title = a
             .caption
             .unwrap_or_else(|| format!("{} · {}", OPS[a.op], value(m, source, b.top, a.field)));
@@ -361,7 +393,7 @@ fn serialize(m: &Book, s: u32, p: &Spec) -> Option<(String, String, String)> {
         table += &format!(
             r#"<dataField name="{}" fld="{}" subtotal="{}" showDataAs="{show}"/>"#,
             xml(&name),
-            ix(a.field),
+            fld,
             OPS_XML[a.op]
         );
     }

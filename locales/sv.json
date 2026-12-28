@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Utsnitt",
+  "Gráfico dinámico": "Pivotdiagram",
+  "Cálculos": "Beräkningar",
+  "Registros": "Poster",
+  "Nombre del campo": "Fältnamn",
+  "Afina la búsqueda": "Förfina sökningen",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Beräkningarna använder gruppsummor. Vid division med noll lämnas cellen tom.",
   "Campos": "Fält",
   "Más campos": "Fler fält",
   "Subgrupo": "Undergrupp",

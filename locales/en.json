@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Slicer",
+  "Gráfico dinámico": "Pivot chart",
+  "Cálculos": "Calculations",
+  "Registros": "Records",
+  "Nombre del campo": "Field name",
+  "Afina la búsqueda": "Refine your search",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Operations use group sums. A zero divisor leaves the cell blank.",
   "Campos": "Fields",
   "Más campos": "More fields",
   "Subgrupo": "Subgroup",

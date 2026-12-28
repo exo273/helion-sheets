@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Зріз",
+  "Gráfico dinámico": "Зведена діаграма",
+  "Cálculos": "Обчислення",
+  "Registros": "Записи",
+  "Nombre del campo": "Назва поля",
+  "Afina la búsqueda": "Уточніть пошук",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Обчислення використовують суми групи. Якщо дільник дорівнює нулю, клітинка залишається порожньою.",
   "Campos": "Поля",
   "Más campos": "Інші поля",
   "Subgrupo": "Підгрупа",

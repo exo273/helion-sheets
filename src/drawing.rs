@@ -206,6 +206,7 @@ fn parse_chart(t: &str, anchor: Pos, sheet: &str) -> Option<Chart> {
         })
         .unwrap_or_default();
     let ch = Chart {
+        pivot: extra.as_ref().and_then(|v| v.pivot),
         title,
         kind,
         anchor,
@@ -290,6 +291,7 @@ mod tests {
         m.rename_sheet(0, "O'Brien & hijos").unwrap();
         for i in 0..5 {
             let ch = Chart {
+                pivot: None,
                 title: format!("Ingresos & gastos <{i}>"),
                 kind: i,
                 palette: i % 4,

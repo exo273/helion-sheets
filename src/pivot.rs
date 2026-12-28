@@ -1,5 +1,6 @@
 pub(crate) mod export;
 mod native;
+mod slice;
 use super::*;
 pub(crate) use native::import;
 use records::Block;
@@ -25,7 +26,15 @@ const SHOW: [&str; 4] = [
 const ORDER: [&str; 3] = ["A → Z", "↓  Descendente", "↑  Ascendente"];
 const MAX_CELLS: usize = 50000;
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct Calculation {
+    right: i32,
+    operator: usize,
+}
+const MATH: [&str; 4] = ["+", "-", "*", "/"];
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Measure {
+    #[serde(default)]
+    calc: Option<Calculation>,
     field: i32,
     op: usize,
     caption: Option<String>,
@@ -53,6 +62,8 @@ pub struct Spec {
     show: usize,
     #[serde(default)]
     sort: usize,
+    #[serde(default)]
+    slices: BTreeMap<i32, BTreeSet<String>>,
     filter: Option<(i32, String)>,
     visible: bool,
     totals: bool,
@@ -70,6 +81,30 @@ pub struct Spec {
     pub width: i32,
 }
 impl Spec {
+    pub(crate) fn leaf(&self, i: usize) -> bool {
+        self.detail.is_none() || self.layout.get(i) == Some(&-1)
+    }
+    pub(crate) fn chart_area(&self) -> Res<(Block, i32)> {
+        if self.column.is_some() && !self.totals {
+            return Err("Activa Totales generales para graficar todas las columnas.".into());
+        }
+        let top = self.offset.0 + 1 + i32::from(self.extra_header);
+        let bottom = self.offset.0 + self.height - i32::from(self.totals);
+        let right = self.offset.1 + self.width;
+        let first = right - self.measures.len() as i32;
+        if bottom <= top || bottom - top > 1000 || first <= self.offset.1 + 1 {
+            return Err("El gráfico necesita entre 1 y 1000 filas de datos.".into());
+        }
+        Ok((
+            Block {
+                top,
+                bottom,
+                left: self.offset.1 + 1,
+                right,
+            },
+            first,
+        ))
+    }
     fn levels(&self) -> Vec<i32> {
         std::iter::once(self.row)
             .chain(self.detail)
@@ -108,6 +143,7 @@ impl Spec {
     }
     fn all(&self) -> Vec<Measure> {
         let mut all = vec![Measure {
+            calc: None,
             field: self.measure,
             op: self.op,
             caption: self.caption.clone(),
@@ -141,10 +177,20 @@ impl Spec {
                 .all(|&d| field(d) && Some(d) != self.column)
             && self.levels().into_iter().collect::<BTreeSet<_>>().len() == self.levels().len()
             && self.measures.len() <= 2
+            && self.measures.iter().all(|m| {
+                field(m.field)
+                    && m.op < OPS.len()
+                    && m.calc.as_ref().is_none_or(|k| {
+                        field(k.right)
+                            && k.operator < MATH.len()
+                            && m.op == 0
+                            && m.caption.as_ref().is_some_and(|v| !v.trim().is_empty())
+                    })
+            })
             && self
-                .measures
+                .slices
                 .iter()
-                .all(|m| field(m.field) && m.op < OPS.len())
+                .all(|(c, set)| field(*c) && !set.is_empty())
             && self.subtotals.len() <= OPS.len()
             && self.subtotals.iter().all(|i| *i < OPS.len())
             && self.column.is_none_or(|c| field(c) && c != self.row)
@@ -170,6 +216,12 @@ impl Spec {
             true
         };
         if !rows {
+            for (mut c, set) in std::mem::take(&mut self.slices) {
+                if !shift(&mut c) {
+                    return false;
+                }
+                self.slices.insert(c, set);
+            }
             let mut excluded = BTreeMap::new();
             for (mut c, set) in std::mem::take(&mut self.excluded) {
                 if !shift(&mut c) {
@@ -189,7 +241,7 @@ impl Spec {
                 }
             }
             for m in &mut self.measures {
-                if !shift(&mut m.field) {
+                if !shift(&mut m.field) || m.calc.as_mut().is_some_and(|k| !shift(&mut k.right)) {
                     return false;
                 }
             }
@@ -256,6 +308,7 @@ impl Spec {
             op: if numeric(measure) { 0 } else { 1 },
             show: 0,
             sort: 0,
+            slices: BTreeMap::new(),
             filter: None,
             visible: true,
             totals: true,
@@ -311,6 +364,9 @@ pub fn read(m: &mut Book, s: u32, text: &str) {
 
 #[derive(Default, Clone, Copy)]
 struct Stats {
+    rhs: f64,
+    correction: f64,
+    rhs_count: usize,
     sum: f64,
     residual: f64,
     product: f64,
@@ -345,6 +401,35 @@ impl Stats {
             let delta = x - self.mean;
             self.mean += delta / self.n as f64;
             self.m2 += delta * (x - self.mean);
+        }
+    }
+    fn operand(&mut self, v: &CellValue) {
+        if let CellValue::Number(x) = v {
+            self.rhs_count += 1;
+            let sum = self.rhs + x;
+            self.correction += if self.rhs.abs() >= x.abs() {
+                (self.rhs - sum) + x
+            } else {
+                (x - sum) + self.rhs
+            };
+            self.rhs = sum;
+        }
+    }
+    fn evaluate(self, op: usize, calc: Option<&Calculation>) -> Option<f64> {
+        let Some(k) = calc else {
+            return self.result(op);
+        };
+        let a = self.result(0)?;
+        if self.rhs_count == 0 {
+            return None;
+        }
+        let b = self.rhs + self.correction;
+        match k.operator {
+            0 => Some(a + b),
+            1 => Some(a - b),
+            2 => Some(a * b),
+            3 if b != 0. => Some(a / b),
+            _ => None,
         }
     }
     fn result(self, op: usize) -> Option<f64> {
@@ -389,9 +474,11 @@ struct Bucket {
     cells: BTreeMap<String, [Stats; 3]>,
 }
 impl Bucket {
-    fn add(&mut self, column: &str, values: &[CellValue]) {
+    fn add(&mut self, column: &str, values: &[(CellValue, CellValue)]) {
         let cell = self.cells.entry(column.into()).or_default();
-        for (i, v) in values.iter().enumerate() {
+        for (i, (v, rhs)) in values.iter().enumerate() {
+            self.total[i].operand(rhs);
+            cell[i].operand(rhs);
             self.total[i].add(v);
             cell[i].add(v)
         }
@@ -414,6 +501,23 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         .and_then(|d| d.filter.as_ref())
         .filter(|_| p.visible);
     let all = p.all();
+    for (idx, measure) in all.iter().enumerate() {
+        if measure.calc.is_some()
+            && let Some(name) = measure.caption.as_deref()
+        {
+            let name = name.to_uppercase();
+            let duplicate = all.iter().enumerate().any(|(i, m)| {
+                i != idx
+                    && m.caption
+                        .as_deref()
+                        .is_some_and(|s| s.to_uppercase() == name)
+            });
+            if duplicate || (b.left..=b.right).any(|c| value(m, s, b.top, c).to_uppercase() == name)
+            {
+                return Err("Elige un nombre distinto para cada campo calculado.".into());
+            }
+        }
+    }
     let levels = p.levels();
     let mut groups = BTreeMap::<String, Branch>::new();
     let mut grand = Bucket::default();
@@ -435,6 +539,12 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         {
             continue;
         }
+        if p.slices
+            .iter()
+            .any(|(&c, set)| !set.contains(&value(m, s, r, c)))
+        {
+            continue;
+        }
         if p.excluded
             .iter()
             .any(|(&c, set)| native::key(m, s, r, c).is_some_and(|k| set.contains(&k)))
@@ -448,11 +558,23 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         let column = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
         let vals = all
             .iter()
-            .map(|v| m.get_model().get_cell_value_by_index(s, r, v.field))
+            .map(|v| {
+                let get = |c| m.get_model().get_cell_value_by_index(s, r, c);
+                Ok((
+                    get(v.field)?,
+                    if let Some(k) = &v.calc {
+                        get(k.right)?
+                    } else {
+                        CellValue::None
+                    },
+                ))
+            })
             .collect::<Res<Vec<_>>>()?;
         if path.iter().all(String::is_empty)
             && column.is_empty()
-            && vals.iter().all(|v| matches!(v, CellValue::None))
+            && vals
+                .iter()
+                .all(|v| matches!(v, (CellValue::None, CellValue::None)))
         {
             continue;
         }
@@ -485,7 +607,9 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         return Err("No hay registros para estos filtros.".into());
     }
     for (i, v) in all.iter().enumerate() {
-        if !matches!(v.op, 1 | 5) && grand.total[i].n == 0 {
+        if !matches!(v.op, 1 | 5)
+            && (grand.total[i].n == 0 || (v.calc.is_some() && grand.total[i].rhs_count == 0))
+        {
             return Err("Elige un campo numérico o usa Recuento.".into());
         }
     }
@@ -528,7 +652,9 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         for &key in &keys {
             for (i, measure) in all.iter().enumerate() {
                 let op = override_op.unwrap_or(measure.op);
-                let n = bucket.stat(key, i).and_then(|v| v.result(op));
+                let n = bucket
+                    .stat(key, i)
+                    .and_then(|v| v.evaluate(op, measure.calc.as_ref()));
                 let denom = match p.show {
                     1 => Some(grand.total[i]),
                     2 => Some(bucket.total[i]),
@@ -536,7 +662,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
                     _ => None,
                 };
                 out.push(match (n, denom) {
-                    (Some(n), Some(base)) => match base.result(op) {
+                    (Some(n), Some(base)) => match base.evaluate(op, measure.calc.as_ref()) {
                         Some(d) if d == 0. || !d.is_finite() => {
                             return Err("No se puede calcular el porcentaje con este total.".into());
                         }
@@ -710,6 +836,35 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
             return Err("Separa las celdas combinadas del resumen antes de actualizarlo.".into());
         }
     }
+    let previous_size = (p.height, p.width);
+    let mut linked = if target.is_some() {
+        m.settings(active).unwrap().charts.clone()
+    } else {
+        vec![]
+    };
+    p.height = h;
+    p.width = w;
+    for chart in &mut linked {
+        if let Some(idx) = chart.pivot {
+            let (block, first) = p.chart_area()?;
+            if idx > p.measures.len() {
+                return Err(
+                    "La medida está vinculada a un gráfico. Cambia el gráfico antes de quitarla."
+                        .into(),
+                );
+            }
+            if chart.title == value(m, active, chart.start - 1, chart.values) {
+                chart.title = result.headings[(first - block.left) as usize + idx].clone();
+            }
+            chart.start = block.top + 1;
+            chart.end = block.bottom;
+            chart.category = block.left;
+            chart.values = first + idx as i32;
+            if chart.anchor.1 <= block.right && chart.anchor.0 <= block.bottom + 1 {
+                chart.anchor.0 = (block.bottom + 2).min(ROWS);
+            }
+        }
+    }
     let mut ops = 0;
     let applied = (|| -> Res<u32> {
         if target.is_none() {
@@ -727,7 +882,7 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         let s = m.get_selected_sheet();
         let a = area(s, dr + 1, dc + 1, h, w);
         if target.is_some() {
-            m.range_clear_all(&area(s, dr + 1, dc + 1, p.height, p.width))?;
+            m.range_clear_all(&area(s, dr + 1, dc + 1, previous_size.0, previous_size.1))?;
             ops += 1;
         }
         paste(m, s, dr + 1, dc + 1, &text, 9)?;
@@ -752,9 +907,10 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         }
 
         p.layout = result.layout;
-        p.width = w;
-        p.height = h;
-        m.settings_mut(s).pivot = Some(p);
+
+        let settings = m.settings_mut(s);
+        settings.charts = linked;
+        settings.pivot = Some(p);
         Ok(s)
     })();
     match applied {
@@ -902,25 +1058,64 @@ impl Ui {
             move |dd| g.set_sensitive(dd.selected() > 0)
         });
         levels.append(&subgrid);
+        let calculations = Row::new(Vertical, 8);
+        panes.add_titled(&calculations, Some("calc"), tr("Cálculos"));
+        let help = label(tr(
+            "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.",
+        ));
+        help.set_wrap(true);
+        help.set_max_width_chars(30);
+        calculations.append(&help);
         let extras = (0..2)
             .map(|i| {
                 let init = p.measures.get(i);
                 let dd = picker(
-                    &levels,
+                    &calculations,
                     &format!("{} {}", tr("Valores"), i + 2),
                     Some("Ninguno"),
                     init.map(|v| v.field),
                 );
-                let agg = tools::dropdown(&OPS.map(tr));
-                agg.set_selected(init.map_or(0, |v| v.op as u32));
+                let mut ops = OPS.map(tr).to_vec();
+                ops.extend(["Σ  +  Σ", "Σ  −  Σ", "Σ  ×  Σ", "Σ  ÷  Σ"]);
+                let agg = tools::dropdown(&ops);
+                let other = tools::dropdown(&names.iter().map(String::as_str).collect::<Vec<_>>());
+                let title = Entry::builder()
+                    .placeholder_text(tr("Nombre del campo"))
+                    .max_length(100)
+                    .build();
+                let calc = init.and_then(|m| m.calc.as_ref());
+                agg.set_selected(
+                    init.map_or(0, |v| calc.map_or(v.op, |k| OPS.len() + k.operator) as u32),
+                );
+                if let Some(k) = calc {
+                    other.set_selected((k.right - b.left) as u32);
+                    title.set_text(init.unwrap().caption.as_deref().unwrap_or_default());
+                }
                 agg.set_sensitive(init.is_some());
-                agg.update_property(&[gtk::accessible::Property::Label(tr("Funciones"))]);
+                other.set_visible(calc.is_some());
+                title.set_visible(calc.is_some());
                 dd.connect_selected_notify({
                     let a = agg.clone();
-                    move |d| a.set_sensitive(d.selected() > 0)
+                    move |d| {
+                        a.set_sensitive(d.selected() > 0);
+                        if d.selected() == 0 {
+                            a.set_selected(0);
+                        }
+                    }
                 });
-                levels.append(&agg);
-                (dd, agg)
+                agg.connect_selected_notify({
+                    let o = other.clone();
+                    let t = title.clone();
+                    move |d| {
+                        let show = d.selected() as usize >= OPS.len();
+                        o.set_visible(show);
+                        t.set_visible(show);
+                    }
+                });
+                calculations.append(&agg);
+                calculations.append(&other);
+                calculations.append(&title);
+                (dd, agg, other, title)
             })
             .collect::<Vec<_>>();
         let field =
@@ -1027,15 +1222,41 @@ impl Ui {
                 spec.measures = extras
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, (dd, a))| {
+                    .filter_map(|(i, (dd, a, other, title))| {
                         let field = b.left + dd.selected().checked_sub(1)? as i32;
                         let op = a.selected() as usize;
+                        if op >= OPS.len() {
+                            let right = b.left + other.selected() as i32;
+                            let operator = op - OPS.len();
+                            let text = title.text();
+                            let name = if text.trim().is_empty() {
+                                format!(
+                                    "{} {} {}",
+                                    names[dd.selected() as usize - 1],
+                                    MATH[operator],
+                                    names[other.selected() as usize]
+                                )
+                            } else {
+                                text.trim().to_string()
+                            };
+                            return Some(Measure {
+                                field,
+                                op: 0,
+                                caption: Some(name),
+                                calc: Some(Calculation { right, operator }),
+                            });
+                        }
                         let caption = initial
                             .measures
                             .get(i)
-                            .filter(|v| v.op == op && v.field == field)
+                            .filter(|v| v.calc.is_none() && v.op == op && v.field == field)
                             .and_then(|v| v.caption.clone());
-                        Some(Measure { field, op, caption })
+                        Some(Measure {
+                            calc: None,
+                            field,
+                            op,
+                            caption,
+                        })
                     })
                     .collect();
                 spec.show = show.selected() as usize;
@@ -1134,6 +1355,14 @@ impl Ui {
                 busy.set(false);
             })
         };
+        for (_, _, _, title) in &extras {
+            let weak = Rc::downgrade(&update);
+            title.connect_changed(move |_| {
+                if let Some(f) = weak.upgrade() {
+                    f(false)
+                }
+            });
+        }
         for dd in [
             row,
             column,
@@ -1147,7 +1376,7 @@ impl Ui {
         ]
         .into_iter()
         .chain(deeper)
-        .chain(extras.into_iter().flat_map(|(a, b)| [a, b]))
+        .chain(extras.into_iter().flat_map(|(a, b, c, _)| [a, b, c]))
         {
             let rebuild = dd == filter;
             let weak = Rc::downgrade(&update);
@@ -1394,6 +1623,99 @@ mod tests {
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
     }
     #[test]
+    fn calculated_slices_and_linked_chart() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.column = Some(7);
+        p.measures.push(Measure {
+            field: 6,
+            op: 0,
+            caption: Some("Precio medio".into()),
+            calc: Some(Calculation {
+                right: 4,
+                operator: 3,
+            }),
+        });
+        let report = summarize(&m, &p).unwrap();
+        assert_eq!(
+            report.rows.last().unwrap().1.last(),
+            Some(&Some(3260. / 41.))
+        );
+        let sheet = publish(&mut m, p, None).unwrap();
+        let mut p = m.settings(sheet).unwrap().pivot.clone().unwrap();
+        let (b, first) = p.chart_area().unwrap();
+        m.settings_mut(sheet).charts.push(charts::Chart {
+            pivot: Some(1),
+            title: "Precio medio por zona".into(),
+            kind: 0,
+            palette: 0,
+            finish: 1,
+            depth: false,
+            labels: true,
+            start: b.top + 1,
+            end: b.bottom,
+            category: b.left,
+            values: first + 1,
+            anchor: (7, 1),
+        });
+        p.slices
+            .insert(7, BTreeSet::from(["Enviado".into(), "Listo".into()]));
+        p.slices
+            .insert(2, BTreeSet::from(["Centro".into(), "Norte".into()]));
+        publish(&mut m, p, Some(sheet)).unwrap();
+        let bytes = encode(&m).unwrap();
+        if let Some(path) = std::env::var_os("SHEETS_CALC_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        for data in [bytes.clone(), native_only(bytes)] {
+            let mut copy = decode(&data).unwrap();
+            let d = copy.settings(sheet).unwrap();
+            let mut p = d.pivot.clone().unwrap();
+            let ch = &d.charts[0];
+            assert_eq!((ch.pivot, ch.start, ch.end, ch.values), (Some(1), 2, 3, 7));
+            assert_eq!(
+                ch.points(&copy, sheet, false),
+                vec![
+                    ("Centro".into(), Some(103.)),
+                    ("Norte".into(), Some(726. / 13.))
+                ]
+            );
+            let r = summarize(&copy, &p).unwrap();
+            assert_eq!(r.records, 5);
+            assert_eq!(r.rows.last().unwrap().1.last(), Some(&Some(1550. / 21.)));
+            p.slices.clear();
+            p.excluded.clear();
+            copy.set_selected_sheet(sheet).unwrap();
+            publish(&mut copy, p, Some(sheet)).unwrap();
+            let ch = &copy.settings(sheet).unwrap().charts[0];
+            assert_eq!((ch.end, ch.values), (4, 9));
+            assert_eq!(ch.points(&copy, sheet, false).len(), 3);
+        }
+    }
+    #[test]
+    fn calculated_operations() {
+        let mut st = Stats::default();
+        st.add(&CellValue::Number(12.));
+        st.operand(&CellValue::Number(4.));
+        for (operator, v) in [16., 8., 48., 3.].into_iter().enumerate() {
+            assert_eq!(
+                st.evaluate(0, Some(&Calculation { operator, right: 2 })),
+                Some(v)
+            );
+        }
+        st.operand(&CellValue::Number(-4.));
+        assert_eq!(
+            st.evaluate(
+                0,
+                Some(&Calculation {
+                    operator: 3,
+                    right: 2
+                })
+            ),
+            None
+        );
+    }
+    #[test]
     fn native_four_levels() {
         let mut m = orders().unwrap();
         let mut p = spec(&m);
@@ -1402,6 +1724,7 @@ mod tests {
         p.deeper = vec![3, 1];
         p.subtotals = vec![0, 1, 2];
         p.measures.push(Measure {
+            calc: None,
             field: 4,
             op: 0,
             caption: Some("Unidades".into()),
@@ -1448,6 +1771,7 @@ mod tests {
         p.column = Some(7);
         p.subtotals = vec![0, 1];
         p.measures.push(Measure {
+            calc: None,
             field: 6,
             op: 1,
             caption: Some("Pedidos".into()),

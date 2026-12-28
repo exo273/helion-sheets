@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Αναλυτής",
+  "Gráfico dinámico": "Συγκεντρωτικό γράφημα",
+  "Cálculos": "Υπολογισμοί",
+  "Registros": "Εγγραφές",
+  "Nombre del campo": "Όνομα πεδίου",
+  "Afina la búsqueda": "Περιορίστε την αναζήτηση",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Οι πράξεις χρησιμοποιούν αθροίσματα ομάδων. Αν ο διαιρέτης είναι μηδέν, το κελί μένει κενό.",
   "Campos": "Πεδία",
   "Más campos": "Περισσότερα πεδία",
   "Subgrupo": "Υποομάδα",

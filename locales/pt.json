@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Segmentação de dados",
+  "Gráfico dinámico": "Gráfico dinâmico",
+  "Cálculos": "Cálculos",
+  "Registros": "Registros",
+  "Nombre del campo": "Nome do campo",
+  "Afina la búsqueda": "Refine a pesquisa",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "As operações usam as somas do grupo. Se o divisor for zero, a célula fica vazia.",
   "Campos": "Campos",
   "Más campos": "Mais campos",
   "Subgrupo": "Subgrupo",

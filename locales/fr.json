@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Segment",
+  "Gráfico dinámico": "Graphique croisé dynamique",
+  "Cálculos": "Calculs",
+  "Registros": "Enregistrements",
+  "Nombre del campo": "Nom du champ",
+  "Afina la búsqueda": "Affinez la recherche",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Les opérations utilisent les sommes du groupe. Si le diviseur est nul, la cellule reste vide.",
   "Campos": "Champs",
   "Más campos": "Plus de champs",
   "Subgrupo": "Sous-groupe",

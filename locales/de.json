@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Datenschnitt",
+  "Gráfico dinámico": "Pivotdiagramm",
+  "Cálculos": "Berechnungen",
+  "Registros": "Datensätze",
+  "Nombre del campo": "Feldname",
+  "Afina la búsqueda": "Suche eingrenzen",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Berechnet mit Gruppensummen. Bei Division durch null bleibt die Zelle leer.",
   "Campos": "Felder",
   "Más campos": "Weitere Felder",
   "Subgrupo": "Untergruppe",

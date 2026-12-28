@@ -171,6 +171,14 @@ pub struct Settings {
     pub rules: Vec<(Block, Rule)>,
     pub filter: Option<Filter>,
 }
+impl Settings {
+    fn detach_pivot(&mut self) {
+        self.pivot = None;
+        for chart in &mut self.charts {
+            chart.pivot = None;
+        }
+    }
+}
 type Meta = Arc<BTreeMap<u32, Settings>>;
 struct Step {
     us_numbers: bool,
@@ -246,7 +254,7 @@ impl Book {
             d.rules
                 .retain(|(_, rule)| !matches!(rule,Rule::Range(source,_) if *source==id));
             if d.pivot.as_ref().is_some_and(|p| p.source == id) {
-                d.pivot = None
+                d.detach_pivot()
             }
         }
     }
@@ -442,7 +450,7 @@ impl Book {
                 && p.source == id
                 && !p.adjust(rows, insert, at, n)
             {
-                d.pivot = None
+                d.detach_pivot()
             }
         }
         let d = self.settings_mut(s);
@@ -453,7 +461,7 @@ impl Book {
                 p.width + p.offset.1
             }
         }) {
-            d.pivot = None
+            d.detach_pivot()
         }
         d.filter = None;
         d.charts.retain_mut(|c| c.adjust(rows, insert, at, n));

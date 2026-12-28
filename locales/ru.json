@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Срез",
+  "Gráfico dinámico": "Сводная диаграмма",
+  "Cálculos": "Вычисления",
+  "Registros": "Записи",
+  "Nombre del campo": "Имя поля",
+  "Afina la búsqueda": "Уточните поиск",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Вычисления используют суммы по группе. При делении на ноль ячейка остаётся пустой.",
   "Campos": "Поля",
   "Más campos": "Другие поля",
   "Subgrupo": "Подгруппа",

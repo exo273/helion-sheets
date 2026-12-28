@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Filtro dati",
+  "Gráfico dinámico": "Grafico pivot",
+  "Cálculos": "Calcoli",
+  "Registros": "Record",
+  "Nombre del campo": "Nome del campo",
+  "Afina la búsqueda": "Affina la ricerca",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Le operazioni usano le somme del gruppo. Con divisore zero la cella resta vuota.",
   "Campos": "Campi",
   "Más campos": "Altri campi",
   "Subgrupo": "Sottogruppo",

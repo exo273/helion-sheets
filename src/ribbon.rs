@@ -66,6 +66,8 @@ pub(crate) const TABS: &[(&str, &[&str])] = &[
         &[
             "Tabla dinámica",
             "Actualizar resumen",
+            "Segmentación",
+            "Gráfico dinámico",
             "|",
             "Ordenar",
             "Filtro",
@@ -445,6 +447,8 @@ impl Ui {
             "Condicional" => self.conditional(),
             "Gráfico" => self.chart_dialog(None),
             "Tabla dinámica" => self.pivot_dialog(),
+            "Segmentación" => self.slice_dialog(),
+            "Gráfico dinámico" => self.pivot_chart(),
             "Actualizar resumen" => self.refresh_pivot(),
             "Ordenar" => self.sort_window(),
             "Filtro" => self.filter_window(),

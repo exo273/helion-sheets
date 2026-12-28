@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Fragmentator",
+  "Gráfico dinámico": "Wykres przestawny",
+  "Cálculos": "Obliczenia",
+  "Registros": "Rekordy",
+  "Nombre del campo": "Nazwa pola",
+  "Afina la búsqueda": "Zawęź wyszukiwanie",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Działania używają sum grupy. Przy dzieleniu przez zero komórka pozostaje pusta.",
   "Campos": "Pola",
   "Más campos": "Więcej pól",
   "Subgrupo": "Podgrupa",

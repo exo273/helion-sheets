@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Segmentare",
+  "Gráfico dinámico": "Diagramă pivot",
+  "Cálculos": "Calcule",
+  "Registros": "Înregistrări",
+  "Nombre del campo": "Nume câmp",
+  "Afina la búsqueda": "Restrânge căutarea",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Operațiile folosesc sumele grupului. Dacă împărțitorul este zero, celula rămâne goală.",
   "Campos": "Câmpuri",
   "Más campos": "Mai multe câmpuri",
   "Subgrupo": "Subgrup",

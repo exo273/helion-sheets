@@ -1,4 +1,11 @@
 {
+  "Segmentación": "Slicer",
+  "Gráfico dinámico": "Draaigrafiek",
+  "Cálculos": "Berekeningen",
+  "Registros": "Records",
+  "Nombre del campo": "Veldnaam",
+  "Afina la búsqueda": "Verfijn de zoekopdracht",
+  "Cada operación usa las sumas del grupo. Si el divisor es cero, la celda queda vacía.": "Berekend met groepssommen. Bij delen door nul blijft de cel leeg.",
   "Campos": "Velden",
   "Más campos": "Meer velden",
   "Subgrupo": "Subgroep",

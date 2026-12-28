@@ -325,6 +325,7 @@ pub fn overview() -> Res<Book> {
         ("Unidades por pedido", 4, 1, 1, 4, 5),
     ] {
         m.settings_mut(0).charts.push(Chart {
+            pivot: None,
             title: title.into(),
             kind,
             palette,
