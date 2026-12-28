@@ -1,0 +1,555 @@
+# Compatibilidad de Excel en Helion Sheets 1.0 RC4
+
+## Qué se comprobó
+
+Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce 496 de esos nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+
+## Comparación con libros públicos
+
+Las 14 muestras de [Apache POI](https://github.com/apache/poi/tree/trunk/test-data/spreadsheet) se abrieron en Sheets. De 8.670 celdas de fórmula con resultado almacenado, 8.651 coincidieron y 19 difirieron. Para números, el margen es 10⁻⁸ multiplicado por el mayor valor entre 1 y la magnitud del resultado esperado. Se comparan también errores localizados y cadenas vacías. Un resultado almacenado puede estar desactualizado. Esta prueba no ejecuta Excel. Cada celda cuenta una vez, aunque repita la misma función.
+
+| Libro | Celdas comparadas | Diferencias | Enlaces | Módulos VBA |
+|---|---:|---:|---:|---:|
+| 50755_workday_formula_example.xlsx | 3 | 0 | 0 | 0 |
+| FormulaEvalTestData_Copy.xlsx | 1295 | 19 | 2 | 0 |
+| FormulaSheetRange.xlsx | 2 | 0 | 0 | 0 |
+| MatrixFormulaEvalTestData.xlsx | 36 | 0 | 0 | 0 |
+| NewlineInFormulas.xlsx | 9 | 0 | 0 | 0 |
+| SimpleMacro.xlsm | 0 | 0 | 0 | 5 |
+| StructuredRefs-lots-with-lookups.xlsx | 7274 | 0 | 0 | 0 |
+| ValueFunctionOfBlank.xlsx | 5 | 0 | 0 | 0 |
+| evaluate_formula_with_structured_table_references.xlsx | 1 | 0 | 0 | 0 |
+| formula-eval.xlsx | 1 | 0 | 0 | 0 |
+| link-external-workbook-a.xlsx | 0 | 0 | 0 | 0 |
+| shared_formulas.xlsx | 40 | 0 | 0 | 0 |
+| sharedhyperlink.xlsx | 0 | 0 | 4 | 0 |
+| xlookup.xlsx | 4 | 0 | 0 | 0 |
+
+### Diferencias en la primera hoja de FormulaEvalTestData_Copy.xlsx
+
+- F27, L420, E1372, F1372 y E1444 incluyen texto, moneda y separadores regionales.
+- M936, E1324 y J1328 usan MODE, SUMIF y SUMPRODUCT.
+- E1336, G1336, F1340, G1340, K1340, G1344, I1344 y J1344 usan SUMX2MY2, SUMX2PY2 y SUMXMY2. Los valores guardados indican división por cero. Conviene verificar el libro recalculado en Excel antes de cambiar la lógica de los pares sin números.
+- M1352, N1352 y O1352 contienen cadenas vacías guardadas.
+
+### Repetir el diagnóstico
+
+Coloca las muestras en una carpeta y ejecuta el siguiente comando desde el proyecto.
+
+\`\`\`sh
+SHEETS_AUDIT=/ruta/a/muestras cargo test --locked audit::compare_books -- --ignored --nocapture
+\`\`\`
+
+Añade la variable de entorno \`SHEETS_ROUNDTRIP=1\` para guardar y volver a leer una copia en memoria antes de comparar. Las líneas DIFF indican las celdas que hay que revisar. El diagnóstico informa de las diferencias sin considerarlas automáticamente fallos del motor.
+
+## Límites del intercambio
+
+- Los agregados simples con una referencia 3D se descomponen en una lista fija de hojas al importar. Si después insertas una hoja intermedia, revisa las fórmulas.
+- Los enlaces internos a celdas pueden navegar entre hojas visibles. Los enlaces web y de correo requieren confirmación. Para otros destinos se ofrece copiar la dirección. Los datos de libros externos provienen de las copias guardadas en el XLSX cuando existen.
+- La guía de VBA y VBScript es estática. Explica algunas operaciones y traduce fórmulas literales A1 en inglés. No ejecuta código, no implementa COM, no resuelve expresiones construidas en tiempo de ejecución ni guarda el proyecto VBA en una copia XLSX.
+
+## Funciones pendientes
+
+AGGREGATE, BAHTTEXT, CALL, CUBEKPIMEMBER, CUBEMEMBER, CUBEMEMBERPROPERTY, CUBERANKEDMEMBER, CUBESET, CUBESETCOUNT, CUBEVALUE, DBCS, DETECTLANGUAGE, ENTITY, EUROCONVERT, FIELDVALUE, FILTERXML, FORMATNUMBER, GETPIVOTDATA, GROUPBY, IMAGE, JIS, PHONETIC, PIVOTBY, REGISTER.ID, RTD, STOCKHISTORY, TRANSLATE, WEBSERVICE
+
+## Índice de funciones del motor
+
+| Inglés | Español en Sheets |
+|---|---|
+| ABS | ABS |
+| ACCRINT | INT.ACUM |
+| ACCRINTM | INT.ACUM.V |
+| ACOS | ACOS |
+| ACOSH | ACOSH |
+| ACOT | ACOT |
+| ACOTH | ACOTH |
+| ADDRESS | DIRECCION |
+| AMORDEGRC | AMORTIZ.PROGRE |
+| AMORLINC | AMORTIZ.LIN |
+| AND | Y |
+| ARABIC | NUMERO.ARABE |
+| AREAS | AREAS |
+| ARRAYTOTEXT | ARRAYTOTEXT |
+| ASC | ASC |
+| ASIN | ASENO |
+| ASINH | ASENOH |
+| ATAN | ATAN |
+| ATAN2 | ATAN2 |
+| ATANH | ATANH |
+| AVEDEV | DESVPROM |
+| AVERAGE | PROMEDIO |
+| AVERAGEA | PROMEDIOA |
+| AVERAGEIF | PROMEDIO.SI |
+| AVERAGEIFS | PROMEDIO.SI.CONJUNTO |
+| BASE | BASE |
+| BESSELI | BESSELI |
+| BESSELJ | BESSELJ |
+| BESSELK | BESSELK |
+| BESSELY | BESSELY |
+| BETA.DIST | DISTR.BETA.N |
+| BETA.INV | INV.BETA.N |
+| BETADIST | BETADIST |
+| BETAINV | BETAINV |
+| BIN2DEC | BIN.A.DEC |
+| BIN2HEX | BIN.A.HEX |
+| BIN2OCT | BIN.A.OCT |
+| BINOM.DIST | DISTR.BINOM.N |
+| BINOM.DIST.RANGE | DISTR.BINOM.SERIE |
+| BINOM.INV | INV.BINOM |
+| BINOMDIST | BINOMDIST |
+| BITAND | BIT.Y |
+| BITLSHIFT | BIT.DESPLIZQDA |
+| BITOR | BIT.O |
+| BITRSHIFT | BIT.DESPLDCHA |
+| BITXOR | BIT.XO |
+| BYCOL | BYCOL |
+| BYROW | BYROW |
+| CEILING | MULTIPLO.SUPERIOR |
+| CEILING.MATH | MULTIPLO.SUPERIOR.MAT |
+| CEILING.PRECISE | MULTIPLO.SUPERIOR.EXACTO |
+| CELL | CELDA |
+| CHAR | CARACTER |
+| CHIDIST | CHIDIST |
+| CHIINV | CHIINV |
+| CHISQ.DIST | DISTR.CHICUAD |
+| CHISQ.DIST.RT | DISTR.CHICUAD.CD |
+| CHISQ.INV | INV.CHICUAD |
+| CHISQ.INV.RT | INV.CHICUAD.CD |
+| CHISQ.TEST | PRUEBA.CHICUAD |
+| CHITEST | CHITEST |
+| CHOOSE | ELEGIR |
+| CHOOSECOLS | CHOOSECOLS |
+| CHOOSEROWS | CHOOSEROWS |
+| CLEAN | LIMPIAR |
+| CODE | CODIGO |
+| COLUMN | COLUMNA |
+| COLUMNS | COLUMNAS |
+| COMBIN | COMBINAT |
+| COMBINA | COMBINA |
+| COMPLEX | COMPLEJO |
+| CONCAT | CONCAT |
+| CONCATENATE | CONCATENAR |
+| CONFIDENCE | CONFIDENCE |
+| CONFIDENCE.NORM | INTERVALO.CONFIANZA.NORM |
+| CONFIDENCE.T | INTERVALO.CONFIANZA.T |
+| CONVERT | CONVERTIR |
+| CORREL | COEF.DE.CORREL |
+| COS | COS |
+| COSH | COSH |
+| COT | COT |
+| COTH | COTH |
+| COUNT | CONTAR |
+| COUNTA | CONTARA |
+| COUNTBLANK | CONTAR.BLANCO |
+| COUNTIF | CONTAR.SI |
+| COUNTIFS | CONTAR.SI.CONJUNTO |
+| COUPDAYBS | CUPON.DIAS.L1 |
+| COUPDAYS | CUPON.DIAS |
+| COUPDAYSNC | CUPON.DIAS.L2 |
+| COUPNCD | CUPON.FECHA.L2 |
+| COUPNUM | CUPON.NUM |
+| COUPPCD | CUPON.FECHA.L1 |
+| COVAR | COVAR |
+| COVARIANCE.P | COVARIANCE.P |
+| COVARIANCE.S | COVARIANZA.M |
+| CRITBINOM | CRITBINOM |
+| CSC | CSC |
+| CSCH | CSCH |
+| CUMIPMT | PAGO.INT.ENTRE |
+| CUMPRINC | PAGO.PRINC.ENTRE |
+| DATE | FECHA |
+| DATEDIF | SIFECHA |
+| DATEVALUE | FECHANUMERO |
+| DAVERAGE | BDPROMEDIO |
+| DAY | DIA |
+| DAYS | DIAS |
+| DAYS360 | DIAS360 |
+| DB | DB |
+| DCOUNT | BDCONTAR |
+| DCOUNTA | BDCONTARA |
+| DDB | DDB |
+| DEC2BIN | DEC.A.BIN |
+| DEC2HEX | DEC.A.HEX |
+| DEC2OCT | DEC.A.OCT |
+| DECIMAL | CONV.DECIMAL |
+| DEGREES | GRADOS |
+| DELTA | DELTA |
+| DEVSQ | DESVIA2 |
+| DGET | BDEXTRAER |
+| DISC | TASA.DESC |
+| DMAX | BDMAX |
+| DMIN | BDMIN |
+| DOLLAR | MONEDA |
+| DOLLARDE | MONEDA.DEC |
+| DOLLARFR | MONEDA.FRAC |
+| DPRODUCT | BDPRODUCTO |
+| DROP | DROP |
+| DSTDEV | BDDESVEST |
+| DSTDEVP | BDDESVESTP |
+| DSUM | BDSUMA |
+| DURATION | DURACION |
+| DVAR | BDVAR |
+| DVARP | BDVARP |
+| ECMA.CEILING | ECMA.CEILING |
+| EDATE | FECHA.MES |
+| EFFECT | INT.EFECTIVO |
+| ENCODEURL | URLCODIF |
+| EOMONTH | FIN.MES |
+| ERF | FUN.ERROR |
+| ERF.PRECISE | FUN.ERROR.EXACTO |
+| ERFC | FUN.ERROR.COMPL |
+| ERFC.PRECISE | FUN.ERROR.COMPL.EXACTO |
+| ERROR.TYPE | TIPO.DE.ERROR |
+| EVEN | REDONDEA.PAR |
+| EXACT | IGUAL |
+| EXP | EXP |
+| EXPAND | EXPAND |
+| EXPON.DIST | DISTR.EXP.N |
+| EXPONDIST | EXPONDIST |
+| F.DIST | DISTR.F.N |
+| F.DIST.RT | DISTR.F.CD |
+| F.INV | INV.F |
+| F.INV.RT | INV.F.CD |
+| F.TEST | PRUEBA.F.N |
+| FACT | FACT |
+| FACTDOUBLE | FACT.DOBLE |
+| FALSE | FALSO |
+| FDIST | FDIST |
+| FILTER | FILTRAR |
+| FIND | ENCONTRAR |
+| FINDB | ENCONTRARB |
+| FINV | FINV |
+| FISHER | FISHER |
+| FISHERINV | PRUEBA.FISHER.INV |
+| FIXED | FIJO |
+| FLOOR | MULTIPLO.INFERIOR |
+| FLOOR.MATH | MULTIPLO.INFERIOR.MAT |
+| FLOOR.PRECISE | MULTIPLO.INFERIOR.EXACTO |
+| FORECAST | PRONOSTICO |
+| FORECAST.ETS | PRONOSTICO.ETS |
+| FORECAST.ETS.CONFINT | PRONOSTICO.ETS.CONFINT |
+| FORECAST.ETS.SEASONALITY | PRONOSTICO.ETS.ESTACIONALIDAD |
+| FORECAST.ETS.STAT | PRONOSTICO.ETS.STAT |
+| FORECAST.LINEAR | PRONOSTICO.LINEAL |
+| FORMULATEXT | FORMULATEXTO |
+| FREQUENCY | FRECUENCIA |
+| FTEST | FTEST |
+| FV | VF |
+| FVSCHEDULE | VF.PLAN |
+| GAMMA | GAMMA |
+| GAMMA.DIST | DISTR.GAMMA.N |
+| GAMMA.INV | INV.GAMMA |
+| GAMMADIST | GAMMADIST |
+| GAMMAINV | GAMMAINV |
+| GAMMALN | GAMMA.LN |
+| GAMMALN.PRECISE | GAMMA.LN.EXACTO |
+| GAUSS | GAUSS |
+| GCD | M.C.D |
+| GEOMEAN | MEDIA.GEOM |
+| GESTEP | MAYOR.O.IGUAL |
+| GROWTH | CRECIMIENTO |
+| HARMEAN | MEDIA.ARMO |
+| HEX2BIN | HEX.A.BIN |
+| HEX2DEC | HEX.A.DEC |
+| HEX2OCT | HEX.A.OCT |
+| HLOOKUP | BUSCARH |
+| HOUR | HORA |
+| HSTACK | HSTACK |
+| HYPERLINK | HIPERVINCULO |
+| HYPGEOM.DIST | DISTR.HIPERGEOM.N |
+| HYPGEOMDIST | HYPGEOMDIST |
+| IF | SI |
+| IFERROR | SI.ERROR |
+| IFNA | SI.ND |
+| IFS | SI.CONJUNTO |
+| IMABS | IM.ABS |
+| IMAGINARY | IMAGINARIO |
+| IMARGUMENT | IM.ANGULO |
+| IMCONJUGATE | IM.CONJUGADA |
+| IMCOS | IM.COS |
+| IMCOSH | IM.COSH |
+| IMCOT | IM.COT |
+| IMCSC | IM.CSC |
+| IMCSCH | IM.CSCH |
+| IMDIV | IM.DIV |
+| IMEXP | IM.EXP |
+| IMLN | IM.LN |
+| IMLOG10 | IM.LOG10 |
+| IMLOG2 | IM.LOG2 |
+| IMPOWER | IM.POT |
+| IMPRODUCT | IM.PRODUCT |
+| IMREAL | IM.REAL |
+| IMSEC | IM.SEC |
+| IMSECH | IM.SECH |
+| IMSIN | IM.SENO |
+| IMSINH | IM.SENOH |
+| IMSQRT | IM.RAIZ2 |
+| IMSUB | IM.SUSTR |
+| IMSUM | IM.SUM |
+| IMTAN | IM.TAN |
+| INDEX | INDICE |
+| INDIRECT | INDIRECTO |
+| INFO | INFO |
+| INT | ENTERO |
+| INTERCEPT | INTERSECCION.EJE |
+| INTRATE | TASA.INT |
+| IPMT | PAGOINT |
+| IRR | TIR |
+| ISBLANK | ESBLANCO |
+| ISERR | ESERR |
+| ISERROR | ESERROR |
+| ISEVEN | ES.PAR |
+| ISFORMULA | ESFORMULA |
+| ISLOGICAL | ESLOGICO |
+| ISNA | ESNOD |
+| ISNONTEXT | ESNOTEXTO |
+| ISNUMBER | ESNUMERO |
+| ISO.CEILING | MULTIPLO.SUPERIOR.ISO |
+| ISODD | ES.IMPAR |
+| ISOMITTED | ISOMITTED |
+| ISOWEEKNUM | ISO.NUM.DE.SEMANA |
+| ISPMT | INT.PAGO.DIR |
+| ISREF | ESREF |
+| ISTEXT | ESTEXTO |
+| KURT | CURTOSIS |
+| LAMBDA | LAMBDA |
+| LARGE | K.ESIMO.MAYOR |
+| LCM | M.C.M |
+| LEFT | IZQUIERDA |
+| LEFTB | IZQUIERDAB |
+| LEN | LARGO |
+| LENB | LARGOB |
+| LET | LET |
+| LINEST | ESTIMACION.LINEAL |
+| LN | LN |
+| LOG | LOG |
+| LOG10 | LOG10 |
+| LOGEST | ESTIMACION.LOGARITMICA |
+| LOGINV | LOGINV |
+| LOGNORM.DIST | DISTR.LOGNORM |
+| LOGNORM.INV | INV.LOGNORM |
+| LOGNORMDIST | LOGNORMDIST |
+| LOOKUP | BUSCAR |
+| LOWER | MINUSC |
+| MAKEARRAY | MAKEARRAY |
+| MAP | MAP |
+| MATCH | COINCIDIR |
+| MAX | MAX |
+| MAXA | MAXA |
+| MAXIFS | MAX.SI.CONJUNTO |
+| MDETERM | MDETERM |
+| MDURATION | MDURACION |
+| MEDIAN | MEDIANA |
+| MID | EXTRAE |
+| MIDB | EXTRAEB |
+| MIN | MIN |
+| MINA | MINA |
+| MINIFS | MIN.SI.CONJUNTO |
+| MINUTE | MINUTO |
+| MINVERSE | MINVERSA |
+| MIRR | TIRM |
+| MMULT | MMULT |
+| MOD | RESIDUO |
+| MODE | MODE |
+| MODE.MULT | MODA.VARIOS |
+| MODE.SNGL | MODA.UNO |
+| MONTH | MES |
+| MROUND | REDOND.MULT |
+| MULTINOMIAL | MULTINOMIAL |
+| MUNIT | MUNIT |
+| N | N |
+| NA | NOD |
+| NEGBINOM.DIST | NEGBINOM.DIST |
+| NEGBINOMDIST | NEGBINOMDIST |
+| NETWORKDAYS | DIAS.LAB |
+| NETWORKDAYS.INTL | DIAS.LAB.INTL |
+| NOMINAL | TASA.NOMINAL |
+| NORM.DIST | DISTR.NORM.N |
+| NORM.INV | INV.NORM |
+| NORM.S.DIST | DISTR.NORM.ESTAND.N |
+| NORM.S.INV | INV.NORM.ESTAND |
+| NORMDIST | NORMDIST |
+| NORMINV | NORMINV |
+| NORMSDIST | NORMSDIST |
+| NORMSINV | NORMSINV |
+| NOT | NO |
+| NOW | AHORA |
+| NPER | NPER |
+| NPV | VNA |
+| NUMBERVALUE | VALOR.NUMERO |
+| OCT2BIN | OCT.A.BIN |
+| OCT2DEC | OCT.A.DEC |
+| OCT2HEX | OCT.A.HEX |
+| ODD | REDONDEA.IMPAR |
+| ODDFPRICE | PRECIO.PER.IRREGULAR.1 |
+| ODDFYIELD | RENDTO.PER.IRREGULAR.1 |
+| ODDLPRICE | PRECIO.PER.IRREGULAR.2 |
+| ODDLYIELD | RENDTO.PER.IRREGULAR.2 |
+| OFFSET | DESREF |
+| OR | O |
+| PDURATION | P.DURACION |
+| PEARSON | PEARSON |
+| PERCENTILE | PERCENTILE |
+| PERCENTILE.EXC | PERCENTIL.EXC |
+| PERCENTILE.INC | PERCENTIL.INC |
+| PERCENTOF | PORCENTAJEDE |
+| PERCENTRANK | PERCENTRANK |
+| PERCENTRANK.EXC | RANGO.PERCENTIL.EXC |
+| PERCENTRANK.INC | RANGO.PERCENTIL.INC |
+| PERMUT | PERMUTACIONES |
+| PERMUTATIONA | PERMUTACIONESA |
+| PHI | FI |
+| PI | PI |
+| PMT | PAGO |
+| POISSON | POISSON |
+| POISSON.DIST | POISSON.DIST |
+| POWER | POTENCIA |
+| PPMT | PAGOPRIN |
+| PRICE | PRECIO |
+| PRICEDISC | PRECIO.DESCUENTO |
+| PRICEMAT | PRECIO.VENCIMIENTO |
+| PROB | PROBABILIDAD |
+| PRODUCT | PRODUCTO |
+| PROPER | NOMPROPIO |
+| PV | VA |
+| QUARTILE | QUARTILE |
+| QUARTILE.EXC | CUARTIL.EXC |
+| QUARTILE.INC | CUARTIL.INC |
+| QUOTIENT | COCIENTE |
+| RADIANS | RADIANES |
+| RAND | ALEATORIO |
+| RANDARRAY | MATRIZALEAT |
+| RANDBETWEEN | ALEATORIO.ENTRE |
+| RANK | RANK |
+| RANK.AVG | JERARQUIA.MEDIA |
+| RANK.EQ | JERARQUIA.EQV |
+| RATE | TASA |
+| RECEIVED | CANTIDAD.RECIBIDA |
+| REDUCE | REDUCE |
+| REGEXEXTRACT | REGEXEXTRACT |
+| REGEXREPLACE | REGEXREPLACE |
+| REGEXTEST | REGEXTEST |
+| REPLACE | REEMPLAZAR |
+| REPLACEB | REEMPLAZARB |
+| REPT | REPETIR |
+| RIGHT | DERECHA |
+| RIGHTB | DERECHAB |
+| ROMAN | NUMERO.ROMANO |
+| ROUND | REDONDEAR |
+| ROUNDDOWN | REDONDEAR.MENOS |
+| ROUNDUP | REDONDEAR.MAS |
+| ROW | FILA |
+| ROWS | FILAS |
+| RRI | RRI |
+| RSQ | COEFICIENTE.R2 |
+| SCAN | SCAN |
+| SEARCH | HALLAR |
+| SEARCHB | HALLARB |
+| SEC | SEC |
+| SECH | SECH |
+| SECOND | SEGUNDO |
+| SEQUENCE | SECUENCIA |
+| SERIESSUM | SUMA.SERIE |
+| SHEET | HOJA |
+| SHEETS | HOJAS |
+| SIGN | SIGNO |
+| SIN | SENO |
+| SINH | SENOH |
+| SKEW | COEFICIENTE.ASIMETRIA |
+| SKEW.P | COEFICIENTE.ASIMETRIA.P |
+| SLN | SLN |
+| SLOPE | PENDIENTE |
+| SMALL | K.ESIMO.MENOR |
+| SORT | ORDENAR |
+| SORTBY | ORDENARPOR |
+| SQRT | RAIZ |
+| SQRTPI | RAIZ2PI |
+| STANDARDIZE | NORMALIZACION |
+| STDEV | DESVEST |
+| STDEV.P | DESVEST.P |
+| STDEV.S | DESVEST.M |
+| STDEVA | DESVESTA |
+| STDEVP | STDEVP |
+| STDEVPA | DESVESTPA |
+| STEYX | ERROR.TIPICO.XY |
+| SUBSTITUTE | SUSTITUIR |
+| SUBTOTAL | SUBTOTALES |
+| SUM | SUMA |
+| SUMIF | SUMAR.SI |
+| SUMIFS | SUMAR.SI.CONJUNTO |
+| SUMPRODUCT | SUMAPRODUCTO |
+| SUMSQ | SUMA.CUADRADOS |
+| SUMX2MY2 | SUMAX2MENOSY2 |
+| SUMX2PY2 | SUMAX2MASY2 |
+| SUMXMY2 | SUMAXMENOSY2 |
+| SWITCH | CAMBIAR |
+| SYD | SYD |
+| T | T |
+| T.DIST | DISTR.T.N |
+| T.DIST.2T | DISTR.T.2C |
+| T.DIST.RT | DISTR.T.CD |
+| T.INV | INV.T |
+| T.INV.2T | INV.T.2C |
+| T.TEST | PRUEBA.T.N |
+| TAKE | TAKE |
+| TAN | TAN |
+| TANH | TANH |
+| TBILLEQ | LETRA.DE.TEST.EQV.A.BONO |
+| TBILLPRICE | LETRA.DE.TES.PRECIO |
+| TBILLYIELD | LETRA.DE.TES.RENDTO |
+| TDIST | TDIST |
+| TEXT | TEXTO |
+| TEXTAFTER | TEXTODESPUÉS |
+| TEXTBEFORE | TEXTOANTES |
+| TEXTJOIN | UNIRCADENAS |
+| TEXTSPLIT | DIVIDIRTEXTO |
+| TIME | NSHORA |
+| TIMEVALUE | HORANUMERO |
+| TINV | TINV |
+| TOCOL | TOCOL |
+| TODAY | HOY |
+| TOROW | TOROW |
+| TRANSPOSE | TRANSPONER |
+| TREND | TENDENCIA |
+| TRIM | ESPACIOS |
+| TRIMMEAN | MEDIA.ACOTADA |
+| TRIMRANGE | TRIMRANGE |
+| TRUE | VERDADERO |
+| TRUNC | TRUNCAR |
+| TTEST | TTEST |
+| TYPE | TIPO |
+| UNICHAR | UNICHAR |
+| UNICODE | UNICODE |
+| UNIQUE | ÚNICO |
+| UPPER | MAYUSC |
+| VALUE | VALOR |
+| VALUETOTEXT | VALORATEXTO |
+| VAR | VAR |
+| VAR.P | VAR.P |
+| VAR.S | VAR.S |
+| VARA | VARA |
+| VARP | VARP |
+| VARPA | VARPA |
+| VDB | DVS |
+| VLOOKUP | BUSCARV |
+| VSTACK | VSTACK |
+| WEEKDAY | DIASEM |
+| WEEKNUM | NUM.DE.SEMANA |
+| WEIBULL | WEIBULL |
+| WEIBULL.DIST | DISTR.WEIBULL |
+| WORKDAY | DIA.LAB |
+| WORKDAY.INTL | DIA.LAB.INTL |
+| WRAPCOLS | WRAPCOLS |
+| WRAPROWS | WRAPROWS |
+| XIRR | TIR.NO.PER |
+| XLOOKUP | BUSCARX |
+| XMATCH | XMATCH |
+| XNPV | VNA.NO.PER |
+| XOR | XO |
+| YEAR | AÑO |
+| YEARFRAC | FRAC.AÑO |
+| YIELD | RENDTO |
+| YIELDDISC | RENDTO.DESC |
+| YIELDMAT | RENDTO.VENCTO |
+| Z.TEST | PRUEBA.Z.N |
+| ZTEST | ZTEST |

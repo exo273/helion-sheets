@@ -7,7 +7,15 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC3
+## Helion Sheets 1.0 RC4
+
+- **Fórmulas → Funciones.** Busca por nombre en español o inglés. Si pegas una fórmula como `=IF(A1>1.5,SUM(B1:D1),0)`, puedes revisar la traducción antes de insertarla. Comprueba la sintaxis cuando el editor indique que la insertará sin cambios.
+- **Enlaces.** Usa Ctrl + clic o el menú contextual de una celda con enlace. Los enlaces externos permiten copiar el destino y los de web o correo también se pueden abrir tras confirmación.
+- **Macros.** Alt+F8 muestra la guía de lectura, que ahora reconoce más operaciones de libro, hipervínculos y fórmulas literales.
+
+Consulta el [informe de compatibilidad](COMPATIBILITY.md) para ver las funciones, muestras, pruebas y diferencias conocidas.
+
+## Cambios anteriores
 
 - **Listas vinculadas.** Abre la flecha de la celda o pulsa **Alt+↓**. Escribe para filtrar y pulsa Intro para elegir el primer resultado. En **Datos → Validación** puedes usar un rango como `=A1:A20` o `='Datos de origen'!$B$2:$B$100`. Se admite una fila o columna y se muestran hasta 300 coincidencias a la vez.
 - **Buscar hoja.** La lupa junto a **+** permite localizar una hoja visible por nombre sin recorrer las pestañas.
