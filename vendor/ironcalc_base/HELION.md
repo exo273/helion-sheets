@@ -11,3 +11,5 @@ RC4 exposes function names, display translation and effective links. It patches 
 RC5 adds AGGREGATE, runtime filter state keyed by sheet ID, recalculation after visibility edits and undo/redo, and fixes SUBTOTAL 110 and 111 for hidden rows.
 
 RC6 preserves comparison precedence in concatenations and adjusts legacy SUMIF intersection and anchoring, T references, MODE and SUMPRODUCT scalars, and empty numeric pairs in the SUMX family. An optional workbook setting selects US numeric text conversions without changing the formula editor.
+
+RC7 extends workbook-specific numeric text settings to NUMBERVALUE, FIXED, DOLLAR and ambiguous date conversions, including conditional formatting bounds. It separates weekday arithmetic from early Excel calendar display, tightens grouping checks, supports simple mixed fractions, and fixes scientific rounding. Test-only tracing distinguishes successful dispatch from error paths. See COMPATIBILITY.md for changed expectations and limits.

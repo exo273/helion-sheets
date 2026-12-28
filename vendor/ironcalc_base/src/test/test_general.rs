@@ -467,24 +467,28 @@ fn test_cell_formula() {
     );
 }
 
-// skip xlfn tests for now
 #[test]
-#[ignore]
 fn test_xlfn() {
     let mut model = new_empty_model();
     model._set("A1", "=_xlfn.SIN(1)");
     model._set("A2", "=_xlfn.SINY(1)");
     model._set("A3", "=_xlfn.CONCAT(3, 4.0)");
     model.evaluate();
-    // Only modern formulas strip the '_xlfn.'
+    // Known functions are normalized in the editor, including older names.
+    model._set("B1", "=SIN(1)");
+    model.evaluate();
+    assert_eq!(
+        model.get_cell_value_by_ref("Sheet1!A1").unwrap(),
+        model.get_cell_value_by_ref("Sheet1!B1").unwrap()
+    );
     assert_eq!(
         model.get_cell_formula(0, 1, 1).unwrap(),
-        Some("=_xlfn.SIN(1)".to_string())
+        Some("=SIN(1)".to_string())
     );
-    // unknown formulas keep the '_xlfn.' prefix
+    // Unknown names are lowercased but retain the compatibility prefix.
     assert_eq!(
         model.get_cell_formula(0, 2, 1).unwrap(),
-        Some("=_xlfn.SINY(1)".to_string())
+        Some("=_xlfn.siny(1)".to_string())
     );
     assert_eq!(
         model.get_cell_formula(0, 3, 1).unwrap(),

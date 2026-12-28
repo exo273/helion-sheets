@@ -757,7 +757,12 @@ impl<'a> Model<'a> {
                 }),
             },
             OpPowerKind { left, right } => self.handle_arithmetic(left, right, cell, &power),
-            FunctionKind { kind, args } => self.evaluate_function(kind, args, cell),
+            FunctionKind { kind, args } => {
+                let result = self.evaluate_function(kind, args, cell);
+                #[cfg(test)]
+                crate::test::trace_function(kind, &result);
+                result
+            }
             NamedFunctionKind { name, args, id } => {
                 let lambda_result = if let Some(var_id) = id {
                     // Bound by LET — look up the variable, which should be a Lambda.

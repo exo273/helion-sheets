@@ -90,6 +90,17 @@ fn days360_eu(start: (i32, u32, u32), end: (i32, u32, u32)) -> f64 {
 
 /// Maps a date to the WEEKDAY number for the given `return_type`.
 /// Returns `Error::VALUE`/`Error::NUM` for an invalid `return_type`.
+// One continuous weekday per serial, including Excel's artificial leap day.
+// Use this timeline only for weekday arithmetic, never to display dates.
+fn weekday_date(serial: i64) -> Result<chrono::NaiveDate, String> {
+    let date = from_excel_date(serial)?;
+    Ok(if serial < 60 {
+        date - chrono::Duration::days(1)
+    } else {
+        date
+    })
+}
+
 fn weekday_number(date: chrono::NaiveDate, return_type: i32) -> Result<f64, Error> {
     let weekday = date.weekday();
     let num = match return_type {
@@ -171,7 +182,7 @@ macro_rules! date_part_fn {
                         }
                     });
                 }
-                match from_excel_date(if (1..60).contains(&n) { n + 1 } else { n }) {
+                match from_excel_date(n) {
                     Ok(date) => Ok(date.$method() as f64),
                     Err(_) => Err(Error::NUM),
                 }
@@ -624,7 +635,7 @@ fn whole_days_in_time(time: &str) -> i32 {
     (total_seconds / 86400.0).floor().min(i32::MAX as f64) as i32
 }
 
-pub(crate) fn parse_datevalue_text(value: &str) -> Result<i32, String> {
+pub(crate) fn parse_datevalue_text(value: &str, day_first: bool) -> Result<i32, String> {
     // Trim whitespace and split off any time component (e.g., "2024-02-29 06:00" -> "2024-02-29").
     // The time component only counts through its whole days (e.g., "24:00:00" is the next day).
     let squeezed = squeeze_separator_spaces(value.trim(), &['/', '-']);
@@ -689,7 +700,8 @@ pub(crate) fn parse_datevalue_text(value: &str) -> Result<i32, String> {
         match (v1 > 12, v2 > 12) {
             (true, false) => (part2, part1), // first cannot be month
             (false, true) => (part1, part2), // second cannot be month
-            _ => (part1, part2),             // ambiguous -> assume MM/DD
+            _ if day_first => (part2, part1),
+            _ => (part1, part2),
         }
     };
 
@@ -724,7 +736,14 @@ impl<'a> Model<'a> {
         let result = self.evaluate_node_in_context(node, cell);
         match result {
             CalcResult::Number(f) => Ok(f.floor() as i64),
-            CalcResult::String(s) => match parse_datevalue_text(&s) {
+            CalcResult::String(s) => match parse_datevalue_text(
+                &s,
+                self.text_number_locale()
+                    .dates
+                    .date_formats
+                    .short
+                    .starts_with('d'),
+            ) {
                 Ok(n) => Ok(n as i64),
                 Err(_) => Err(CalcResult::Error {
                     error: Error::VALUE,
@@ -1166,7 +1185,7 @@ impl<'a> Model<'a> {
         };
         let mut count = 0i64;
         for serial in from..=to {
-            let date = match self.excel_date(serial, cell) {
+            let date = match self.weekday_timeline(serial, cell) {
                 Ok(d) => d,
                 Err(e) => return e,
             };
@@ -1185,6 +1204,21 @@ impl<'a> Model<'a> {
         cell: CellReferenceIndex,
     ) -> Result<chrono::NaiveDate, CalcResult> {
         match from_excel_date(serial) {
+            Ok(date) => Ok(date),
+            Err(_) => Err(CalcResult::Error {
+                error: Error::NUM,
+                origin: cell,
+                message: "Out of range parameters for date".to_string(),
+            }),
+        }
+    }
+
+    fn weekday_timeline(
+        &self,
+        serial: i64,
+        cell: CellReferenceIndex,
+    ) -> Result<chrono::NaiveDate, CalcResult> {
+        match weekday_date(serial) {
             Ok(date) => Ok(date),
             Err(_) => Err(CalcResult::Error {
                 error: Error::NUM,
@@ -1312,7 +1346,7 @@ impl<'a> Model<'a> {
         };
         let mut count = 0i64;
         for serial in from..=to {
-            let date = match self.excel_date(serial, cell) {
+            let date = match self.weekday_timeline(serial, cell) {
                 Ok(d) => d,
                 Err(e) => return e,
             };
@@ -1466,7 +1500,14 @@ impl<'a> Model<'a> {
             return CalcResult::new_args_number_error(cell);
         }
         match self.evaluate_node_in_context(&args[0], cell) {
-            CalcResult::String(s) => match parse_datevalue_text(&s) {
+            CalcResult::String(s) => match parse_datevalue_text(
+                &s,
+                self.text_number_locale()
+                    .dates
+                    .date_formats
+                    .short
+                    .starts_with('d'),
+            ) {
                 Ok(n) => CalcResult::Number(n as f64),
                 Err(_) => CalcResult::Error {
                     error: Error::VALUE,
@@ -1739,7 +1780,7 @@ impl<'a> Model<'a> {
         // Broadcasts element-wise over a range/array date argument. `dates` was
         // already evaluated above, so we reuse it instead of re-evaluating the node.
         self.apply_number_unary_value(dates, cell, move |serial| {
-            let date = from_excel_date(serial.floor() as i64).map_err(|_| Error::NUM)?;
+            let date = weekday_date(serial.floor() as i64).map_err(|_| Error::NUM)?;
             weekday_number(date, return_type)
         })
     }
@@ -1752,7 +1793,7 @@ impl<'a> Model<'a> {
             Ok(c) => c.floor() as i64,
             Err(s) => return s,
         };
-        let date = match self.excel_date(serial, cell) {
+        let date = match self.weekday_timeline(serial, cell) {
             Ok(d) => d,
             Err(e) => return e,
         };
@@ -1779,7 +1820,12 @@ impl<'a> Model<'a> {
             17 => chrono::Weekday::Sun,
             _ => return CalcResult::new_error(Error::NUM, cell, "Invalid return_type".to_string()),
         };
-        let mut first = match chrono::NaiveDate::from_ymd_opt(date.year(), 1, 1) {
+        let anchor = if serial <= 366 {
+            chrono::NaiveDate::from_ymd_opt(1899, 12, 31)
+        } else {
+            chrono::NaiveDate::from_ymd_opt(date.year(), 1, 1)
+        };
+        let mut first = match anchor {
             Some(d) => d,
             None => {
                 return CalcResult::new_error(
@@ -1802,7 +1848,7 @@ impl<'a> Model<'a> {
         }
         // Broadcasts element-wise over a range/array date argument.
         self.apply_number_unary(&args[0], cell, |serial| {
-            let date = from_excel_date(serial.floor() as i64).map_err(|_| Error::NUM)?;
+            let date = weekday_date(serial.floor() as i64).map_err(|_| Error::NUM)?;
             Ok(date.iso_week().week() as f64)
         })
     }
@@ -1827,7 +1873,7 @@ impl<'a> Model<'a> {
             Ok(c) => c.floor() as i64,
             Err(s) => return s,
         };
-        let mut date = match self.excel_date(start_serial, cell) {
+        let mut date = match self.weekday_timeline(start_serial, cell) {
             Ok(d) => d,
             Err(e) => return e,
         };
@@ -1879,7 +1925,7 @@ impl<'a> Model<'a> {
         let mut holiday_set = std::collections::HashSet::new();
 
         if let Some(arg) = arg_option {
-            self.collect_serial_numbers(arg, cell, |serial| match from_excel_date(serial) {
+            self.collect_serial_numbers(arg, cell, |serial| match weekday_date(serial) {
                 Ok(date) => {
                     holiday_set.insert(date);
                     Ok(())
@@ -1907,7 +1953,7 @@ impl<'a> Model<'a> {
             Ok(c) => c.floor() as i64,
             Err(s) => return s,
         };
-        let mut date = match self.excel_date(start_serial, cell) {
+        let mut date = match self.weekday_timeline(start_serial, cell) {
             Ok(d) => d,
             Err(e) => return e,
         };

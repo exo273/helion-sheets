@@ -144,7 +144,14 @@ fn test_numbers() {
         Ok(CellValue::String("50,12.549".to_string()))
     );
 
-    // Commas in all places
+    // Do not silently scale an ambiguous decimal by a million.
+    assert_eq!(model._get_text("A22"), "1,234567");
+    assert_eq!(
+        model.get_cell_value_by_ref("Sheet1!A22"),
+        Ok(CellValue::String("1,234567".to_string()))
+    );
+    model._set("A22", "1,234,567");
+    model.evaluate();
     assert_eq!(model._get_text("A22"), "1,234,567");
     assert_eq!(
         model.get_cell_value_by_ref("Sheet1!A22"),

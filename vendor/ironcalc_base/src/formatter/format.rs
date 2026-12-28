@@ -59,7 +59,63 @@ fn use_group_separator(use_thousands: bool, digit_index: i32, group_sizes: &str)
     false
 }
 
+/// Mixed fractions with a literal denominator or one to three optional digits.
+/// Prefer the smallest denominator on ties. Never change the stored value.
+fn mixed_fraction(value: f64, format: &str) -> Option<String> {
+    let (num, den) = format.strip_prefix("# ")?.split_once('/')?;
+    if !value.is_finite() || !(1..=3).contains(&num.len()) || !num.bytes().all(|b| b == b'?') {
+        return None;
+    }
+    let fraction = value.abs().fract();
+    let denominator = if (1..=3).contains(&den.len()) && den.bytes().all(|b| b == b'?') {
+        let mut best = 1;
+        let mut error = f64::INFINITY;
+        for d in 1..10_u32.pow(den.len() as u32) {
+            let candidate = (fraction * d as f64).round() / d as f64;
+            let delta = (candidate - fraction).abs();
+            if delta < error {
+                best = d;
+                error = delta;
+            }
+            if delta == 0.0 {
+                break;
+            }
+        }
+        best
+    } else if den.bytes().all(|b| b.is_ascii_digit()) {
+        den.parse::<u32>().ok().filter(|d| *d > 0)?
+    } else {
+        return None;
+    };
+    let numerator = (fraction * denominator as f64).round() as u32;
+    let whole = value.abs().floor();
+    let sign = if value < 0.0 { "-" } else { "" };
+    if numerator == denominator {
+        return Some(format!("{sign}{}", whole + 1.0));
+    }
+    if numerator == 0 {
+        return Some(if whole == 0.0 {
+            "0".into()
+        } else {
+            format!("{sign}{whole}")
+        });
+    }
+    let integer = if whole == 0.0 {
+        String::new()
+    } else {
+        whole.to_string()
+    };
+    Some(format!("{sign}{integer} {numerator}/{denominator}"))
+}
+
 pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Formatted {
+    if let Some(text) = mixed_fraction(value_original, format) {
+        return Formatted {
+            text,
+            color: None,
+            error: None,
+        };
+    }
     let mut parser = Parser::new(format);
     parser.parse();
     let parts = parser.parts;
@@ -174,7 +230,8 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
             let hours = (time_fract * 24.0).floor();
             let minutes = ((time_fract * 24.0 - hours) * 60.0).floor();
             let seconds = ((((time_fract * 24.0 - hours) * 60.0) - minutes) * 60.0).round();
-            let date = from_excel_date(value as i64).ok();
+            let serial = value.floor() as i64;
+            let date = from_excel_date(serial.max(1)).ok().filter(|_| serial >= 0);
             for token in tokens {
                 match token {
                     TextToken::Literal(c) => {
@@ -200,7 +257,11 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                     TextToken::Period => {}
                     TextToken::Day => match date {
                         Some(date) => {
-                            let day = date.day() as usize;
+                            let day = match serial {
+                                0 => 0,
+                                60 => 29,
+                                _ => date.day() as usize,
+                            };
                             text = format!("{text}{day}");
                         }
                         None => {
@@ -222,7 +283,11 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                                 }
                             }
                         };
-                        let day = date.day() as usize;
+                        let day = match serial {
+                            0 => 0,
+                            60 => 29,
+                            _ => date.day() as usize,
+                        };
                         text = format!("{text}{day:02}");
                     }
                     TextToken::DayNameShort => {
@@ -236,7 +301,11 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                                 }
                             }
                         };
-                        let mut day = date.weekday().number_from_monday() as usize;
+                        let mut day = if serial <= 60 {
+                            ((serial + 6) % 7) as usize
+                        } else {
+                            date.weekday().number_from_monday() as usize
+                        };
                         if day == 7 {
                             day = 0;
                         }
@@ -253,7 +322,11 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                                 }
                             }
                         };
-                        let mut day = date.weekday().number_from_monday() as usize;
+                        let mut day = if serial <= 60 {
+                            ((serial + 6) % 7) as usize
+                        } else {
+                            date.weekday().number_from_monday() as usize
+                        };
                         if day == 7 {
                             day = 0;
                         }
@@ -451,11 +524,24 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                     exponent_is_negative = false;
                 } else {
                     // TODO: Implement engineering formatting.
-                    let exponent = value_abs.log10().floor();
+                    let mut exponent = value_abs.log10().floor();
+                    let scale = 10.0_f64.powf(exponent);
+                    // Round the mantissa before rendering, including carry to the next power.
+                    let factor = 10.0_f64.powi(p.precision.min(14));
+                    let scaled = value_abs * factor;
+                    let mantissa = if scaled.is_finite() && scale > 0.0 {
+                        scaled / scale
+                    } else {
+                        value_abs / 10.0_f64.powf(exponent + 1.0) * (10.0 * factor)
+                    };
+                    value_abs = to_precision(mantissa, 15).round() / factor;
+                    if value_abs >= 10.0 {
+                        value_abs = 1.0;
+                        exponent += 1.0;
+                    }
+                    exponent_is_negative = exponent < 0.0;
                     exponent_part = format!("{}", exponent.abs()).chars().collect();
-                    value /= 10.0_f64.powf(exponent);
-                    value = to_precision(value, 15);
-                    value_abs = value.abs();
+                    value = value_abs.copysign(value);
                 }
             }
             let l_exp = exponent_part.len() as i32;
@@ -535,7 +621,7 @@ pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Form
                                     };
                                     let sep = if use_group_separator(
                                         p.use_thousands,
-                                        ln - digit_index,
+                                        digit_count - index,
                                         &group_sizes,
                                     ) {
                                         &group_separator
@@ -950,18 +1036,23 @@ fn parse_number(
         }
         position += 1;
     }
-    // Check the group separator is in multiples of three
-    for index in &group_separator_index {
-        if (chars.len() - index) % 3 != 0 {
-            return Err("Cannot parse number".to_string());
-        }
+    // Each thousands group must have exactly three digits. Checking only
+    // divisibility would accept repeated, trailing or skipped separators.
+    if group_separator_index
+        .iter()
+        .rev()
+        .enumerate()
+        .any(|(i, index)| chars.len() - index != (i + 1) * 3)
+        || group_separator_index.first().is_some_and(|n| *n > 3)
+    {
+        return Err("Cannot parse number".to_string());
     }
     let mut decimal_digits = 0;
     if position < len && characters[position] == decimal_separator {
         // numbers after the decimal point
         chars.push('.');
         position += 1;
-        let start_position = 0;
+        let start_position = position;
         while position < len {
             let x = characters[position];
             if x.is_ascii_digit() {

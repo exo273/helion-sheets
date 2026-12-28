@@ -133,9 +133,9 @@ fn test_year_booleans() {
 
     model.evaluate();
 
-    // We start counting from Dec 31, 1899 (serial 1)
-    assert_eq!(model._get_text("A1"), *"1899");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    // TRUE and FALSE map to serials 1 and 0 in January 1900.
+    assert_eq!(model._get_text("A1"), *"1900");
+    assert_eq!(model._get_text("A2"), *"1900");
 }
 
 #[test]
@@ -146,9 +146,9 @@ fn test_month_booleans() {
 
     model.evaluate();
 
-    // We start counting from Dec 31, 1899 (serial 1)
-    assert_eq!(model._get_text("A1"), *"12");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    // TRUE and FALSE map to serials 1 and 0 in January 1900.
+    assert_eq!(model._get_text("A1"), *"1");
+    assert_eq!(model._get_text("A2"), *"1");
 }
 
 #[test]
@@ -159,9 +159,9 @@ fn test_day_booleans() {
 
     model.evaluate();
 
-    // We start counting from Dec 31, 1899 (serial 1)
-    assert_eq!(model._get_text("A1"), *"31");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    // TRUE and FALSE map to serials 1 and 0 in January 1900.
+    assert_eq!(model._get_text("A1"), *"1");
+    assert_eq!(model._get_text("A2"), *"0");
 }
 
 #[test]
@@ -176,9 +176,9 @@ fn test_day_small_serial() {
     model.evaluate();
 
     assert_eq!(model._get_text("A1"), *"#NUM!");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    assert_eq!(model._get_text("A2"), *"0");
     // Excel thinks is Feb 29, 1900
-    assert_eq!(model._get_text("A3"), *"28");
+    assert_eq!(model._get_text("A3"), *"29");
 
     // From now on everyone agrees
     assert_eq!(model._get_text("A4"), *"1");
@@ -196,7 +196,7 @@ fn test_month_small_serial() {
     model.evaluate();
 
     assert_eq!(model._get_text("A1"), *"#NUM!");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    assert_eq!(model._get_text("A2"), *"1");
     // We agree with Excel here (We are both in Feb)
     assert_eq!(model._get_text("A3"), *"2");
 
@@ -216,7 +216,7 @@ fn test_year_small_serial() {
     model.evaluate();
 
     assert_eq!(model._get_text("A1"), *"#NUM!");
-    assert_eq!(model._get_text("A2"), *"#NUM!");
+    assert_eq!(model._get_text("A2"), *"1900");
 
     assert_eq!(model._get_text("A3"), *"1900");
 
@@ -227,38 +227,18 @@ fn test_year_small_serial() {
 #[test]
 fn test_date_early_dates() {
     let mut model = new_empty_model();
-    model._set("A1", "=DATE(1900, 1, 1)");
-    model._set("A2", "=DATE(1900, 2, 28)");
-    model._set("B2", "=DATE(1900, 2, 29)");
-    model._set("A3", "=DATE(1900, 3, 1)");
-
-    model.evaluate();
-
-    // This is 1 in Excel, we agree with Google Docs
-    assert_eq!(model._get_text("A1"), *"1/1/1900");
-    assert_eq!(
-        model.get_cell_value_by_ref("Sheet1!A1"),
-        Ok(CellValue::Number(2.0))
-    );
-
-    // 1900 was not a leap year, this is a bug in EXCEL
-    // This would be 60 in Excel
-    assert_eq!(model._get_text("A2"), *"2/28/1900");
-    assert_eq!(
-        model.get_cell_value_by_ref("Sheet1!A2"),
-        Ok(CellValue::Number(60.0))
-    );
-
-    // This does not agree with Excel, instead of mistakenly allowing
-    // for Feb 29, it will auto-wrap to the next day after Feb 28.
-    assert_eq!(model._get_text("B2"), *"3/1/1900");
-
-    // This agrees with Excel from he onward
-    assert_eq!(model._get_text("A3"), *"3/1/1900");
-    assert_eq!(
-        model.get_cell_value_by_ref("Sheet1!A3"),
-        Ok(CellValue::Number(61.0))
-    );
+    for (month, day, serial) in [(1, 1, 1), (2, 28, 59), (2, 29, 60), (3, 1, 61)] {
+        model._set("A1", &format!("=DATE(1900,{month},{day})"));
+        model._set("A2", &format!(r#"=DATEVALUE("{month}/{day}/1900")"#));
+        model.evaluate();
+        assert_eq!(model._get_text("A1"), format!("{month}/{day}/1900"));
+        for addr in ["Sheet1!A1", "Sheet1!A2"] {
+            assert_eq!(
+                model.get_cell_value_by_ref(addr),
+                Ok(CellValue::Number(serial as f64))
+            );
+        }
+    }
 }
 #[test]
 fn test_days_function() {
@@ -923,7 +903,7 @@ fn test_fn_weekday_weeknum_isoweeknum_day_zero() {
 fn test_fn_weekday_weeknum_isoweeknum_day_one() {
     let mut model = new_empty_model();
 
-    // Date serial 1 is 31 Dec 1899 in IronCalc (a Sunday in week 53 of 1899)
+    // Excel counts serial 1 as Sunday in the first non-ISO week of 1900.
     model._set("A1", "=WEEKDAY(1)");
     model._set("A2", "=WEEKDAY(1, 2)");
     model._set("A3", "=WEEKNUM(1)");
@@ -935,8 +915,8 @@ fn test_fn_weekday_weeknum_isoweeknum_day_one() {
 
     assert_eq!(model._get_text("A1"), *"1");
     assert_eq!(model._get_text("A2"), *"7");
-    assert_eq!(model._get_text("A3"), *"53");
-    assert_eq!(model._get_text("A4"), *"53");
+    assert_eq!(model._get_text("A3"), *"1");
+    assert_eq!(model._get_text("A4"), *"1");
     assert_eq!(model._get_text("A5"), *"52");
     assert_eq!(model._get_text("A6"), *"52");
 }

@@ -14,12 +14,11 @@ use crate::{
 use super::common::broadcast_text;
 use crate::number_format::parse_finite_number;
 
-fn format_thousands(n: u64) -> String {
-    let s = n.to_string();
+fn format_thousands(s: &str, group: &str) -> String {
     let mut result = String::with_capacity(s.len() + s.len() / 3);
     for (i, c) in s.chars().rev().enumerate() {
         if i > 0 && i % 3 == 0 {
-            result.push(',');
+            result.push_str(group);
         }
         result.push(c);
     }
@@ -28,41 +27,47 @@ fn format_thousands(n: u64) -> String {
 
 /// Formats a non-negative f64 with the given decimal places and optional thousands separator.
 /// Returns the formatted string without sign.
-fn format_abs(abs_value: f64, decimals: i32, use_thousands: bool) -> String {
-    if decimals >= 0 {
-        let factor = 10f64.powi(decimals);
-        let rounded = (abs_value * factor).round() / factor;
-        let int_part = rounded.floor() as u64;
-        let int_str = if use_thousands {
-            format_thousands(int_part)
-        } else {
-            int_part.to_string()
-        };
-        if decimals == 0 {
-            int_str
-        } else {
-            let frac = rounded - rounded.floor();
-            let frac_digits = (frac * factor).round() as u64;
-            format!(
-                "{}.{:0>width$}",
-                int_str,
-                frac_digits,
-                width = decimals as usize
-            )
-        }
-    } else {
-        // Negative decimals: round to 10^(-decimals) places
-        let factor = 10f64.powi(-decimals);
-        let rounded = ((abs_value / factor).round() * factor) as u64;
-        if use_thousands {
-            format_thousands(rounded)
-        } else {
-            rounded.to_string()
-        }
-    }
-}
-
 impl<'a> Model<'a> {
+    fn format_abs(
+        &self,
+        value: f64,
+        decimals: i32,
+        thousands: bool,
+        cell: CellReferenceIndex,
+    ) -> Result<String, CalcResult> {
+        if !(-308..=127).contains(&decimals) {
+            return Err(CalcResult::new_error(
+                Error::NUM,
+                cell,
+                "Decimal places out of range".into(),
+            ));
+        }
+        let factor = 10f64.powi(decimals.abs());
+        let rounded = if decimals < 0 {
+            (value / factor).round() * factor
+        } else if (value * factor).is_finite() {
+            (value * factor).round() / factor
+        } else {
+            value
+        };
+        if !rounded.is_finite() {
+            return Err(CalcResult::new_error(Error::NUM, cell, "Overflow".into()));
+        }
+        let digits = format!("{:.*}", decimals.max(0) as usize, rounded);
+        let (integer, fraction) = digits.split_once('.').unwrap_or((&digits, ""));
+        let symbols = &self.text_number_locale().numbers.symbols;
+        let mut out = if thousands {
+            format_thousands(integer, &symbols.group)
+        } else {
+            integer.to_string()
+        };
+        if !fraction.is_empty() {
+            out.push_str(&symbols.decimal);
+            out.push_str(fraction);
+        }
+        Ok(out)
+    }
+
     /// DOLLAR(number, [decimals]) — Formats a number as a dollar currency string.
     /// Negative numbers use parentheses: ($1,234.57)
     pub(crate) fn fn_dollar(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -70,19 +75,9 @@ impl<'a> Model<'a> {
             return CalcResult::new_args_number_error(cell);
         }
         let input = self.evaluate_node_in_context(&args[0], cell);
-        // DOLLAR emits "$1.00" even in a comma-decimal UI. Accept its
-        // own output when the selected region cannot parse that currency.
         let value = if let CalcResult::String(ref text) = input {
             use crate::formatter::format::parse_formatted_number;
-            let currency = ["$", "€"];
-            let parsed = parse_formatted_number(text, &currency, self.text_number_locale())
-                .or_else(|err| {
-                    if text.trim_start().starts_with('$') {
-                        parse_formatted_number(text, &currency, crate::locale::get_default_locale())
-                    } else {
-                        Err(err)
-                    }
-                });
+            let parsed = parse_formatted_number(text, &["$", "€"], self.text_number_locale());
             match parsed {
                 Ok((v, _)) => v,
                 Err(_) => match self.cast_to_number(input, cell) {
@@ -104,7 +99,10 @@ impl<'a> Model<'a> {
         } else {
             2
         };
-        let formatted = format_abs(value.abs(), decimals, true);
+        let formatted = match self.format_abs(value.abs(), decimals, true, cell) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
         let result = if value < 0.0 {
             format!("(${})", formatted)
         } else {
@@ -139,7 +137,10 @@ impl<'a> Model<'a> {
             false
         };
         let use_thousands = !no_commas;
-        let formatted = format_abs(value.abs(), decimals, use_thousands);
+        let formatted = match self.format_abs(value.abs(), decimals, use_thousands, cell) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
         let result = if value < 0.0 {
             format!("-{}", formatted)
         } else {
@@ -158,28 +159,37 @@ impl<'a> Model<'a> {
             Ok(s) => s,
             Err(e) => return e,
         };
-        let decimal_sep = if args.len() >= 2 {
-            match self.get_string(&args[1], cell) {
-                Ok(s) => s,
-                Err(e) => return e,
+        let symbols = &self.text_number_locale().numbers.symbols;
+        let mut separators = [symbols.decimal.clone(), symbols.group.clone()];
+        for (separator, arg) in separators.iter_mut().zip(args.iter().skip(1)) {
+            if !matches!(arg, Node::EmptyArgKind) {
+                *separator = match self.get_string(arg, cell) {
+                    Ok(v) => v.chars().take(1).collect(),
+                    Err(e) => return e,
+                };
             }
-        } else {
-            ".".to_string()
-        };
-        let group_sep = if args.len() == 3 {
-            match self.get_string(&args[2], cell) {
-                Ok(s) => s,
-                Err(e) => return e,
-            }
-        } else {
-            ",".to_string()
-        };
-
+        }
+        let [decimal_sep, group_sep] = separators;
         if decimal_sep.is_empty() || decimal_sep == group_sep {
             return CalcResult::new_error(Error::VALUE, cell, "Invalid separators".to_string());
         }
-
-        let trimmed = text.trim();
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let trimmed = compact.as_str();
+        if trimmed.is_empty() {
+            return CalcResult::Number(0.0);
+        }
+        if (!group_sep.is_empty()
+            && trimmed
+                .split_once(&decimal_sep)
+                .is_some_and(|(_, frac)| frac.contains(&group_sep)))
+            || (decimal_sep != "." && group_sep != "." && trimmed.contains('.'))
+        {
+            return CalcResult::new_error(
+                Error::VALUE,
+                cell,
+                "Invalid separator position".to_string(),
+            );
+        }
 
         // Handle percentage suffix
         let (trimmed, pct_count) = {

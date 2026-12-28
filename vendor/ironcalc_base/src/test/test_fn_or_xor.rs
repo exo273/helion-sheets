@@ -122,8 +122,10 @@ fn fn_or_xor() {
 
         assert_eq!(model._get_text("A1"), *"#VALUE!");
         assert_eq!(model._get_text("A2"), *"#VALUE!");
-        assert_eq!(model._get_text("A3"), *"TRUE");
-        assert_eq!(model._get_text("A4"), *"FALSE");
+        // A direct empty string cannot be coerced to a logical value.
+        // Text inside a range is ignored (A18 and A19 below).
+        assert_eq!(model._get_text("A3"), *"#VALUE!");
+        assert_eq!(model._get_text("A4"), *"#VALUE!");
 
         assert_eq!(model._get_text("A5"), *"TRUE");
         assert_eq!(model._get_text("A6"), *"FALSE");
@@ -213,7 +215,6 @@ fn fn_and_arrays() {
 }
 
 #[test]
-#[ignore = "not yet implemented"]
 fn spill_behaviour() {
     let mut model = new_empty_model();
 

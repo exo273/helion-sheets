@@ -157,3 +157,28 @@ mod test_trigonometric_reciprocals;
 mod test_types;
 mod text_functions;
 mod user_model;
+
+// The dispatcher can be reached on both the normal and error paths. Report
+// them separately. This is execution coverage, not proof of Excel equivalence.
+pub(crate) fn trace_function(kind: &crate::Function, result: &crate::calc_result::CalcResult) {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+    use std::sync::OnceLock;
+    static TRACE: OnceLock<bool> = OnceLock::new();
+    if !*TRACE.get_or_init(|| std::env::var_os("SHEETS_TRACE_FUNCTIONS").is_some()) {
+        return;
+    }
+    thread_local! {
+        static SEEN: RefCell<BTreeSet<(String,bool)>> = const { RefCell::new(BTreeSet::new()) };
+    }
+    let name = kind.to_localized_name(crate::language::get_default_language());
+    let error = result.is_error();
+    if SEEN.with(|seen| seen.borrow_mut().insert((name.clone(), error))) {
+        eprintln!(
+            "EXEC {} {name} {}",
+            if error { "error" } else { "value" },
+            std::thread::current().name().unwrap_or("-")
+        );
+    }
+}
+mod test_helion_coverage;

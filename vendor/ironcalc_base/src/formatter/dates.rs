@@ -12,7 +12,8 @@ pub const DATE_OUT_OF_RANGE_MESSAGE: &str = "Out of range parameters for date";
 
 #[inline]
 fn convert_to_serial_number(date: NaiveDate) -> i32 {
-    date.num_days_from_ce() - EXCEL_DATE_BASE
+    let serial = date.num_days_from_ce() - EXCEL_DATE_BASE;
+    serial - i32::from((2..=60).contains(&serial))
 }
 
 fn is_date_within_range(date: NaiveDate) -> bool {
@@ -33,10 +34,15 @@ pub fn from_excel_date(days: i64) -> Result<NaiveDate, String> {
     };
     #[allow(clippy::expect_used)]
     let dt = NaiveDate::from_ymd_opt(1900, 1, 1).expect("problem with chrono::NaiveDate");
-    Ok(dt + Duration::days(days - 2))
+    // Chrono cannot represent the fictitious leap day. Use February 28
+    // as its month/year carrier and render the day separately.
+    Ok(dt + Duration::days(if days < 60 { days - 1 } else { days - 2 }))
 }
 
 pub fn date_to_serial_number(day: u32, month: u32, year: i32) -> Result<i32, String> {
+    if (year, month, day) == (1900, 2, 29) {
+        return Ok(60);
+    }
     match NaiveDate::from_ymd_opt(year, month, day) {
         Some(native_date) => Ok(convert_to_serial_number(native_date)),
         None => Err(DATE_OUT_OF_RANGE_MESSAGE.to_string()),
