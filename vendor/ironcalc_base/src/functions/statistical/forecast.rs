@@ -689,7 +689,16 @@ fn fit(y: &[f64], period: usize) -> Fit {
                 // Normalize each relative residual by the observations in its own phase.
                 let count = (y.len() - i % lag).div_ceil(lag);
                 let adjust = if regression && !partial && period > 0 && count > 1 {
-                    count as f64 / (count - 1) as f64
+                    if y.len() % lag == 0 {
+                        count as f64 / (count - 1) as f64
+                    } else {
+                        // Unequal phase sizes give end points extra slope leverage.
+                        // Use the diagonal of the within-phase regression hat matrix.
+                        let center = (i % lag) as f64 + ((count - 1) * lag) as f64 * 0.5;
+                        (1. - 1. / count as f64 - (i as f64 - center).powi(2) / scatter)
+                            .max(1. / y.len() as f64)
+                            .recip()
+                    }
                 } else {
                     1.
                 };
@@ -769,7 +778,9 @@ fn fit(y: &[f64], period: usize) -> Fit {
     if period > 0 && y.len() >= 3 * period && best.phase_scatter.is_some() {
         let early = simulate(best.coeffs, true, true);
         let weight = period as f64 / y.len() as f64;
-        best.level += weight * (early.level - best.level);
+        // Only cycles after the initial one supply independent level updates.
+        // Phase and slope estimates still use the entire series.
+        best.level += weight / (1. - weight) * (early.level - best.level);
         best.trend += weight * (early.trend - best.trend);
         for (v, w) in best.season.iter_mut().zip(early.season) {
             *v += weight * (w - *v);
