@@ -102,7 +102,7 @@ fn source_table_reuse_and_fixed_opt_out() {
             serialize(&m, sheet, &p, &mut out)
                 .unwrap()
                 .cache
-                .contains(r#"worksheetSource name="HelionData1""#)
+                .contains(r#"worksheetSource name="HelionData1" sheet="Pedidos""#)
         );
     }
     assert_eq!(out.tables.len(), 1);

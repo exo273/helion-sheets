@@ -188,6 +188,7 @@ struct Field {
     hidden: BTreeSet<usize>,
     items: String,
     kinds: BTreeSet<char>,
+    numeric: Option<(f64, f64, bool)>,
 }
 impl Field {
     fn add(&mut self, key: String, label: &str, hidden: bool) -> usize {
@@ -198,6 +199,13 @@ impl Field {
         let kind = key.chars().next().unwrap();
         self.kinds.insert(kind);
         let v = &key[1..];
+        if kind == 'n'
+            && let Ok(n) = v.parse::<f64>()
+            && n.is_finite()
+        {
+            let (lo, hi, integers) = self.numeric.unwrap_or((n, n, true));
+            self.numeric = Some((lo.min(n), hi.max(n), integers && n.fract() == 0.));
+        }
         self.items += &match kind {
             'm' => "<m/>".into(),
             'b' => format!(r#"<b v="{}"/>"#, u8::from(v == "true")),
@@ -213,9 +221,18 @@ impl Field {
     fn cache(&self, name: &str) -> String {
         let has = |k| u8::from(self.kinds.contains(&k));
         let blank = has('m');
+        let numeric = self
+            .numeric
+            .map(|(lo, hi, integers)| {
+                format!(
+                    r#" containsInteger="{}" minValue="{lo}" maxValue="{hi}""#,
+                    u8::from(integers)
+                )
+            })
+            .unwrap_or_default();
         let mixed = u8::from(self.kinds.len() > 1 + blank as usize);
         format!(
-            r#"<cacheField name="{}"><sharedItems count="{}" containsBlank="{blank}" containsString="{}" containsNumber="{}" containsMixedTypes="{mixed}" containsSemiMixedTypes="{}">{}</sharedItems></cacheField>"#,
+            r#"<cacheField name="{}"><sharedItems count="{}" containsBlank="{blank}" containsString="{}" containsNumber="{}"{numeric} containsMixedTypes="{mixed}" containsSemiMixedTypes="{}">{}</sharedItems></cacheField>"#,
             xml(name),
             self.indices.len(),
             has('s'),
@@ -224,6 +241,26 @@ impl Field {
             self.items
         )
     }
+}
+#[test]
+fn shared_item_bounds_are_numeric() {
+    let mut field = Field::default();
+    field.add("m".into(), "", false);
+    assert!(!field.cache("X").contains("minValue"));
+    for value in ["10", "2", "-3"] {
+        field.add(format!("n{value}"), value, false);
+    }
+    assert!(
+        field
+            .cache("X")
+            .contains(r#"containsInteger="1" minValue="-3" maxValue="10""#)
+    );
+    field.add("n-3.5".into(), "-3,5", false);
+    assert!(
+        field
+            .cache("X")
+            .contains(r#"containsInteger="0" minValue="-3.5" maxValue="10""#)
+    );
 }
 struct Export {
     table: String,
@@ -303,7 +340,7 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
         addr(b.bottom, left + physical - 1)
     );
     let mut cache = format!(
-        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" refreshOnLoad="1" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet">{origin}</cacheSource><cacheFields count="{count}">"#,
+        r#"<pivotCacheDefinition xmlns="{NS}" xmlns:r="{REL}" r:id="records" recordCount="{}" saveData="1" refreshOnLoad="0" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3"><cacheSource type="worksheet">{origin}</cacheSource><cacheFields count="{count}">"#,
         b.bottom - b.top,
     );
     let mut records = format!(
@@ -663,12 +700,20 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
     table += &time::filters(p, &timelines);
     table += "</pivotTableDefinition>";
     if let Some((name, _)) = parts.dynamic_sources.get(&sheet).filter(|_| project) {
-        cache = cache.replacen(&origin, &format!(r#"<worksheetSource name="{name}"/>"#), 1);
+        cache = cache.replacen(
+            &origin,
+            &format!(r#"<worksheetSource name="{name}" sheet="{sheet}"/>"#),
+            1,
+        );
     } else if !project
         && !p.fixed_range
         && let Some(name) = source::register(m, source, b, parts)
     {
-        cache = cache.replacen(&origin, &format!(r#"<worksheetSource name="{name}"/>"#), 1);
+        cache = cache.replacen(
+            &origin,
+            &format!(r#"<worksheetSource name="{name}" sheet="{sheet}"/>"#),
+            1,
+        );
     }
     Some(Export {
         table,

@@ -756,11 +756,50 @@ fn linked_excel_timelines() {
     if let Some(path) = std::env::var_os("SHEETS_LINKED_TIME") {
         std::fs::write(path, &bytes).unwrap();
     }
+    // Compare table and direct-range refresh with the same three reports.
+    for sheet in [1, second, third] {
+        m.settings_mut(sheet).pivot.as_mut().unwrap().fixed_range = true;
+    }
+    let fixed = encode(&m).unwrap();
+    if let Some(path) = std::env::var_os("SHEETS_LINKED_FIXED") {
+        std::fs::write(path, &fixed).unwrap();
+    }
+    for (data, source) in [
+        (bytes, r#"name="HelionData1" sheet="Pedidos""#),
+        (fixed, r#"ref="A1:G9" sheet="Pedidos""#),
+    ] {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&data)).unwrap();
+        let mut count = 0;
+        for i in 0..zip.len() {
+            use std::io::Read;
+            let mut file = zip.by_index(i).unwrap();
+            if !file
+                .name()
+                .unwrap()
+                .starts_with("xl/pivotCache/pivotCacheDefinition")
+                || !file.name().unwrap().ends_with(".xml")
+            {
+                continue;
+            }
+            let mut xml = String::new();
+            file.read_to_string(&mut xml).unwrap();
+            assert!(xml.contains(&format!("<worksheetSource {source}/>")));
+            assert!(xml.contains(r#"saveData="1" refreshOnLoad="0""#));
+            count += 1;
+        }
+        assert_eq!(count, 2);
+        drop(zip);
+        verify_linked_reports(data, second, third, &ids);
+    }
+}
+
+#[cfg(test)]
+fn verify_linked_reports(bytes: Vec<u8>, second: u32, third: u32, ids: &BTreeSet<u32>) {
     let mut copy = decode(&super::tests::native_only(bytes)).unwrap();
     for s in [1, second] {
         let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
         assert_eq!(p.time_panels.get(&1), Some(&((410, 70), 4)));
-        assert_eq!(p.connections.get(&1), Some(&ids));
+        assert_eq!(p.connections.get(&1), Some(ids));
         assert_eq!(p.timeline[&1].mode, 4);
     }
     let mut p = copy.settings(1).unwrap().pivot.clone().unwrap();
