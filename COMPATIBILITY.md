@@ -1,10 +1,10 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC22
+# Compatibilidad de Excel en Helion Sheets 1.0 RC23
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
 
-## RC22 · Importación y exportación de tablas dinámicas
+## RC23 · Importación y exportación de tablas dinámicas
 
 El lector sigue las [relaciones de las tablas dinámicas de Excel](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-pivottables) hacia la definición de la caché y el rango o la tabla local de origen. Conserva la cuadrícula original al abrir. **Datos → Actualizar resumen** recalcula desde los datos actuales. La opción **Conservar filtros de Excel** mantiene las exclusiones por elemento importadas. Una actualización puede cambiar el orden y los estilos.
 
@@ -32,38 +32,42 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 - **Escala de tiempo**. Se pueden fijar seis escalas flotantes por informe. Cada una conserva su posición al guardar. Una escala sin selección activa muestra todos los registros. El intervalo incluye ambos extremos y acepta años, trimestres, meses, días y horas. Las barras cuentan registros del origen. La vista previa combina los filtros activos. Se omiten los valores sin fecha mientras haya un intervalo aplicado. Si faltan 4.096 períodos o más se muestran solo los períodos con datos y los límites seleccionados. Una fecha nueva dentro de los límites entra en el resumen aunque ese período estuviera vacío. Se puede compartir la selección mediante las conexiones del campo de fecha. En XLSX, un origen directo con fechas numéricas formateadas en todas las filas permite generar una [escala nativa x15](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/0d578770-103b-4d74-8920-6636997b6424) por informe y campo. Se escribe el control flotante, la caché y un filtro de intervalo cuyo extremo superior es el inicio del siguiente período. La lectura recupera la selección incluso sin los metadatos propios. Los informes con la misma caché física, intervalo y conexiones recíprocas comparten una caché de escala x15. Las vistas de cada hoja hacen referencia a ella. Si las definiciones de caché son incompatibles, se generan controles independientes. La prueba de relectura elimina los metadatos privados y modifica la selección de dos informes manteniendo intacto el tercero. Para horas, texto, vacíos o proyecciones se conserva el filtro de elementos y el intervalo editable en Sheets. Para filtrar días dentro de un mes proyectado se agrega un campo auxiliar con el detalle necesario.
 - **Filas nuevas**. La ampliación está activada por defecto. Se detectan ediciones y pegados contiguos dentro de las columnas originales, con un límite de 250.000 celdas. Antes de escribir se comprueba el espacio de los resúmenes. Si alguno se solapa, se conserva la edición del origen y se avisa del bloqueo. Después de despejar la zona se puede ampliar manualmente. Deshacer revierte juntos el pegado y la actualización de los informes. Mantén el mismo ajuste de ampliación en los informes conectados para que sigan compartiendo el rango.
 - **Ampliación en Excel**. La caché apunta por nombre a una [tabla de Excel](https://support.microsoft.com/en-us/excel/overview-of-pivottables-and-pivotcharts) cuando el origen directo tiene encabezados de texto únicos y válidos. Los informes de idéntico origen reutilizan la misma tabla. Los rangos fijos, las celdas combinadas y las superposiciones incompatibles se mantienen como rangos. En Excel escribe justo debajo o inserta una fila de tabla si la expansión está desactivada. Pulsa **Datos → Actualizar todo** para recalcular los informes.
-- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en ocho libros con escalas compartidas, fechas y gráfico, medida calculada, paneles independientes, panel compartido, fechas mixtas, intervalo mensual y selección de días dentro de un mes. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
+- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en nueve libros con escalas compartidas, fechas y gráfico, medida calculada, paneles independientes, panel compartido, fechas mixtas, intervalo mensual, selección de días dentro de un mes y origen ampliado a 611 registros. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
 - **Prueba combinada**. El ejemplo de ocho pedidos se filtró a cinco. El importe dividido por la cantidad devolvió 103 para Centro y 726/13 para Norte. Tras reabrir y quitar los filtros, el gráfico pasó de dos a tres puntos y su serie cambió de la columna G a la I. El lector independiente reconoció el gráfico, los ocho registros y la fórmula. No se ejecutó Excel de escritorio.
 
 ### Prueba pendiente en Excel de escritorio
 
-1. Abrir una copia de `Helion-Sheets-RC22-Compartido.xlsx`. Verificar que no se pide reparar el libro y que Estado está conectado a Resumen 1 y Resumen 2. Resumen 3 debe permanecer independiente con un total de 3.260.
+1. Abrir una copia de `Helion-Sheets-RC23-Compartido.xlsx`. Verificar que no se pide reparar el libro y que Estado está conectado a Resumen 1 y Resumen 2. Resumen 3 debe permanecer independiente con un total de 3.260.
 2. Con Enviado seleccionado, ambos totales deben ser 892. Ejecutar **Datos → Actualizar todo** y comprobar que se mantiene el filtro en ambos informes.
 3. Quitar el filtro y comprobar 3.260 en ambas hojas. Seleccionar de nuevo Enviado, guardar, cerrar y volver a abrir. Verificar los vínculos y el total de 892.
-4. En otra copia de `Helion-Sheets-RC22-Ejemplo.xlsx`, mover la última fecha a julio de 2026, actualizar y comprobar que aparecen 2026 T3 y 540 en la tabla y el gráfico. Registrar versión de Excel, avisos y resultados.
-5. En `Helion-Sheets-RC22-Horas.xlsx`, cambiar Pedidos!A5 por la fecha y hora del 1 de julio de 2026 a las 09:45. Recalcular y actualizar todo. Verificar que aparece el grupo `2026-07-01 09:00`, que sigue habiendo un registro en blanco y que Pendiente continúa separado.
+4. En otra copia de `Helion-Sheets-RC23-Ejemplo.xlsx`, mover la última fecha a julio de 2026, actualizar y comprobar que aparecen 2026 T3 y 540 en la tabla y el gráfico. Registrar versión de Excel, avisos y resultados.
+5. En `Helion-Sheets-RC23-Horas.xlsx`, cambiar Pedidos!A5 por la fecha y hora del 1 de julio de 2026 a las 09:45. Recalcular y actualizar todo. Verificar que aparece el grupo `2026-07-01 09:00`, que sigue habiendo un registro en blanco y que Pendiente continúa separado.
 
-6. En `Helion-Sheets-RC22-Tiempo.xlsx`, comprobar que la caché de Pedidos cubre A1:G11 y que el filtro de febrero a abril de 2026 incluye seis registros por un total de 2.204. Mover la escala a marzo y verificar un importe de 50. Volver a febrero–abril, añadir una fila en Pedidos con fecha 15 de marzo de 2026 e importe 25 y otra del 1 de mayo con importe 80. Tras actualizar todo se esperan siete registros por 2.229 y una tabla de origen A1:G13. El arrastre y la actualización en Excel de escritorio siguen pendientes.
+6. En `Helion-Sheets-RC23-Tiempo.xlsx`, comprobar que la caché de Pedidos cubre A1:G11 y que el filtro de febrero a abril de 2026 incluye seis registros por un total de 2.204. Mover la escala a marzo y verificar un importe de 50. Volver a febrero–abril, añadir una fila en Pedidos con fecha 15 de marzo de 2026 e importe 25 y otra del 1 de mayo con importe 80. Tras actualizar todo se esperan siete registros por 2.229 y una tabla de origen A1:G13. El arrastre y la actualización en Excel de escritorio siguen pendientes.
 
-7. En `Helion-Sheets-RC22-Conexiones.xlsx`, elegir febrero en la escala de Resumen 1. Los dos primeros informes deberían pasar de cinco pedidos a dos, con un total de 810 cada uno. Resumen 3 debe conservar cinco pedidos por 2.154. Guardar y volver a abrir para comprobar las conexiones.
+7. En `Helion-Sheets-RC23-Conexiones.xlsx`, elegir febrero en la escala de Resumen 1. Los dos primeros informes deberían pasar de cinco pedidos a dos, con un total de 810 cada uno. Resumen 3 debe conservar cinco pedidos por 2.154. Guardar y volver a abrir para comprobar las conexiones.
 
-## RC22 · Comparación ETS
+8. En una copia de `Helion-Sheets-RC23-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
+
+La actualización en Excel para la Web queda pendiente. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
+
+## RC23 · Comparación ETS
 
 Se usaron cinco libros que identifican Microsoft Excel como aplicación de origen. Se compararon 96 celdas con resultados guardados, incluidas fórmulas compartidas. No se ejecutó Excel en vivo. Son pruebas de compatibilidad en una muestra utilizada para ajustar el motor. Hay series repetidas y los resultados no miden el acierto frente a ventas futuras.
 
 | Cálculo | Celdas | Coincidencias estrictas | Diferencia porcentual absoluta media | Máxima |
 |---|---:|---:|---:|---:|
-| PRONOSTICO.ETS | 33 | 0 | 0,78 % | 3,35 % |
+| PRONOSTICO.ETS | 33 | 0 | 0,69 % | 3,35 % |
 | Intervalos CONFINT | 8 | 0 | 0,97 % | 3,08 % |
-| Límites calculados con otras operaciones | 30 | 0 | 1,96 % | 8,38 % |
+| Límites calculados con otras operaciones | 30 | 0 | 1,93 % | 7,69 % |
 | Período estacional | 2 | 2 | 0 % | 0 % |
 | Estadísticos y coeficientes STAT | 23 | 11 | 1,68 % | 7,69 % |
 
-La diferencia media bajó del 0,8110 % en RC21 al 0,7759 % en RC22 y la máxima pasó del 3,6649 % al 3,3458 %. Mejoraron dos pronósticos de Forecast-Call-Volume.xlsx (F15 y F18). Los otros 31 y las demás métricas se mantuvieron. Se repitió la comparación tras guardar y reabrir.
+La diferencia media bajó del 0,7759 % en RC22 al 0,6925 % en RC23. La máxima se mantuvo en 3,3458 %. De los 33 pronósticos, 10 mejoraron, 5 empeoraron y 18 quedaron iguales a la precisión registrada. Se repitió la comparación tras guardar y reabrir.
 
 En series sin estacionalidad de cuatro observaciones, si la pendiente robusta reduce ambos errores del ajuste, se promedia con la de mínimos cuadrados. Entre el segundo y el tercer ciclo, para regresiones sin ventanas, se combina la pendiente ajustada con la variación entre los dos ciclos completos.
 
-Tras tres ciclos completos, el peso inicial p/n se atenúa cuando la señal estacional domina el error residual, con p observaciones por período y n en total. La tendencia y las fases usan ese peso w y el nivel usa w/(1−w). Antes del tercer ciclo, la corrección de la pendiente entre ciclos completos se pondera por la concordancia con la regresión por fases. La concordancia usa el cociente entre las medias geométrica y aritmética de las magnitudes. Cuando las pendientes tienen signos opuestos se conserva la regresión. El ajuste del nivel preserva la tendencia en el centro de la muestra. El cálculo de los intervalos conserva el método de RC17.
+Tras tres ciclos completos, el peso inicial p/n se atenúa cuando la señal estacional domina el error residual, con p observaciones por período y n en total. La tendencia y las fases usan ese peso w y el nivel usa min(1, w/(1−w−1/n)) para descontar un grado de libertad por la tendencia. Antes del tercer ciclo, la corrección de la pendiente entre ciclos completos se pondera por la concordancia con la regresión por fases. La concordancia usa el cociente entre las medias geométrica y aritmética de las magnitudes. Cuando las pendientes tienen signos opuestos se conserva la regresión. El ajuste del nivel preserva la tendencia en el centro de la muestra. El cálculo de los intervalos conserva el método de RC17.
 
 Para períodos de al menos cuatro observaciones, con dos ciclos completos y más de la mitad del tercero, se usa una media móvil de un período para estimar el perfil estacional hasta el último ciclo completo. El intervalo de esta variante usa el error de las innovaciones sin la corrección por grados de libertad del ajuste por fases.
 
@@ -86,7 +90,7 @@ Para comparar otros libros, omitir SHEETS_ETS_REFERENCE. El modo ETS imprime los
 - **Pronósticos.** El ajuste compara la inicialización del primer ciclo con una regresión por fases sobre ciclos completos. La detección compara ciclos sin tendencia, penaliza los períodos largos y muestrea las series extensas. Las pruebas incluyen una serie con ruido y período seis, horizontes distintos, celdas vacías y meses irregulares. Se mantiene el aviso de estimación en el inspector. Véanse [PRONOSTICO.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function) y [estadísticas de ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function).
 - **Datos faltantes.** La opción cero completa con ceros. La opción predeterminada interpola los huecos interiores y usa el dato más cercano en los extremos vacíos. Una serie con más del 30 % de huecos devuelve error.
 
-## Cobertura de ejecución en RC22
+## Cobertura de ejecución en RC23
 
 El motor ejecutó 2.788 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 

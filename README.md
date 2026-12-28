@@ -7,7 +7,7 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC22
+## Helion Sheets 1.0 RC23
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
@@ -15,10 +15,10 @@ El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálcul
 - **Origen ampliable.** Al escribir o pegar registros inmediatamente debajo del origen, Sheets amplía el rango y actualiza los informes y gráficos vinculados. Una fila vacía separa el bloque del siguiente. En **Datos → Tabla dinámica** puedes desmarcar **Incluir filas nuevas** para mantener un rango fijo. En XLSX, los orígenes directos compatibles se guardan como tablas con nombre. En Excel agrega las filas al final de la tabla y pulsa **Datos → Actualizar todo**. Con fechas mixtas, las fórmulas de la hoja auxiliar se amplían con la tabla en Excel con matrices dinámicas. Recalcula antes de actualizar los informes. Consulta los [límites de ampliación](COMPATIBILITY.md).
 - **Segmentaciones compartidas.** Crea varias tablas dinámicas en hojas distintas con el mismo rango de origen. En **Datos → Segmentación**, elige el campo, abre **Conexiones de informe**, marca las tablas que deben responder a la selección y pulsa **Aplicar** o **Fijar en la hoja**. El filtro y Deshacer afectan a todo el grupo. Puedes mover el panel desde su título.
 - **Fechas.** Puedes agrupar por año, trimestre, mes, día u hora. Si la columna mezcla fechas y texto, elige el intervalo explícitamente. Los valores sin fecha conservan su nombre y los vacíos aparecen como **(En blanco)**. Para conservar estas categorías en XLSX, Sheets genera una hoja oculta con fórmulas vinculadas al rango original. Consulta los [límites al actualizar en Excel](COMPATIBILITY.md).
-- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Ocho libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
+- **Gráficos dinámicos.** Al guardar una tabla compatible en XLSX, el gráfico incluye el vínculo PivotChart nativo. Nueve libros de ejemplo pasaron la validación del SDK Open XML de Microsoft. La actualización en Excel de escritorio sigue pendiente de verificación.
 - **Análisis interactivo.** Crea campos calculados, combina segmentaciones y vincula gráficos a una medida de la tabla dinámica.
 - **Tablas de Excel.** Sheets importa resúmenes con hasta cuatro niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Al guardar, Sheets reconstruye la tabla dinámica y su caché en formato XLSX nativo.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 0,78 % y máxima del 3,35 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 0,69 % y máxima del 3,35 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
