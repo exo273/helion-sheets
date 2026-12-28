@@ -213,6 +213,9 @@ fn mixed_hours_and_blanks() {
         );
     }
     let large = resize_mixed(&data, 600);
+    if let Some(path) = std::env::var_os("SHEETS_EXPANDED_SAMPLE") {
+        std::fs::write(path, &large).unwrap();
+    }
     for bytes in [&large, &super::tests::native_only(large.clone())] {
         let book = decode(bytes).unwrap();
         let spec = book.settings(sheet).unwrap().pivot.as_ref().unwrap();
@@ -326,7 +329,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC22-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC23-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();
@@ -395,9 +398,8 @@ fn resize_mixed(data: &[u8], extra: i32) -> Vec<u8> {
         }
         let mut xml = String::new();
         f.read_to_string(&mut xml).unwrap();
-        if path.starts_with("xl/tables") {
-            xml = xml.replace("A1:G9", &format!("A1:G{}", 12 + extra));
-        } else {
+        xml = xml.replace("A1:G9", &format!("A1:G{}", 12 + extra));
+        if path.starts_with("xl/worksheets") {
             let rows = r#"<row r="10"><c r="A10" t="inlineStr"><is><t>2026-07-01T09:45</t></is></c><c r="F10"><v>10</v></c></row><row r="11"><c r="A11" t="inlineStr"><is><t>Pendiente</t></is></c><c r="F11"><v>20</v></c></row><row r="12"><c r="F12"><v>30</v></c></row>"#;
             let mut rows = rows.to_owned();
             for r in 13..13 + extra {
