@@ -148,28 +148,81 @@ fn paste_checked(
     Ok((r + h - 1, c + w - 1))
 }
 pub fn csv_book(data: &[u8], tsv: bool, stage: &Progress<'_>) -> Res<Book> {
-    let src = std::str::from_utf8(data).map_err(|_| "Convierte el CSV a UTF-8")?;
-    let first = src.lines().next().unwrap_or("");
-    let sep = [';', ',', '\t']
-        .into_iter()
-        .max_by_key(|ch| first.matches(*ch).count())
-        .unwrap();
-    let mut m = empty();
-    paste_checked(
-        &mut m,
-        0,
-        1,
-        1,
-        src,
-        if tsv { b'\t' } else { sep as u8 },
-        stage,
-    )?;
+    let src = std::str::from_utf8(data)
+        .map_err(|_| "Convierte el CSV a UTF-8")?
+        .trim_start_matches('\u{feff}');
+    let (sep, src) = if tsv { (b'\t', src) } else { detect_csv(src) };
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(sep)
+        .from_reader(src.as_bytes());
+    // This model is private until import succeeds. Avoid clipboard history and a second parse.
+    let mut model = Model::new_empty("Libro", "es", "UTC", "es")?;
+    let mut row = csv::StringRecord::new();
+    let (mut height, mut width) = (0, 0);
+    while reader.read_record(&mut row).map_err(|e| e.to_string())? {
+        if height % 1024 == 0 {
+            stage("Leyendo registros…")?;
+        }
+        height += 1;
+        width = width.max(i32::try_from(row.len()).map_err(|_| "Demasiadas columnas")?);
+        check(&area(0, 1, 1, height, width))?;
+        for (j, text) in row.iter().enumerate() {
+            if !text.is_empty() {
+                model.set_user_input(0, height, j as i32 + 1, text.to_owned())?;
+            }
+        }
+    }
+    if height == 0 {
+        return Err("No hay datos para importar".into());
+    }
     stage("Calculando fórmulas…")?;
-    let wb = m.get_model().workbook.clone();
-    drop(m);
-    let mut fresh = Book::new(UserModel::from_model(Model::from_workbook(wb, "es")?));
-    fresh.evaluate();
-    Ok(fresh)
+    model.evaluate();
+    Ok(Book::new(UserModel::from_model(model)))
+}
+
+fn detect_csv(src: &str) -> (u8, &str) {
+    if let Some((header, body)) = src.split_once('\n') {
+        let h = header.trim_end_matches('\r').as_bytes();
+        if h.len() == 5
+            && h[..4].eq_ignore_ascii_case(b"sep=")
+            && matches!(h[4], b';' | b',' | b'\t' | b'|')
+        {
+            return (h[4], body);
+        }
+    }
+    let mut quoted = false;
+    let mut counts = [0usize; 3];
+    let candidates = b",;\t";
+    for ch in src.bytes() {
+        if ch == b'"' {
+            quoted = !quoted
+        } else if !quoted {
+            if matches!(ch, b'\r' | b'\n') {
+                break;
+            }
+            if let Some(i) = candidates.iter().position(|&c| c == ch) {
+                counts[i] += 1
+            }
+        }
+    }
+    let i = (0..3).max_by_key(|&i| counts[i]).unwrap();
+    (candidates[i], src)
+}
+
+#[test]
+fn excel_csv() {
+    let m = csv_book(
+        b"\xef\xbb\xbfsep=|\r\nA|B|C\r\n2|3|=A2+B2\r\n4",
+        false,
+        &|_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(value(&m, 0, 2, 3), "5");
+    assert_eq!(value(&m, 0, 3, 1), "4");
+    let m = csv_book(b"\"Hello, a,b\nc\";Id\nTest;3", false, &|_| Ok(())).unwrap();
+    assert_eq!(value(&m, 0, 2, 2), "3");
 }
 pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
     check(a)?;

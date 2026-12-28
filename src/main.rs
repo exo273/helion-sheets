@@ -402,6 +402,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         recovery: Default::default(),
         title: label(""),
         grid: DrawingArea::builder()
+            .accessible_role(gtk::AccessibleRole::Grid)
             .focusable(true)
             .hexpand(true)
             .vexpand(true)

@@ -11,7 +11,10 @@
 - **0.7.0 · Tablas dinámicas.** Agrupaciones por filas y columnas, cinco operaciones, filtros, vista previa y actualización manual. La configuración se conserva en una extensión de Helion dentro de XLSX.
 - **0.8.0 · Interfaz y navegación.** Cinta en 14 idiomas, descripciones y anuncios accesibles, atajos de teclado y menús contextuales.
 - **0.9.0 · Compatibilidad.** Lectura de XLSM, visor y traducción estática parcial de VBA y VBScript, informe de posibles pérdidas al guardar y navegación horizontal optimizada.
+- **1.0 RC1 · Compatibilidad y rendimiento.** Importación directa de CSV, detección de separadores, lectura de módulos XLS, análisis de bloques With y referencias variables, controles del visor en 14 idiomas, comprobación de accesibilidad con AT-SPI y pruebas de intercambio con LibreOffice Calc.
 
-## Próximos hitos propuestos
+## Antes de 1.0 estable
 
-- **1.0 RC1.** Ampliar la cobertura del traductor y las pruebas de libros con macros. Completar traducciones y validación con lectores de pantalla. Hacer pruebas comparativas de libros reales en Excel y LibreOffice antes de ampliar el guardado sobre originales.
+- Comparar fórmulas, formatos, gráficos y tablas con Excel de escritorio y más libros de terceros. Mantener la protección del original.
+- Validar navegación y anuncios de voz con Orca. Completar la traducción de los diálogos y la guía de macros.
+- Revisar los resultados de la RC con libros grandes y las diferencias detectadas al guardar copias.

@@ -100,6 +100,7 @@ fn load(path: PathBuf) -> Project {
         .unwrap_or("")
         .to_ascii_lowercase();
     match ext.as_str() {
+        "xls" => project(limited(file)?),
         "xlsm" | "xlam" | "xlsb" | "xltm" => {
             embedded(&mut zip::ZipArchive::new(file).map_err(|e| e.to_string())?)
                 .ok_or_else(|| "No se encontró un proyecto VBA.".to_owned())?
@@ -131,9 +132,12 @@ fn panel(row: &Row, name: &str) -> gtk::TextView {
         .bottom_margin(12)
         .pixels_below_lines(4)
         .build();
+    view.update_property(&[gtk::accessible::Property::Label(name)]);
     let copy = Button::from_icon_name("edit-copy-symbolic");
     copy.add_css_class("flat");
-    copy.set_tooltip_text(Some(tr("Copiar")));
+    let copy_name = format!("{} · {name}", tr("Copiar"));
+    copy.set_tooltip_text(Some(&copy_name));
+    copy.update_property(&[gtk::accessible::Property::Label(&copy_name)]);
     let buf = view.buffer();
     copy.connect_clicked(move |b| {
         b.clipboard()
@@ -161,24 +165,26 @@ pub fn show(u: &Ui) {
     let list = gtk::StringList::new(&[]);
     let picker = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
     picker.set_hexpand(true);
-    let open = Button::with_label("Abrir código…");
-    open.set_tooltip_text(Some("VBS, BAS, CLS, XLSM, XLAM, XLSB, XLTM"));
-    bar.append(&Label::new(Some("Módulo")));
+    picker.update_property(&[gtk::accessible::Property::Label(tr("Módulo"))]);
+    let open = Button::with_label(tr("Abrir código…"));
+    open.set_tooltip_text(Some("VBS, BAS, CLS, XLS, XLSM, XLAM, XLSB, XLTM"));
+    bar.append(&Label::new(Some(tr("Módulo"))));
     bar.append(&picker);
     bar.append(&open);
     body.append(&bar);
     let panes = Row::new(Horizontal, 14);
     panes.set_homogeneous(true);
-    let left = panel(&panes, "Original   ·   VBA / VBScript");
-    let right = panel(&panes, "Traducción   ·   por línea");
+    let left = panel(&panes, &format!("{}   ·   VBA / VBScript", tr("Original")));
+    let right = panel(&panes, tr("Traducción por línea"));
     body.append(&panes);
     let status = Label::new(None);
     status.set_wrap(true);
     status.set_xalign(0.);
     body.append(&status);
-    let note = Label::new(Some(
+    let note = Label::new(Some(tr(
         "Solo lectura. El código no se ejecuta ni se guarda en las copias del libro.",
-    ));
+    )));
+    note.set_wrap(true);
     note.set_xalign(0.);
     note.add_css_class("dim-label");
     body.append(&note);
@@ -189,7 +195,7 @@ pub fn show(u: &Ui) {
         let data = data.borrow();
         let Some(Ok(modules)) = data.as_ref() else {
             status.set_text(data.as_ref().and_then(|r| r.as_ref().err()).map_or(
-                "Abre un archivo de código o un libro con macros para comenzar.",
+                tr("Abre un archivo de código o un libro con macros para comenzar."),
                 String::as_str,
             ));
             return;
@@ -208,8 +214,11 @@ pub fn show(u: &Ui) {
         left.buffer().set_text(&module.source);
         right.buffer().set_text(&guide.text);
         status.set_text(&format!(
-            "Instrucciones   {}     ·     Sin traducir   {}",
-            guide.count, guide.unknown
+            "{}   {}     ·     {}   {}",
+            tr("Instrucciones"),
+            guide.count,
+            tr("Sin traducir"),
+            guide.unknown
         ));
     };
     picker.connect_selected_notify(update.clone());
@@ -236,11 +245,11 @@ pub fn show(u: &Ui) {
         btn.set_sensitive(false);
         glib::spawn_future_local(async move {
             let filter = gtk::FileFilter::new();
-            for ext in ["vbs", "bas", "cls", "xlsm", "xlam", "xlsb", "xltm"] {
+            for ext in ["vbs", "bas", "cls", "xls", "xlsm", "xlam", "xlsb", "xltm"] {
                 filter.add_suffix(ext)
             }
             let chooser = gtk::FileDialog::builder()
-                .title("Abrir código")
+                .title(tr("Abrir código…"))
                 .default_filter(&filter)
                 .build();
             if let Ok(f) = chooser.open_future(Some(&win)).await
@@ -281,9 +290,11 @@ pub fn sample() -> Project {
             name: "Ventas".into(),
             source: r#"Sub PrepararResumen()
     ' Encabezados
-    Range("A1").Value = "Trimestre"
-    Range("B1").Value = "Ingresos"
-    Range("A1:B1").Font.Bold = True
+    With Worksheets("Ventas")
+        .Range("A1").Value = "Trimestre"
+        .Range("B1").Value = "Ingresos"
+        .Range("A1:B1").Font.Bold = True
+    End With
 
     ' Totales
     Cells(6, 1).Value = "Total"
@@ -322,4 +333,16 @@ fn damaged_project_does_not_discard_cells() {
     let copy = decode(&encode(&book).unwrap()).unwrap();
     assert!(copy.macros.is_none());
     assert_eq!(value(&copy, 0, 2, 3), "42");
+}
+
+#[test]
+fn legacy_vba_fixture() {
+    if let Some(path) = std::env::var_os("SHEETS_XLS_FIXTURE") {
+        let modules = load(path.into()).unwrap();
+        assert!(
+            modules
+                .iter()
+                .any(|m| m.source.to_lowercase().contains("sub "))
+        );
+    }
 }
