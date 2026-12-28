@@ -24,10 +24,25 @@ const SHOW: [&str; 4] = [
 const ORDER: [&str; 3] = ["A → Z", "↓  Descendente", "↑  Ascendente"];
 const MAX_CELLS: usize = 50000;
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct Measure {
+    field: i32,
+    op: usize,
+    caption: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Spec {
     pub source: u32,
     data: Block,
     row: i32,
+    #[serde(default)]
+    detail: Option<i32>,
+    #[serde(default)]
+    measures: Vec<Measure>,
+    #[serde(default)]
+    subtotals: Vec<usize>,
+    // Physical row types for GETPIVOTDATA: parent, detail, or subtotal by operation.
+    #[serde(default)]
+    layout: Vec<i32>,
     column: Option<i32>,
     measure: i32,
     op: usize,
@@ -45,6 +60,8 @@ pub struct Spec {
     #[serde(default)]
     caption: Option<String>,
     #[serde(default)]
+    rank: BTreeMap<i32, BTreeMap<String, usize>>,
+    #[serde(default)]
     excluded: BTreeMap<i32, BTreeSet<String>>,
     pub height: i32,
     pub width: i32,
@@ -60,9 +77,15 @@ impl Spec {
             width: self.width,
             headers: 1 + i32::from(self.extra_header),
             totals: self.totals,
-            measure: heading(self.measure),
-            caption: self.caption.clone(),
+
             row: heading(self.row),
+            detail: self.detail.map(heading),
+            layout: self.layout.clone(),
+            measures: self
+                .all()
+                .iter()
+                .map(|v| (heading(v.field), v.caption.clone(), v.op))
+                .collect(),
             column: self.column.map(heading),
         })
     }
@@ -74,6 +97,15 @@ impl Spec {
             .position(|v| v.sheet_id == self.source)
             .map(|v| v as u32)
             .ok_or_else(|| "No se encontró la hoja de origen".into())
+    }
+    fn all(&self) -> Vec<Measure> {
+        let mut all = vec![Measure {
+            field: self.measure,
+            op: self.op,
+            caption: self.caption.clone(),
+        }];
+        all.extend(self.measures.iter().cloned());
+        all
     }
     fn valid(&self) -> bool {
         let b = self.data;
@@ -90,6 +122,16 @@ impl Spec {
             && self.sort < ORDER.len()
             && field(self.row)
             && field(self.measure)
+            && self
+                .detail
+                .is_none_or(|d| field(d) && d != self.row && Some(d) != self.column)
+            && self.measures.len() <= 2
+            && self
+                .measures
+                .iter()
+                .all(|m| field(m.field) && m.op < OPS.len())
+            && self.subtotals.len() <= OPS.len()
+            && self.subtotals.iter().all(|i| *i < OPS.len())
             && self.column.is_none_or(|c| field(c) && c != self.row)
             && self.filter.as_ref().is_none_or(|(c, _)| field(*c))
             && check(&b.range(0)).is_ok()
@@ -121,8 +163,19 @@ impl Spec {
                 excluded.insert(c, set);
             }
             self.excluded = excluded;
+            for (mut c, rank) in std::mem::take(&mut self.rank) {
+                if shift(&mut c) {
+                    self.rank.insert(c, rank);
+                }
+            }
+            for m in &mut self.measures {
+                if !shift(&mut m.field) {
+                    return false;
+                }
+            }
             for c in [
                 Some(&mut self.row),
+                self.detail.as_mut(),
                 self.column.as_mut(),
                 Some(&mut self.measure),
                 self.filter.as_mut().map(|p| &mut p.0),
@@ -173,6 +226,10 @@ impl Spec {
             source: m.id(s),
             data,
             row,
+            detail: None,
+            measures: vec![],
+            subtotals: vec![],
+            layout: vec![],
             column: None,
             measure,
             op: if numeric(measure) { 0 } else { 1 },
@@ -184,6 +241,7 @@ impl Spec {
             offset: (0, 0),
             extra_header: false,
             caption: None,
+            rank: Default::default(),
             excluded: Default::default(),
             height: 0,
             width: 0,
@@ -296,6 +354,33 @@ struct Summary {
     headings: Vec<String>,
     rows: Vec<(String, Vec<Option<f64>>)>,
     records: usize,
+    layout: Vec<i32>,
+}
+#[derive(Default)]
+struct Branch {
+    label: String,
+    bucket: Bucket,
+    children: BTreeMap<String, (String, Bucket)>,
+}
+#[derive(Default)]
+struct Bucket {
+    total: [Stats; 3],
+    cells: BTreeMap<String, [Stats; 3]>,
+}
+impl Bucket {
+    fn add(&mut self, column: &str, values: &[CellValue]) {
+        let cell = self.cells.entry(column.into()).or_default();
+        for (i, v) in values.iter().enumerate() {
+            self.total[i].add(v);
+            cell[i].add(v)
+        }
+    }
+    fn stat(&self, key: Option<&String>, i: usize) -> Option<Stats> {
+        Some(match key {
+            Some(k) => self.cells.get(k)?[i],
+            None => self.total[i],
+        })
+    }
 }
 fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
     if !p.valid() {
@@ -307,11 +392,12 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         .settings(s)
         .and_then(|d| d.filter.as_ref())
         .filter(|_| p.visible);
-    let mut groups: BTreeMap<String, BTreeMap<String, Stats>> = BTreeMap::new();
-    let mut cols: BTreeMap<String, Stats> = BTreeMap::new();
-    let mut totals: BTreeMap<String, Stats> = BTreeMap::new();
-    let mut grand = Stats::default();
+    let all = p.all();
+    let mut groups = BTreeMap::<String, Branch>::new();
+    let mut grand = Bucket::default();
     let mut records = 0;
+    let mut height = 1 + usize::from(p.totals) + usize::from(p.extra_header);
+    let mut col_labels = BTreeMap::new();
     for r in b.top + 1..=b.bottom {
         if filter.is_some_and(|f| {
             r > f.block.top
@@ -334,99 +420,171 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
             continue;
         }
         let row = value(m, s, r, p.row);
-        let key = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
-        let v = m.get_model().get_cell_value_by_index(s, r, p.measure)?;
-        if row.is_empty() && key.is_empty() && matches!(v, CellValue::None) {
+        let detail = p.detail.map(|d| value(m, s, r, d)).unwrap_or_default();
+        let column = p.column.map(|c| value(m, s, r, c)).unwrap_or_default();
+        let vals = all
+            .iter()
+            .map(|v| m.get_model().get_cell_value_by_index(s, r, v.field))
+            .collect::<Res<Vec<_>>>()?;
+        if row.is_empty()
+            && detail.is_empty()
+            && column.is_empty()
+            && vals.iter().all(|v| matches!(v, CellValue::None))
+        {
             continue;
         }
         records += 1;
-        grand.add(&v);
-        totals.entry(row.clone()).or_default().add(&v);
-        cols.entry(key.clone()).or_default().add(&v);
-        groups
-            .entry(row)
-            .or_default()
-            .entry(key)
-            .or_default()
-            .add(&v);
-        if cols.len() > 254
-            || (cols.len() + 1 + usize::from(p.totals && p.column.is_some()))
-                * (groups.len() + 1 + usize::from(p.totals))
-                > MAX_CELLS
-        {
+        let key = column.to_uppercase();
+        col_labels.entry(key.clone()).or_insert(column);
+        grand.add(&key, &vals);
+        let branch = groups.entry(row.to_uppercase()).or_insert_with(|| {
+            height += 1 + if p.detail.is_some() {
+                p.subtotals.len()
+            } else {
+                0
+            };
+            Branch {
+                label: row,
+                ..Default::default()
+            }
+        });
+        branch.bucket.add(&key, &vals);
+        if p.detail.is_some() {
+            let (_, bucket) = branch
+                .children
+                .entry(detail.to_uppercase())
+                .or_insert_with(|| {
+                    height += 1;
+                    (detail, Bucket::default())
+                });
+            bucket.add(&key, &vals);
+        }
+        let width =
+            1 + all.len() * (col_labels.len() + usize::from(p.totals && p.column.is_some()));
+        if width > 256 || width * height > MAX_CELLS {
             return Err("Demasiados grupos. Filtra los registros o elige otro campo.".into());
         }
     }
     if records == 0 {
         return Err("No hay registros para estos filtros.".into());
     }
-    if !matches!(p.op, 1 | 5) && grand.n == 0 {
-        return Err("Elige un campo numérico o usa Recuento.".into());
+    for (i, v) in all.iter().enumerate() {
+        if !matches!(v.op, 1 | 5) && grand.total[i].n == 0 {
+            return Err("Elige un campo numérico o usa Recuento.".into());
+        }
     }
     let heading = |c| {
         let v = value(m, s, b.top, c);
         if v.is_empty() { col(c) } else { v }
     };
     let mut headings = vec![heading(p.row)];
-    if p.column.is_some() {
-        headings.extend(cols.keys().map(|v| group(v).to_string()))
-    } else {
-        headings.push(format!("{} · {}", OPS[p.op], heading(p.measure)))
+    if let Some(d) = p.detail {
+        headings[0].push_str(&format!(" / {}", heading(d)));
     }
     let side = p.totals && p.column.is_some();
-    if side {
-        headings.push("Total general".into())
+    let mut keys = col_labels.keys().map(Some).collect::<Vec<_>>();
+    if let Some(rank) = p.column.and_then(|c| p.rank.get(&c)) {
+        keys.sort_by_key(|k| rank.get(k.unwrap()).copied().unwrap_or(usize::MAX))
     }
-    // Denominators always come from the original records, even without visible totals.
-    let shown = |item: Option<Stats>, row: Stats, column: Stats| -> Res<Option<f64>> {
-        let Some(n) = item.and_then(|v| v.result(p.op)) else {
-            return Ok(None);
-        };
-        let base = match p.show {
-            1 => grand,
-            2 => row,
-            3 => column,
-            _ => return Ok(Some(n)),
-        };
-        let Some(d) = base.result(p.op) else {
-            return Ok(None);
-        };
-        if d == 0. || !d.is_finite() {
-            return Err("No se puede calcular el porcentaje con este total.".into());
+    if side {
+        keys.push(None)
+    }
+    for key in &keys {
+        let label = key
+            .map(|k| group(&col_labels[k]))
+            .unwrap_or("Total general");
+        for measure in &all {
+            let caption = measure
+                .caption
+                .clone()
+                .unwrap_or_else(|| format!("{} · {}", OPS[measure.op], heading(measure.field)));
+            headings.push(if p.column.is_none() {
+                caption
+            } else if all.len() == 1 {
+                label.to_string()
+            } else {
+                format!("{label} · {caption}")
+            });
         }
-        Ok(Some(n / d))
+    }
+    let numbers = |bucket: &Bucket, override_op: Option<usize>| -> Res<Vec<Option<f64>>> {
+        let mut out = vec![];
+        for &key in &keys {
+            for (i, measure) in all.iter().enumerate() {
+                let op = override_op.unwrap_or(measure.op);
+                let n = bucket.stat(key, i).and_then(|v| v.result(op));
+                let denom = match p.show {
+                    1 => Some(grand.total[i]),
+                    2 => Some(bucket.total[i]),
+                    3 => grand.stat(key, i),
+                    _ => None,
+                };
+                out.push(match (n, denom) {
+                    (Some(n), Some(base)) => match base.result(op) {
+                        Some(d) if d == 0. || !d.is_finite() => {
+                            return Err("No se puede calcular el porcentaje con este total.".into());
+                        }
+                        Some(d) => Some(n / d),
+                        None => None,
+                    },
+                    _ => n,
+                });
+            }
+        }
+        Ok(out)
     };
-    let mut groups: Vec<_> = groups.into_iter().collect();
+    let compare = |a: &Bucket, b: &Bucket| match (a.total[0].result(p.op), b.total[0].result(p.op))
+    {
+        (Some(x), Some(y)) if p.sort == 1 => y.total_cmp(&x),
+        (Some(x), Some(y)) => x.total_cmp(&y),
+        (x, y) => y.is_some().cmp(&x.is_some()),
+    };
+    let mut groups = groups.into_values().collect::<Vec<_>>();
+    if let Some(rank) = p.rank.get(&p.row) {
+        groups.sort_by_key(|g| {
+            rank.get(&g.label.to_uppercase())
+                .copied()
+                .unwrap_or(usize::MAX)
+        })
+    }
     if p.sort != 0 {
-        groups.sort_by(
-            |(a, _), (b, _)| match (totals[a].result(p.op), totals[b].result(p.op)) {
-                (Some(x), Some(y)) if p.sort == 1 => y.total_cmp(&x),
-                (Some(x), Some(y)) => x.total_cmp(&y),
-                (x, y) => y.is_some().cmp(&x.is_some()),
-            },
-        );
+        groups.sort_by(|a, b| compare(&a.bucket, &b.bucket))
     }
     let mut rows = vec![];
-    for (key, items) in groups {
-        let row = totals[&key];
-        let mut numbers = cols
-            .iter()
-            .map(|(c, &column)| shown(items.get(c).copied(), row, column))
-            .collect::<Res<Vec<_>>>()?;
-        if side {
-            numbers.push(shown(Some(row), row, grand)?)
+    let mut layout = vec![];
+    for branch in groups {
+        let label = group(&branch.label);
+        if p.detail.is_none() {
+            rows.push((label.into(), numbers(&branch.bucket, None)?));
+            continue;
         }
-        rows.push((group(&key).to_string(), numbers));
+        rows.push((label.into(), vec![None; headings.len() - 1]));
+        layout.push(-2);
+        let mut children = branch.children.into_values().collect::<Vec<_>>();
+        if let Some(rank) = p.detail.and_then(|c| p.rank.get(&c)) {
+            children.sort_by_key(|(label, _)| {
+                rank.get(&label.to_uppercase())
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            })
+        }
+        if p.sort != 0 {
+            children.sort_by(|a, b| compare(&a.1, &b.1))
+        }
+        for (name, child) in children {
+            rows.push((format!("    {}", group(&name)), numbers(&child, None)?));
+            layout.push(-1)
+        }
+        for &op in &p.subtotals {
+            rows.push((
+                format!("{label} · {}", tr(OPS[op])),
+                numbers(&branch.bucket, Some(op))?,
+            ));
+            layout.push(op as i32)
+        }
     }
     if p.totals {
-        let mut numbers = cols
-            .values()
-            .map(|&c| shown(Some(c), grand, c))
-            .collect::<Res<Vec<_>>>()?;
-        if side {
-            numbers.push(shown(Some(grand), grand, grand)?)
-        }
-        rows.push(("Total general".to_string(), numbers))
+        rows.push(("Total general".into(), numbers(&grand, None)?))
     }
     if rows
         .iter()
@@ -438,6 +596,7 @@ fn summarize(m: &Book, p: &Spec) -> Res<Summary> {
         headings,
         rows,
         records,
+        layout,
     })
 }
 
@@ -550,7 +709,7 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
         ops += 1;
         styles::style_table(m, &a, 0, [true, true, true, p.totals])?;
         ops += 1;
-        if p.show != 0 || !matches!(p.op, 1 | 5) {
+        if p.show != 0 || !p.measures.is_empty() || !matches!(p.op, 1 | 5) {
             m.update_range_style(
                 &area(s, dr + headers + 1, dc + 2, h - headers, w - 1),
                 "num_fmt",
@@ -567,6 +726,7 @@ fn publish(m: &mut Book, mut p: Spec, target: Option<u32>) -> Res<u32> {
             ops += 1;
         }
 
+        p.layout = result.layout;
         p.width = w;
         p.height = h;
         m.settings_mut(s).pivot = Some(p);
@@ -633,7 +793,7 @@ impl Ui {
             .collect();
         let end = dim(&m, s).0.max(b.bottom);
         let (d, body) = tools::dialog(self, "Tabla dinámica");
-        d.set_default_size(1020, 578);
+        d.set_default_size(1060, 646);
         d.set_resizable(true);
         let title = label(&format!(
             "{}   ·   {source}   /   {}",
@@ -648,8 +808,17 @@ impl Ui {
         let side = Row::new(Vertical, 6);
         side.set_width_request(246);
         side.set_hexpand(false);
-        panel.append(&side);
-        let field = |title: &str, empty: Option<&str>, v: Option<i32>| {
+        let panes = gtk::Stack::new();
+        let levels = Row::new(Vertical, 6);
+        panes.add_titled(&side, Some("main"), tr("Campos"));
+        panes.add_titled(&levels, Some("levels"), tr("Más campos"));
+        let tabs = gtk::StackSwitcher::new();
+        tabs.set_stack(Some(&panes));
+        let sidebar = Row::new(Vertical, 8);
+        sidebar.append(&tabs);
+        sidebar.append(&panes);
+        panel.append(&sidebar);
+        let picker = |side: &Row, title: &str, empty: Option<&str>, v: Option<i32>| {
             let l = label(tr(title));
             l.set_xalign(0.);
             l.add_css_class("heading");
@@ -666,6 +835,51 @@ impl Ui {
             side.append(&dd);
             dd
         };
+        let detail = picker(&levels, "Subgrupo", Some("Ninguno"), p.detail);
+        let subgrid = gtk::Grid::builder().column_spacing(6).build();
+        let subs = OPS
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let t = gtk::CheckButton::with_label(tr(k));
+                t.set_active(p.subtotals.contains(&i));
+                subgrid.attach(&t, (i % 2) as i32, (i / 2) as i32, 1, 1);
+                t
+            })
+            .collect::<Vec<_>>();
+        let sublabel = label(tr("Subtotales"));
+        sublabel.set_xalign(0.);
+        sublabel.add_css_class("heading");
+        levels.append(&sublabel);
+        subgrid.set_sensitive(p.detail.is_some());
+        detail.connect_selected_notify({
+            let g = subgrid.clone();
+            move |dd| g.set_sensitive(dd.selected() > 0)
+        });
+        levels.append(&subgrid);
+        let extras = (0..2)
+            .map(|i| {
+                let init = p.measures.get(i);
+                let dd = picker(
+                    &levels,
+                    &format!("{} {}", tr("Valores"), i + 2),
+                    Some("Ninguno"),
+                    init.map(|v| v.field),
+                );
+                let agg = tools::dropdown(&OPS.map(tr));
+                agg.set_selected(init.map_or(0, |v| v.op as u32));
+                agg.set_sensitive(init.is_some());
+                agg.update_property(&[gtk::accessible::Property::Label(tr("Funciones"))]);
+                dd.connect_selected_notify({
+                    let a = agg.clone();
+                    move |d| a.set_sensitive(d.selected() > 0)
+                });
+                levels.append(&agg);
+                (dd, agg)
+            })
+            .collect::<Vec<_>>();
+        let field =
+            |title: &str, empty: Option<&str>, v: Option<i32>| picker(&side, title, empty, v);
         let row = field("Filas", None, Some(p.row));
         let column = field("Columnas", Some("Sin columnas"), p.column);
         let measure = field("Valores", None, Some(p.measure));
@@ -741,6 +955,9 @@ impl Ui {
             let visible = visible.clone();
             let totals = totals.clone();
             let extend = extend.clone();
+            let detail = detail.clone();
+            let extras = extras.clone();
+            let subs = subs.clone();
             let initial = p.clone();
             Rc::new(move || {
                 let mut spec = initial.clone();
@@ -751,6 +968,26 @@ impl Ui {
                     spec.caption = None;
                 }
                 spec.op = op.selected() as usize;
+                spec.detail = detail.selected().checked_sub(1).map(|v| b.left + v as i32);
+                spec.subtotals = subs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, t)| (spec.detail.is_some() && t.is_active()).then_some(i))
+                    .collect();
+                spec.measures = extras
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (dd, a))| {
+                        let field = b.left + dd.selected().checked_sub(1)? as i32;
+                        let op = a.selected() as usize;
+                        let caption = initial
+                            .measures
+                            .get(i)
+                            .filter(|v| v.op == op && v.field == field)
+                            .and_then(|v| v.caption.clone());
+                        Some(Measure { field, op, caption })
+                    })
+                    .collect();
                 spec.show = show.selected() as usize;
                 spec.sort = sort.selected() as usize;
                 spec.filter = filter.selected().checked_sub(1).and_then(|i| {
@@ -813,12 +1050,20 @@ impl Ui {
                             tr("Vista previa"),
                             report.records,
                             tr("registros"),
-                            report.rows.len() - usize::from(spec.totals),
+                            if spec.detail.is_some() {
+                                report.layout.iter().filter(|v| **v == -1).count()
+                            } else {
+                                report.rows.len() - usize::from(spec.totals)
+                            },
                             tr("grupos")
                         ));
                         let body = Row::new(Vertical, 18);
                         body.append(&preview(&report, &spec));
-                        if spec.show != 2 && (spec.totals || spec.column.is_none()) {
+                        if spec.detail.is_none()
+                            && spec.measures.is_empty()
+                            && spec.show != 2
+                            && (spec.totals || spec.column.is_none())
+                        {
                             let title = format!(
                                 "{} · {} / {}",
                                 tr(OPS[spec.op]),
@@ -848,7 +1093,11 @@ impl Ui {
             sort,
             options,
             filter.clone(),
-        ] {
+            detail,
+        ]
+        .into_iter()
+        .chain(extras.into_iter().flat_map(|(a, b)| [a, b]))
+        {
             let rebuild = dd == filter;
             let weak = Rc::downgrade(&update);
             dd.connect_selected_notify(move |_| {
@@ -857,7 +1106,10 @@ impl Ui {
                 }
             });
         }
-        for t in [totals, visible, keep, extend.clone()] {
+        for t in [totals, visible, keep, extend.clone()]
+            .into_iter()
+            .chain(subs)
+        {
             let rebuild = t == extend;
             let weak = Rc::downgrade(&update);
             t.connect_toggled(move |_| {
@@ -961,11 +1213,27 @@ fn preview(report: &Summary, p: &Spec) -> gtk::Grid {
     }
     let n = report.rows.len();
     for (i, (k, values)) in report.rows.iter().enumerate().take(30) {
-        let head = totals && i == n - 1;
+        let head = (totals && i == n - 1) || report.layout.get(i).is_some_and(|v| *v != -1);
         let r = i as i32 + 1;
         cell(r, 0, k, head);
         for (j, v) in values.iter().take(15).enumerate() {
-            let t = v.map(|x| display_value(x, p)).unwrap_or_default();
+            let op = report
+                .layout
+                .get(i)
+                .filter(|o| **o >= 0)
+                .map(|o| *o as usize)
+                .unwrap_or_else(|| p.all()[j % (1 + p.measures.len())].op);
+            let t = v
+                .map(|x| {
+                    if p.show != 0 {
+                        display_value(x, p)
+                    } else if matches!(op, 1 | 5) {
+                        number(x)
+                    } else {
+                        format!("{x:.2}").replace('.', ",")
+                    }
+                })
+                .unwrap_or_default();
             cell(r, j as i32 + 1, &t, head)
         }
     }
@@ -1050,6 +1318,42 @@ mod tests {
         p.op = 0;
         p.filter = Some((7, "Pendiente".into()));
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn nested_summary_roundtrip() {
+        let mut m = orders().unwrap();
+        let mut p = spec(&m);
+        p.detail = Some(3);
+        p.column = Some(7);
+        p.subtotals = vec![0, 1];
+        p.measures.push(Measure {
+            field: 6,
+            op: 1,
+            caption: Some("Pedidos".into()),
+        });
+        let s = publish(&mut m, p, None).unwrap();
+        let cases = [
+            (r#""Pedidos",A1"#, 8.),
+            (r#""Importe",A1,"Zona","Centro""#, 824.),
+            (r#""Pedidos",A1,"Zona","Centro""#, 3.),
+            (
+                r#""Importe",A1,"Zona","Norte","Producto","Lámpara","Estado","Enviado""#,
+                256.,
+            ),
+            (r#""Importe",A1,"Zona","Centro","Producto","Lámpara""#, 96.),
+        ];
+        for (i, (args, _)) in cases.iter().enumerate() {
+            let row = i as i32 + 1;
+            let f = crate::formulas::translate(&m, s, (row, 20), &format!("=GETPIVOTDATA({args})"));
+            m.set_user_input(s, row, 20, &f).unwrap();
+        }
+        let copy = decode(&encode(&m).unwrap()).unwrap();
+        for book in [&m, &copy] {
+            for (i, (args, expected)) in cases.iter().enumerate() {
+                let actual = value(book, s, i as i32 + 1, 20);
+                assert_eq!(actual, expected.to_string(), "{args}");
+            }
+        }
     }
     #[test]
     fn summary_reference_roundtrip() {

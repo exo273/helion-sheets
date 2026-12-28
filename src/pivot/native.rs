@@ -116,12 +116,19 @@ fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
 fn index(n: Node, key: &str) -> Option<usize> {
     n.attribute(key)?.parse().ok()
 }
-fn axis(n: Node, name: &str) -> Option<usize> {
-    let mut fields = child(n, name)?
-        .children()
-        .filter(|c| c.has_tag_name("field"));
-    let i = index(fields.next()?, "x")?;
-    fields.next().is_none().then_some(i)
+fn operation(name: &str) -> Option<usize> {
+    Some(match name {
+        "sum" => 0,
+        "count" | "countA" => 1,
+        "average" | "avg" => 2,
+        "min" => 3,
+        "max" => 4,
+        "countNums" => 5,
+        "product" => 6,
+        "stdDev" => 7,
+        "var" => 8,
+        _ => return None,
+    })
 }
 fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec> {
     let doc = Document::parse(xml).ok()?;
@@ -167,38 +174,92 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
         return None;
     }
     let field = |i: usize| (i <= (b.right - b.left) as usize).then(|| b.left + i as i32);
-    p.row = field(axis(t, "rowFields")?)?;
-    if child(t, "colFields").is_some() {
-        p.column = Some(field(axis(t, "colFields")?)?)
-    }
-    let mut measures = child(t, "dataFields")?
-        .children()
-        .filter(|c| c.has_tag_name("dataField"));
-    let data = measures.next()?;
-    if measures.next().is_some() {
+    let axes = |n: Node| {
+        n.children()
+            .filter(|c| c.has_tag_name("field"))
+            .map(|c| c.attribute("x")?.parse::<i32>().ok())
+            .collect::<Option<Vec<_>>>()
+    };
+    let rows = axes(child(t, "rowFields")?)?;
+    if !(1..=2).contains(&rows.len()) {
         return None;
     }
-    p.measure = field(index(data, "fld")?)?;
-    p.caption = data.attribute("name").map(str::to_string);
-    p.op = match data.attribute("subtotal").unwrap_or("sum") {
-        "sum" => 0,
-        "count" => 1,
-        "average" => 2,
-        "min" => 3,
-        "max" => 4,
-        "countNums" => 5,
-        "product" => 6,
-        "stdDev" => 7,
-        "var" => 8,
-        _ => return None,
-    };
-    p.show = match data.attribute("showDataAs").unwrap_or("normal") {
-        "normal" => 0,
-        "percentOfTotal" => 1,
-        "percentOfRow" => 2,
-        "percentOfCol" => 3,
-        _ => return None,
-    };
+    p.row = field(usize::try_from(rows[0]).ok()?)?;
+    if rows.len() == 2 {
+        p.detail = Some(field(usize::try_from(rows[1]).ok()?)?);
+        for row in child(t, "rowItems")?
+            .children()
+            .filter(|n| n.has_tag_name("i"))
+        {
+            match row.attribute("t").unwrap_or("data") {
+                "data" => p
+                    .layout
+                    .push(if index(row, "r") == Some(1) { -1 } else { -2 }),
+                "grand" => (),
+                kind => {
+                    let op = if kind == "default" {
+                        -3
+                    } else {
+                        operation(kind)? as i32
+                    };
+                    p.layout.push(op);
+                }
+            }
+        }
+    }
+    let mut values_axis = false;
+    if let Some(cols) = child(t, "colFields") {
+        for c in axes(cols)? {
+            if c == -2 && !values_axis {
+                values_axis = true
+            } else if !values_axis && p.column.is_none() {
+                p.column = Some(field(usize::try_from(c).ok()?)?)
+            } else {
+                return None;
+            }
+        }
+    }
+    let measures = child(t, "dataFields")?
+        .children()
+        .filter(|n| n.has_tag_name("dataField"))
+        .collect::<Vec<_>>();
+    if measures.is_empty() || measures.len() > 3 || (measures.len() > 1 && !values_axis) {
+        return None;
+    }
+    for (i, data) in measures.into_iter().enumerate() {
+        let measure = field(index(data, "fld")?)?;
+        let caption = data.attribute("name").map(str::to_string);
+        let op = operation(data.attribute("subtotal").unwrap_or("sum"))?;
+        let show = match data.attribute("showDataAs").unwrap_or("normal") {
+            "normal" => 0,
+            "percentOfTotal" => 1,
+            "percentOfRow" => 2,
+            "percentOfCol" => 3,
+            _ => return None,
+        };
+        if i == 0 {
+            p.op = op;
+            p.measure = measure;
+            p.caption = caption;
+            p.show = show
+        } else if show == p.show {
+            p.measures.push(Measure {
+                field: measure,
+                op,
+                caption,
+            })
+        } else {
+            return None;
+        }
+    }
+    for role in &mut p.layout {
+        if *role == -3 {
+            *role = p.op as i32
+        }
+        if *role >= 0 && !p.subtotals.contains(&(*role as usize)) {
+            p.subtotals.push(*role as usize)
+        }
+    }
     p.visible = false;
     let enabled = |k: &str| !matches!(t.attribute(k), Some("0" | "false"));
     p.totals = enabled("colGrandTotals");
@@ -246,6 +307,23 @@ fn definition(m: &Book, xml: &str, cache: &str, tables: &Tables) -> Option<Spec>
             .children()
             .filter(|n| n.has_tag_name("item"))
             .collect::<Vec<_>>();
+        if let Some(shared) = child(cf, "sharedItems") {
+            let values = shared
+                .children()
+                .filter(|n| n.is_element())
+                .collect::<Vec<_>>();
+            for (position, item) in items.iter().enumerate() {
+                if let Some(v) = index(*item, "x").and_then(|x| values.get(x))
+                    && v.has_tag_name("s")
+                    && let Some(text) = v.attribute("v")
+                {
+                    p.rank
+                        .entry(c)
+                        .or_default()
+                        .insert(text.to_uppercase(), position);
+                }
+            }
+        }
         let selected = pages.get(&i).copied();
         if let Some(j) = selected {
             index(*items.get(j)?, "x")?;
@@ -343,8 +421,8 @@ mod tests {
         for (name, expected) in [
             ("poi", 2),
             ("PivotTableWithBorder", 1),
-            ("LoadPivotTables", 2),
-            ("PivotTableWithTableSource", 0),
+            ("LoadPivotTables", 3),
+            ("PivotTableWithTableSource", 1),
         ] {
             let mut m = decode(&fs::read(dir.join(format!("{name}.xlsx"))).unwrap()).unwrap();
             let mut count = 0;
@@ -358,14 +436,38 @@ mod tests {
                     m.get_model().get_cell_value_by_index(s, row, col).unwrap()
                 };
                 let original = numeric(&m, r + p.height, c + p.width);
+                let dims = (p.height, p.width);
+                let original_cells = if p.detail.is_some() {
+                    (1..=p.height)
+                        .flat_map(|rr| (2..=p.width).map(move |cc| (rr, cc)))
+                        .filter_map(|(rr, cc)| match numeric(&m, r + rr, c + cc) {
+                            CellValue::Number(x) => Some((rr, cc, x)),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![]
+                };
                 println!("{name} {s} origin {r},{c} total {original:?}");
                 m.set_selected_sheet(s).unwrap();
                 publish(&mut m, p, Some(s)).unwrap();
                 let p = m.settings(s).unwrap().pivot.clone().unwrap();
                 let current = numeric(&m, r + p.height, c + p.width);
-                assert!(
-                    matches!((original,current),(CellValue::Number(a),CellValue::Number(b)) if (a-b).abs()<1e-8)
-                );
+                if p.detail.is_some() {
+                    assert_eq!(dims, (p.height, p.width));
+                    println!("reference cells {}", original_cells.len());
+                    for (rr, cc, x) in original_cells {
+                        let v = numeric(&m, r + rr, c + cc);
+                        assert!(
+                            matches!(v,CellValue::Number(y) if (x-y).abs()<1e-8),
+                            "{name} {rr},{cc} expected {x}, got {v:?}"
+                        );
+                    }
+                } else {
+                    assert!(
+                        matches!((original,current),(CellValue::Number(a),CellValue::Number(b)) if (a-b).abs()<1e-8)
+                    );
+                }
                 if name == "poi" && s == 1 {
                     m.set_user_input(0, 2, 2, "11").unwrap();
                     publish(&mut m, p, Some(s)).unwrap();

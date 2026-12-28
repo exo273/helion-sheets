@@ -243,16 +243,26 @@ impl Model<'_> {
         let right = table.left + table.width - 1;
         if !(table.top..=bottom).contains(&anchor.row)
             || !(table.left..=right).contains(&anchor.column)
-            || (table.measure.to_uppercase() != measure
-                && !table
-                    .caption
-                    .as_ref()
-                    .is_some_and(|v| v.to_uppercase() == measure))
         {
             return Err(missing());
         }
+        let stride = table.measures.len() as i32;
+        let mi = table
+            .measures
+            .iter()
+            .position(|(_, name, _)| name.as_ref().is_some_and(|n| n.to_uppercase() == measure))
+            .or_else(|| {
+                table
+                    .measures
+                    .iter()
+                    .position(|(field, _, _)| field.to_uppercase() == measure)
+            })
+            .ok_or_else(missing)?;
+        if (table.width - 1) % stride != 0 {
+            return Err(missing());
+        }
         let mut seen = BTreeSet::new();
-        let (mut r, mut c) = (None, None);
+        let (mut r, mut c, mut detail) = (None, None, None);
         for pair in args[2..].chunks_exact(2) {
             let k = self.get_string(&pair[0], cell)?.to_uppercase();
             let v = self.get_string(&pair[1], cell)?.to_uppercase();
@@ -261,6 +271,8 @@ impl Model<'_> {
             }
             if k == table.row.to_uppercase() {
                 r = Some(v)
+            } else if table.detail.as_ref().is_some_and(|s| s.to_uppercase() == k) {
+                detail = Some(v)
             } else if table.column.as_ref().is_some_and(|s| s.to_uppercase() == k) {
                 c = Some(v)
             } else {
@@ -273,33 +285,65 @@ impl Model<'_> {
             column,
         };
         let header = table.top + table.headers - 1;
-        let mut find =
-            |rows: bool, target: Option<String>, start: i32, end: i32| -> Result<i32, CalcResult> {
-                let Some(target) = target else {
-                    return if table.totals {
-                        Ok(end)
-                    } else {
-                        Err(missing())
-                    };
+        let last = bottom - i32::from(table.totals);
+        let ri = if let Some(row) = r {
+            let mut parent = false;
+            let mut found = None;
+            for i in header + 1..=last {
+                let role = if table.detail.is_some() {
+                    *table
+                        .layout
+                        .get((i - header - 1) as usize)
+                        .ok_or_else(missing)?
+                } else {
+                    -2
                 };
-                for i in start..=end - i32::from(table.totals) {
-                    let v = self.evaluate_cell(if rows {
-                        pos(i, table.left)
-                    } else {
-                        pos(header, i)
-                    });
-                    if self.cast_to_string(v, cell)?.to_uppercase() == target {
-                        return Ok(i);
+                if role >= 0 {
+                    if parent && detail.is_none() && role as usize == table.measures[mi].2 {
+                        found = Some(i);
+                        break;
                     }
+                    continue;
                 }
-                Err(missing())
-            };
-        let ri = find(true, r, header + 1, bottom)?;
-        let ci = if table.column.is_some() {
-            find(false, c, table.left + 1, right)?
+                let val = self.evaluate_cell(pos(i, table.left));
+                let label = self.cast_to_string(val, cell)?.to_uppercase();
+                if role == -2 {
+                    parent = label == row;
+                    if parent && table.detail.is_none() {
+                        found = Some(i);
+                        break;
+                    }
+                } else if parent && detail.as_deref() == Some(label.trim_start()) {
+                    found = Some(i);
+                    break;
+                }
+            }
+            found.ok_or_else(missing)?
+        } else if table.totals && detail.is_none() {
+            bottom
         } else {
-            table.left + 1
+            return Err(missing());
         };
+        let ci = if let Some(col) = c {
+            let mut found = None;
+            for i in
+                (table.left + 1..=right - stride * i32::from(table.totals)).step_by(stride as usize)
+            {
+                let val = self.evaluate_cell(pos(header, i));
+                let label = self.cast_to_string(val, cell)?.to_uppercase();
+                if label == col || (stride > 1 && label.starts_with(&format!("{col} · "))) {
+                    found = Some(i);
+                    break;
+                }
+            }
+            found.ok_or_else(missing)?
+        } else if table.column.is_none() {
+            table.left + 1
+        } else if table.totals {
+            right - stride + 1
+        } else {
+            return Err(missing());
+        } + mi as i32;
         let result = self.evaluate_cell(pos(ri, ci));
         if matches!(result, CalcResult::EmptyCell) {
             return Err(missing());

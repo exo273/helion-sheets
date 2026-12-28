@@ -1027,6 +1027,24 @@ fn editor_smoke() {
     settle();
     assert!(find_widget::<Label>(w.upcast_ref(), |l| l.text() == "100,00%").is_some());
     percentage.set_selected(0);
+    let stack = find_widget::<gtk::StackSwitcher>(w.upcast_ref(), |_| true)
+        .unwrap()
+        .stack()
+        .unwrap();
+    stack.set_visible_child_name("levels");
+    settle();
+    let levels = stack.visible_child().unwrap();
+    let sub = find_widget::<gtk::DropDown>(&levels, |d| {
+        d.selected_item()
+            .and_then(|i| i.downcast::<gtk::StringObject>().ok())
+            .is_some_and(|i| i.string() == "Ninguno")
+    })
+    .unwrap();
+    sub.set_selected(7);
+    settle();
+    assert!(find_widget::<Label>(w.upcast_ref(), |l| l.text().contains("Zona / Estado")).is_some());
+    sub.set_selected(0);
+    stack.set_visible_child_name("main");
     let filter = find_widget::<gtk::DropDown>(w.upcast_ref(), |d| {
         d.selected_item()
             .and_then(|i| i.downcast::<gtk::StringObject>().ok())
