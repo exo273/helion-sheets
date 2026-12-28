@@ -371,7 +371,7 @@ impl Ui {
         let limits = Row::new(Horizontal, 6);
         limits.append(&low);
         limits.append(&high);
-        let hint = label(tr("Separa las opciones con punto y coma"));
+        let hint = label(tr("Usa punto y coma o un rango como =A1:A20"));
         b.append(&kind);
         b.append(&hint);
         b.append(&items);
@@ -385,6 +385,11 @@ impl Ui {
         sync(&kind);
         kind.connect_selected_notify(sync);
         match self.book.borrow().rule(a.sheet, a.row, a.column) {
+            Some(Rule::Range(id, b)) => {
+                if let Some(f) = validation::reference(&self.book.borrow(), a.sheet, *id, *b) {
+                    items.set_text(&format!("={f}"))
+                }
+            }
             Some(Rule::List(v)) => items.set_text(&v.join("; ")),
             Some(Rule::Between(whole, l, h)) if !list => {
                 kind.set_selected(if *whole { 1 } else { 2 });
@@ -396,6 +401,10 @@ impl Ui {
         let u = self.clone();
         apply(&d, &b, "Aplicar al rango", move || {
             let rule = match kind.selected() {
+                0 if items.text().starts_with('=') => Some(
+                    validation::source(&u.book.borrow(), a.sheet, &items.text())
+                        .ok_or("Usa una fila o una columna de una hoja existente")?,
+                ),
                 0 => {
                     let v = items
                         .text()
@@ -441,27 +450,106 @@ impl Ui {
     pub fn choices(self: &Rc<Self>, r: i32, c: i32, x: f64, y: f64) {
         self.select((r, c), false);
         let m = self.book.borrow();
-        let Some(Rule::List(v)) = m.rule(self.sheet.get(), r, c) else {
+
+        let Some(rule) = m.rule(self.sheet.get(), r, c) else {
             return;
         };
-        let body = Row::new(Vertical, 2);
-        let container = Row::new(Vertical, 0);
-        container.append(&scroll(&body));
+        let options = rule.options(&m);
+        drop(m);
+        let container = Row::new(Vertical, 4);
         let p = pop(self, &container, x, y);
-        for item in v {
-            let btn = Button::with_label(item);
-            btn.add_css_class("flat");
-            body.append(&btn);
-            let w = p.downgrade();
-            let t = item.clone();
-            bind(&btn, self, move |u| {
-                if let Some(p) = w.upgrade() {
-                    p.popdown()
-                }
-                u.edit(Some(&t));
-                u.select((r, c), false)
-            });
+        self.pick(&p, &container, options, move |u, _, t| {
+            u.edit(Some(t));
+            u.select((r, c), false)
+        })
+    }
+    pub fn sheet_picker(self: &Rc<Self>, btn: &Button) {
+        if !self.commit() {
+            return;
         }
-        p.popup()
+        let sheets: Vec<_> = self
+            .book
+            .borrow()
+            .get_worksheets_properties()
+            .into_iter()
+            .enumerate()
+            .filter(|(_, s)| s.state.eq_ignore_ascii_case("visible"))
+            .collect();
+        let container = Row::new(Vertical, 4);
+        let p = gtk::Popover::new();
+        p.set_parent(btn);
+        p.set_child(Some(&container));
+        p.connect_closed(|p| p.unparent());
+        let names = sheets.iter().map(|(_, s)| s.name.clone()).collect();
+        self.pick(&p, &container, names, move |u, i, _| {
+            u.switch(sheets[i].0 as u32)
+        })
+    }
+    fn pick(
+        self: &Rc<Self>,
+        p: &gtk::Popover,
+        container: &Row,
+        options: Vec<String>,
+        choose: impl Fn(&Rc<Self>, usize, &str) + 'static,
+    ) {
+        let search = Entry::builder().placeholder_text("Buscar…").build();
+        let body = Row::new(Vertical, 2);
+        let viewport = scroll(&body);
+        container.append(&search);
+        container.append(&viewport);
+        let choose = Rc::new(choose);
+        let weak = p.downgrade();
+        let ui = Rc::downgrade(self);
+        let rows = body.clone();
+        let render = move |e: &Entry| {
+            while let Some(w) = body.first_child() {
+                body.remove(&w)
+            }
+            let Some(u) = ui.upgrade() else { return };
+            let q = e.text().to_lowercase();
+            let mut count = 0;
+            for (i, t) in options
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.to_lowercase().contains(&q))
+            {
+                if count == 300 {
+                    body.append(&label("Escribe más para filtrar"));
+                    break;
+                }
+                count += 1;
+                let btn = Button::with_label(t);
+                if let Some(title) = btn.child().and_downcast::<Label>() {
+                    title.set_max_width_chars(32);
+                    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    title.set_xalign(0.);
+                }
+                btn.set_tooltip_text(Some(t));
+                btn.add_css_class("flat");
+                let w = weak.clone();
+                let f = choose.clone();
+                let t = t.clone();
+                bind(&btn, &u, move |u| {
+                    if let Some(p) = w.upgrade() {
+                        p.popdown()
+                    }
+                    f(u, i, &t);
+                });
+                body.append(&btn);
+            }
+            if count == 0 {
+                body.append(&label("Sin resultados"))
+            }
+            viewport.vadjustment().set_value(0.);
+        };
+        render(&search);
+        search.connect_changed(render);
+        search.connect_activate(move |_| {
+            if let Some(b) = rows.first_child().and_downcast::<Button>() {
+                b.emit_clicked()
+            }
+        });
+        p.popup();
+        search.grab_focus();
     }
 }

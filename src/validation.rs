@@ -28,6 +28,49 @@ fn block(t: &str) -> Option<Block> {
         right,
     })
 }
+pub fn source(m: &Book, s: u32, f: &str) -> Option<Rule> {
+    let f = f.trim().trim_start_matches('=');
+    let (id, range) = if let Some((name, range)) = f.rsplit_once('!') {
+        let name = name
+            .strip_prefix('\'')
+            .and_then(|v| v.strip_suffix('\''))
+            .unwrap_or(name)
+            .replace("''", "'");
+        (
+            m.get_model()
+                .workbook
+                .worksheets
+                .iter()
+                .find(|w| w.name.to_lowercase() == name.to_lowercase())?
+                .sheet_id,
+            range,
+        )
+    } else {
+        (m.id(s), f)
+    };
+    let b = block(range)?;
+    (b.top == b.bottom || b.left == b.right).then_some(Rule::Range(id, b))
+}
+pub fn reference(m: &Book, s: u32, id: u32, b: Block) -> Option<String> {
+    let name = if m.id(s) == id {
+        String::new()
+    } else {
+        let sheet = m
+            .get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .find(|w| w.sheet_id == id)?;
+        format!("'{}'!", sheet.name.replace('\'', "''"))
+    };
+    Some(format!(
+        "{name}${}${}:${}${}",
+        col(b.left),
+        b.top,
+        col(b.right),
+        b.bottom
+    ))
+}
 fn patch(m: &Book, s: u32, mut text: String) -> String {
     let Some(d) = m.settings(s) else { return text };
     if let Some(f) = &d.filter {
@@ -83,24 +126,57 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
         }
     }
     if !d.rules.is_empty() {
-        let mut rules = format!("<dataValidations count=\"{}\">", d.rules.len());
+        let mut rules = String::new();
+        let mut extended = String::new();
+        let mut count = 0;
+        let mut extra = 0;
         for (b, v) in &d.rules {
             let (kind, formula) = match v {
                 Rule::List(items) => (
                     "list",
                     format!("<formula1>\"{}\"</formula1>", xml(&items.join(","))),
                 ),
+                Rule::Range(id, area) => {
+                    let Some(f) = reference(m, s, *id, *area) else {
+                        continue;
+                    };
+                    if *id != m.id(s) {
+                        extended += &format!(
+                            r#"<x14:dataValidation type="list" allowBlank="1" showErrorMessage="1"><x14:formula1><xm:f>{}</xm:f></x14:formula1><xm:sqref>{}</xm:sqref></x14:dataValidation>"#,
+                            xml(&f),
+                            span(*b)
+                        );
+                        extra += 1;
+                        continue;
+                    }
+                    ("list", format!("<formula1>{}</formula1>", xml(&f)))
+                }
                 Rule::Between(whole, a, b) => (
                     if *whole { "whole" } else { "decimal" },
                     format!("<formula1>{a}</formula1><formula2>{b}</formula2>"),
                 ),
             };
+            count += 1;
             rules += &format!(
                 "<dataValidation type=\"{kind}\" allowBlank=\"1\" showErrorMessage=\"1\" sqref=\"{}\">{formula}</dataValidation>",
                 span(*b)
             )
         }
-        rules += "</dataValidations>";
+        if extra > 0 {
+            let ext = format!(
+                r#"<ext uri="{{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main" count="{extra}">{extended}</x14:dataValidations></ext>"#
+            );
+            if let Some(i) = text.rfind("</extLst>") {
+                text.insert_str(i, &ext)
+            } else if let Some(i) = text.rfind("</worksheet>") {
+                text.insert_str(i, &format!("<extLst>{ext}</extLst>"))
+            }
+        }
+        let rules = if count == 0 {
+            String::new()
+        } else {
+            format!(r#"<dataValidations count="{count}">{rules}</dataValidations>"#)
+        };
         if let Some(pos) = ["<hyperlinks", "<extLst", "</worksheet>"]
             .iter()
             .filter_map(|v| text.find(v))
@@ -182,13 +258,24 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
         let formula = |name: &str| {
             n.children()
                 .find(|v| v.has_tag_name(name))
-                .and_then(|v| v.text())
+                .and_then(|v| {
+                    v.descendants()
+                        .find(|q| q.has_tag_name("f"))
+                        .unwrap_or(v)
+                        .text()
+                })
                 .unwrap_or("")
         };
         let f = formula("formula1");
         let rule = match n.attribute("type") {
             Some("list") if f.len() > 2 && f.starts_with('"') && f.ends_with('"') => {
                 Rule::List(f[1..f.len() - 1].split(',').map(str::to_string).collect())
+            }
+            Some("list") => {
+                let Some(rule) = source(m, s, f) else {
+                    continue;
+                };
+                rule
             }
             Some(kind @ ("whole" | "decimal"))
                 if n.attribute("operator").unwrap_or("between") == "between" =>
@@ -202,6 +289,11 @@ fn parse_sheet(m: &mut Book, s: u32, t: &str) -> Res<()> {
         };
         for b in n
             .attribute("sqref")
+            .or_else(|| {
+                n.children()
+                    .find(|q| q.has_tag_name("sqref"))
+                    .and_then(|q| q.text())
+            })
             .unwrap_or("")
             .split_whitespace()
             .filter_map(block)
@@ -325,4 +417,28 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
     m.refilter();
 
     Ok(())
+}
+
+#[test]
+fn range_lists_roundtrip() {
+    let mut m = empty();
+    m.rename_sheet(0, "L' Origen").unwrap();
+    m.new_sheet().unwrap();
+    for (i, v) in ["Pan", "Arroz", "", "Pan"].iter().enumerate() {
+        m.set_user_input(0, i as i32 + 1, 1, v).unwrap();
+    }
+    let r = source(&m, 1, "='L'' Origen'!$A$1:$A$4").unwrap();
+    m.set_rule(&area(1, 2, 3, 5, 1), Some(r.clone()));
+    m.set_rule(&area(1, 10, 3, 3, 1), Some(r));
+    m.set_rule(&area(0, 1, 2, 1, 1), source(&m, 0, "A1:A4"));
+    m.rename_sheet(0, "Datos de prueba").unwrap();
+    let mut m = decode(&encode(&m).unwrap()).unwrap();
+    assert_eq!(m.rule(0, 1, 2).unwrap().options(&m), ["Pan", "Arroz"]);
+    assert!(m.rule(1, 7, 3).is_none());
+    assert!(m.validate(1, 11, 3, "Otra").is_err());
+    m.set_user_input(0, 2, 1, "Queso").unwrap();
+    assert!(m.validate(1, 2, 3, "Queso").is_ok());
+    assert!(m.validate(1, 2, 3, "Arroz").is_err());
+    m.restructure(&area(0, 1, 1, 1, 1), true, true).unwrap();
+    assert_eq!(m.rule(1, 4, 3).unwrap().options(&m), ["Pan", "Queso"]);
 }

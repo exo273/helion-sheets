@@ -515,6 +515,14 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     let add = button(tr("Nueva hoja"), "list-add-symbolic");
     bind(&add, &u, |u| u.action("Nueva hoja"));
     sheets.append(&add);
+    let find = button("Buscar hoja", "system-search-symbolic");
+    let anchor = find.downgrade();
+    bind(&find, &u, move |u| {
+        if let Some(btn) = anchor.upgrade() {
+            u.sheet_picker(&btn)
+        }
+    });
+    sheets.append(&find);
     let strip = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::External)
         .vscrollbar_policy(gtk::PolicyType::Never)
@@ -820,6 +828,10 @@ fn editor_smoke() {
     .emit_clicked();
     settle();
     u.choices(3, 6, 780., 110.);
+    settle();
+    find_widget::<Entry>(root, |e| e.placeholder_text().as_deref() == Some("Buscar…"))
+        .unwrap()
+        .set_text("lis");
     settle();
     find_widget::<Button>(root, |b| b.label().as_deref() == Some("Listo"))
         .unwrap()

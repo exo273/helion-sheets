@@ -208,7 +208,7 @@ impl Ui {
             .settings(s)
             .and_then(|d| d.filter.as_ref())
             .is_some_and(|f| r == f.block.top && f.block.contains(r, c));
-        let list = matches!(m.rule(s, r, c), Some(records::Rule::List(_)));
+        let list = m.rule(s, r, c).is_some_and(records::Rule::is_list);
         drop(m);
         if filter {
             self.filter_pop(c, x, y)
@@ -466,7 +466,7 @@ impl Ui {
                     .filter(|f| r == f.block.top && f.block.contains(r, c));
                 if screen
                     && width >= 24.
-                    && (filter.is_some() || matches!(m.rule(s, r, c), Some(records::Rule::List(_))))
+                    && (filter.is_some() || m.rule(s, r, c).is_some_and(records::Rule::is_list))
                 {
                     let active = filter.is_some_and(|f| f.keep.contains_key(&c));
                     color(cr, if active { "#008460" } else { head });

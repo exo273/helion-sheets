@@ -66,7 +66,7 @@ pub fn describe(m: &Book, a: &Area, pos: Pos) -> String {
         .is_some_and(|f| r == f.block.top && f.block.contains(r, c))
     {
         line += &format!(", {}, Alt+↓", tr("Filtro"));
-    } else if matches!(m.rule(a.sheet, r, c), Some(records::Rule::List(_))) {
+    } else if m.rule(a.sheet, r, c).is_some_and(records::Rule::is_list) {
         line += &format!(", {}, Alt+↓", tr("Lista"))
     }
     line
@@ -172,7 +172,7 @@ impl Ui {
                     .settings(s)
                     .and_then(|d| d.filter.as_ref())
                     .is_some_and(|f| f.block.contains(r, c));
-                let list = matches!(m.rule(s, r, c), Some(records::Rule::List(_)));
+                let list = m.rule(s, r, c).is_some_and(records::Rule::is_list);
                 drop(m);
                 if list {
                     self.choices(r, c, x, y)

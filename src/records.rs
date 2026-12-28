@@ -9,14 +9,51 @@ use std::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum Rule {
     List(Vec<String>),
+    Range(u32, Block),
     Between(bool, f64, f64),
 }
 impl Rule {
-    pub fn accepts(&self, text: &str) -> bool {
+    pub fn is_list(&self) -> bool {
+        matches!(self, Self::List(_) | Self::Range(..))
+    }
+    pub fn options(&self, m: &Book) -> Vec<String> {
+        match self {
+            Self::List(v) => v.clone(),
+            Self::Between(..) => vec![],
+            Self::Range(id, b) => {
+                let Some(i) = m
+                    .get_model()
+                    .workbook
+                    .worksheets
+                    .iter()
+                    .position(|w| w.sheet_id == *id)
+                else {
+                    return vec![];
+                };
+                let mut seen = BTreeSet::new();
+                let mut items = Vec::new();
+                let (h, w) = dim(m, i as u32);
+                for r in b.top..=b.bottom.min(h) {
+                    for c in b.left..=b.right.min(w) {
+                        let item = value(m, i as u32, r, c);
+                        if !item.trim().is_empty() && seen.insert(item.to_lowercase()) {
+                            items.push(item)
+                        }
+                    }
+                }
+                items
+            }
+        }
+    }
+    pub fn accepts(&self, m: &Book, text: &str) -> bool {
         if text.is_empty() {
             return true;
         }
         match self {
+            Rule::Range(..) => self
+                .options(m)
+                .iter()
+                .any(|s| s.to_lowercase() == text.to_lowercase()),
             Rule::List(v) => v.iter().any(|s| s.to_lowercase() == text.to_lowercase()),
             Rule::Between(whole, lo, hi) => text
                 .trim()
@@ -27,7 +64,7 @@ impl Rule {
     }
     pub fn message(&self) -> String {
         match self {
-            Rule::List(_) => "Elige un valor de la lista".into(),
+            Rule::List(_) | Rule::Range(..) => "Elige un valor de la lista".into(),
             Rule::Between(whole, a, b) => format!(
                 "Introduce un {} entre {a} y {b}",
                 if *whole { "entero" } else { "número" }
@@ -43,6 +80,30 @@ pub struct Block {
     pub right: i32,
 }
 impl Block {
+    fn adjust(&mut self, rows: bool, insert: bool, at: i32, n: i32, limit: i32) -> bool {
+        let (lo, hi) = if rows {
+            (&mut self.top, &mut self.bottom)
+        } else {
+            (&mut self.left, &mut self.right)
+        };
+        if insert {
+            if *lo >= at {
+                *lo += n
+            }
+            if *hi >= at {
+                *hi = (*hi + n).min(limit)
+            }
+        } else {
+            if *lo >= at {
+                *lo = (*lo - n).max(at)
+            }
+            if *hi >= at {
+                *hi = (*hi - n).max(at - 1)
+            }
+        }
+        *lo <= *hi
+    }
+
     pub fn from(a: &Area) -> Self {
         Self {
             top: a.row,
@@ -167,6 +228,8 @@ impl Book {
         let meta = Arc::make_mut(&mut self.meta);
         meta.remove(&id);
         for d in meta.values_mut() {
+            d.rules
+                .retain(|(_, rule)| !matches!(rule,Rule::Range(source,_) if *source==id));
             if d.pivot.as_ref().is_some_and(|p| p.source == id) {
                 d.pivot = None
             }
@@ -298,7 +361,7 @@ impl Book {
     }
     pub fn validate(&self, s: u32, r: i32, c: i32, text: &str) -> Res<()> {
         if let Some(rule) = self.rule(s, r, c)
-            && !rule.accepts(text)
+            && !rule.accepts(self, text)
         {
             return Err(format!("{} · {}", addr(r, c), rule.message()));
         }
@@ -330,6 +393,10 @@ impl Book {
         }
         let id = self.id(s);
         for d in Arc::make_mut(&mut self.meta).values_mut() {
+            d.rules.retain_mut(|(_, rule)| match rule {
+                Rule::Range(source, b) if *source == id => b.adjust(rows, insert, at, n, limit),
+                _ => true,
+            });
             if let Some(p) = &mut d.pivot
                 && p.source == id
                 && !p.adjust(rows, insert, at, n)
@@ -346,29 +413,8 @@ impl Book {
         }
         d.filter = None;
         d.charts.retain_mut(|c| c.adjust(rows, insert, at, n));
-        d.rules.retain_mut(|(b, _)| {
-            let (lo, hi) = if rows {
-                (&mut b.top, &mut b.bottom)
-            } else {
-                (&mut b.left, &mut b.right)
-            };
-            if insert {
-                if *lo >= at {
-                    *lo += n
-                }
-                if *hi >= at {
-                    *hi = (*hi + n).min(limit)
-                }
-            } else {
-                if *lo >= at {
-                    *lo = (*lo - n).max(at)
-                }
-                if *hi >= at {
-                    *hi = (*hi - n).max(at - 1)
-                }
-            }
-            *lo <= *hi
-        });
+        d.rules
+            .retain_mut(|(b, _)| b.adjust(rows, insert, at, n, limit));
         Ok(())
     }
 }
