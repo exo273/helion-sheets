@@ -1,8 +1,20 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC23.1
+# Compatibilidad de Excel en Helion Sheets 1.0 RC23.2
 
 ## Qué se comprobó
 
 Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+
+## RC23.2 · Origen con fechas mixtas
+
+Excel para la Web comunicó una reparación de `xl/tables/table1.xml` al abrir Ampliación de RC23.1. El rango de la tabla y su filtro coincidían en A1:G612 y los siete nombres coincidían con los encabezados de Pedidos. El aviso no identificó la causa. RC23.2 usa `ROWS(HelionData1[#Data])` en el rango definido y las fórmulas matriciales de ampliación. La importación también acepta la forma anterior. Falta repetir la prueba en Excel para la Web.
+
+Los tres ejemplos de RC23.2 contienen 611 registros que suman 4.520. Para reproducir la prueba, abrir una copia y comprobar si Excel anuncia una reparación antes de actualizar.
+
+| Libro | Origen | Total guardado | Tras recalcular y actualizar |
+| --- | --- | ---: | ---: |
+| Helion-Sheets-RC23.2-Ampliacion.xlsx | Tabla ampliada después de generar la caché | 3.260 | 4.520 |
+| Helion-Sheets-RC23.2-Completa.xlsx | Tabla exportada con todos los registros | 4.520 | 4.520 |
+| Helion-Sheets-RC23.2-Control.xlsx | Rango fijo sin tabla de origen | 4.520 | 4.520 |
 
 ## RC23.1 · Reparación informada por Excel para la Web
 
@@ -40,7 +52,7 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 - **Escala de tiempo**. Se pueden fijar seis escalas flotantes por informe. Cada una conserva su posición al guardar. Una escala sin selección activa muestra todos los registros. El intervalo incluye ambos extremos y acepta años, trimestres, meses, días y horas. Las barras cuentan registros del origen. La vista previa combina los filtros activos. Se omiten los valores sin fecha mientras haya un intervalo aplicado. Si faltan 4.096 períodos o más se muestran solo los períodos con datos y los límites seleccionados. Una fecha nueva dentro de los límites entra en el resumen aunque ese período estuviera vacío. Se puede compartir la selección mediante las conexiones del campo de fecha. En XLSX, un origen directo con fechas numéricas formateadas en todas las filas permite generar una [escala nativa x15](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/0d578770-103b-4d74-8920-6636997b6424) por informe y campo. Se escribe el control flotante, la caché y un filtro de intervalo cuyo extremo superior es el inicio del siguiente período. La lectura recupera la selección incluso sin los metadatos propios. Los informes con la misma caché física, intervalo y conexiones recíprocas comparten una caché de escala x15. Las vistas de cada hoja hacen referencia a ella. Si las definiciones de caché son incompatibles, se generan controles independientes. La prueba de relectura elimina los metadatos privados y modifica la selección de dos informes manteniendo intacto el tercero. Para horas, texto, vacíos o proyecciones se conserva el filtro de elementos y el intervalo editable en Sheets. Para filtrar días dentro de un mes proyectado se agrega un campo auxiliar con el detalle necesario.
 - **Filas nuevas**. La ampliación está activada por defecto. Se detectan ediciones y pegados contiguos dentro de las columnas originales, con un límite de 250.000 celdas. Antes de escribir se comprueba el espacio de los resúmenes. Si alguno se solapa, se conserva la edición del origen y se avisa del bloqueo. Después de despejar la zona se puede ampliar manualmente. Deshacer revierte juntos el pegado y la actualización de los informes. Mantén el mismo ajuste de ampliación en los informes conectados para que sigan compartiendo el rango.
 - **Ampliación en Excel**. La caché apunta por nombre a una [tabla de Excel](https://support.microsoft.com/en-us/excel/overview-of-pivottables-and-pivotcharts) cuando el origen directo tiene encabezados de texto únicos y válidos. Los informes de idéntico origen reutilizan la misma tabla. Los rangos fijos, las celdas combinadas y las superposiciones incompatibles se mantienen como rangos. En Excel escribe justo debajo o inserta una fila de tabla si la expansión está desactivada. Pulsa **Datos → Actualizar todo** para recalcular los informes.
-- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en diez libros con escalas compartidas, fechas y gráfico, medida calculada, paneles independientes, panel compartido, fechas mixtas, intervalo mensual, selección de días dentro de un mes, origen ampliado a 611 registros y conexiones con rango fijo. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
+- **Validación externa**. Open XML SDK 3.3.0 para Office 2019 informó de cero errores en doce libros con escalas compartidas, fechas y gráfico, medida calculada, paneles independientes, panel compartido, fechas mixtas, intervalo mensual, selección de días dentro de un mes, origen ampliado a 611 registros y conexiones con rango fijo. Se incluyen también dos exportaciones completas de 611 registros, con y sin tabla de origen. También se verificaron las referencias y los identificadores con openpyxl y lectura directa del XML.
 - **Prueba combinada**. El ejemplo de ocho pedidos se filtró a cinco. El importe dividido por la cantidad devolvió 103 para Centro y 726/13 para Norte. Tras reabrir y quitar los filtros, el gráfico pasó de dos a tres puntos y su serie cambió de la columna G a la I. El lector independiente reconoció el gráfico, los ocho registros y la fórmula. No se ejecutó Excel de escritorio.
 
 ### Prueba pendiente en Excel de escritorio
@@ -55,7 +67,7 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 
 7. En `Helion-Sheets-RC23.1-Conexiones.xlsx`, elegir febrero en la escala de Resumen 1. Los dos primeros informes deberían pasar de cinco pedidos a dos, con un total de 810 cada uno. Resumen 3 debe conservar cinco pedidos por 2.154. Guardar y volver a abrir para comprobar las conexiones.
 
-8. En una copia de `Helion-Sheets-RC23.1-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
+8. En una copia de `Helion-Sheets-RC23.2-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
 
 Queda pendiente comprobar en Excel para la Web la ampliación con fechas mixtas del paso 8. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
 
