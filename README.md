@@ -7,12 +7,12 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC11
+## Helion Sheets 1.0 RC12
 
 El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
 
-- **Tablas de Excel.** Sheets importa resúmenes sencillos con una medida desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Las copias usan el formato de resumen de Sheets.
-- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 3,98 % y máxima del 17,08 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
+- **Tablas de Excel.** Sheets importa resúmenes con dos niveles de filas y hasta tres medidas desde un rango local o una tabla con nombre. El informe de compatibilidad enumera los que se pueden actualizar. Las copias usan el formato de resumen de Sheets.
+- **Validación ETS.** Se compararon 96 celdas de cinco libros guardados por Excel. Los 33 pronósticos directos tuvieron una diferencia porcentual absoluta media del 3,35 % y máxima del 12,15 %. Consulta el [desglose y las limitaciones](COMPATIBILITY.md) antes de usar las estimaciones.
 - **Tablas dinámicas.** Cambia entre valores y porcentajes del total general, de cada fila o de cada columna. Ordena las filas por etiqueta o por el valor agregado. La vista previa se actualiza al cambiar las opciones.
 - **Pronósticos.** El ajuste ETS compara distintas tendencias iniciales. Las celdas vacías y las fechas omitidas comparten el límite del 30 % de datos faltantes.
 - **Importación regional.** Para libros externos sin perfil, Sheets contrasta los cálculos con resultados almacenados y avisa si detecta que conviene usar punto decimal. Puedes cambiarlo en **Fórmulas → Separadores**. El idioma del editor se conserva.
@@ -87,7 +87,9 @@ Abre [Resumen.xlsx](Resumen.xlsx) y selecciona **Resumen 1**. En **Datos → Tab
 
 La actualización es manual y sustituye los datos y estilos del resumen. Si al crecer encuentra celdas vecinas con contenido, se detiene. Puedes deshacer la creación y la actualización. Insertar o eliminar filas o columnas dentro de la salida puede desvincularla de su origen.
 
-Cada resumen admite un campo de filas, uno opcional de columnas, una medida y un filtro por valor. El origen admite hasta 256 columnas y 250.000 celdas. El resultado admite hasta 50.000 celdas y 254 grupos de columnas. Las vistas previas grandes se limitan a 30 filas y 16 columnas.
+En **Más campos** puedes añadir un segundo nivel de filas, dos medidas adicionales y subtotales. Prueba con **Zona → Producto** en las filas, **Estado** en las columnas y **Importe** como suma y como recuento. Así puedes comparar el importe de los pedidos con su cantidad. Los porcentajes se calculan por separado para cada medida.
+
+Cada resumen admite un campo de columnas opcional y un filtro por valor. El origen admite hasta 256 columnas y 250.000 celdas. El resultado admite hasta 50.000 celdas y 254 grupos de columnas. Las vistas previas grandes se limitan a 30 filas y 16 columnas.
 
 **Compatibilidad XLSX.** El resultado queda en celdas normales. Sheets guarda la configuración en una extensión propia del archivo para volver a editarla. Otros editores pueden mostrar los valores y descartar esa extensión al guardar. Excel no reconoce el resumen como una tabla dinámica nativa.
 

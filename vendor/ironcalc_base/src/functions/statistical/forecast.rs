@@ -498,7 +498,39 @@ fn fit(y: &[f64], period: usize) -> Fit {
             scatter += dt * dt;
         }
     }
-    let slope = covariance / scatter;
+    let mut slope = covariance / scatter;
+    // On short histories an endpoint has high leverage. Compare a bounded
+    // Theil–Sen estimate against least squares using one-step innovations.
+    if period == 0 && (4..=32).contains(&y.len()) {
+        let mut slopes = Vec::new();
+        for (i, v) in y.iter().enumerate() {
+            for (j, w) in y[..i].iter().enumerate() {
+                slopes.push((v - w) / (i - j) as f64);
+            }
+        }
+        slopes.sort_by(f64::total_cmp);
+        let robust = (slopes[slopes.len() / 2] + slopes[(slopes.len() - 1) / 2]) / 2.;
+        let loss = |b: f64| {
+            let intercept = y
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v - b * i as f64)
+                .sum::<f64>()
+                / y.len() as f64;
+            y.iter()
+                .enumerate()
+                .skip(1)
+                .fold((0., 0.), |(abs, sq), (i, v)| {
+                    let e = v - (intercept + b * i as f64);
+                    (abs + e.abs(), sq + e * e)
+                })
+        };
+        let (abs, sq) = loss(slope);
+        let (ra, rs) = loss(robust);
+        if ra < abs && rs < sq {
+            slope = robust;
+        }
+    }
     let phases = (0..lag)
         .map(|i| {
             let vals = y.iter().enumerate().skip(i).step_by(lag);
@@ -582,6 +614,16 @@ fn fit(y: &[f64], period: usize) -> Fit {
             }
         }
     }
+    // Prefer moderate smoothing if the optimized seasonal fit improves
+    // RMSE by less than the approximate sampling uncertainty. Count
+    // complete cycles, since errors within a cycle can be correlated.
+    if period > 0 {
+        let neutral = run([0.501, 0.001, 0.001], true);
+        let df = (y.len() / period - 1) as f64;
+        if neutral.rmse <= best.rmse * (1. + (2. * df).sqrt().recip()) {
+            return neutral;
+        }
+    }
     best
 }
 
@@ -610,4 +652,19 @@ fn calendar_axis(points: &[(f64, f64)], target: Option<f64>) -> Option<Vec<f64>>
         months.push(index);
     }
     Some(months)
+}
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::*;
+
+    #[test]
+    fn short_trend_resists_an_atypical_start() {
+        let y = [10., 2., 4., 6., 8., 10.];
+        let model = fit(&y, 0);
+        assert!((model.trend - 2.).abs() < 0.1);
+        let shifted = fit(&y.map(|v| 7. * v + 100.), 0);
+        assert!((shifted.trend - 7. * model.trend).abs() < 1e-8);
+        assert!((shifted.level - (7. * model.level + 100.)).abs() < 1e-8);
+    }
 }
