@@ -196,6 +196,22 @@ fn mixed_hours_and_blanks() {
             .iter()
             .any(|(label, _)| label == "2026-07-01 09:00")
     );
+    // Simulate an external editor resizing the Excel table and appending
+    // an ISO timestamp, a label and an empty date, without updating the cache.
+    let expanded = resize_mixed(&data);
+    for bytes in [&expanded, &super::tests::native_only(expanded.clone())] {
+        let reloaded = decode(bytes).unwrap();
+        let spec = reloaded.settings(sheet).unwrap().pivot.as_ref().unwrap();
+        assert_eq!(spec.data.bottom, 12);
+        let r = summarize(&reloaded, spec).unwrap();
+        assert_eq!(r.records, 11);
+        assert_eq!(r.rows.last().unwrap().1[0], Some(3320.));
+        assert!(
+            r.rows
+                .iter()
+                .any(|(k, v)| k == "2026-07-01 09:00" && v[0] == Some(10.))
+        );
+    }
     let copy = decode(&data).unwrap();
     assert_eq!(copy.get_worksheets_properties().len(), 2);
     let q = copy.settings(sheet).unwrap().pivot.as_ref().unwrap();
@@ -296,7 +312,7 @@ fn time_buckets() {
         values,
         anchor: (2, 4),
     });
-    let bytes = encode_named(&m, "Helion-Sheets-RC20-Ejemplo.xlsx").unwrap();
+    let bytes = encode_named(&m, "Helion-Sheets-RC21-Ejemplo.xlsx").unwrap();
     let mut native = decode(&super::tests::native_only(bytes.clone())).unwrap();
     let d = native.settings(sheet).unwrap();
     let q = d.pivot.as_ref().unwrap();
@@ -346,4 +362,34 @@ fn time_buckets() {
     let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
     assert_eq!(p.date_mode, 2);
     assert_eq!(summarize(&copy, p).unwrap().headings.len(), 5);
+}
+
+#[cfg(test)]
+fn resize_mixed(data: &[u8]) -> Vec<u8> {
+    use std::io::{Cursor, Read, Write};
+    let mut input = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..input.len() {
+        let mut f = input.by_index(i).unwrap();
+        let path = f.name().unwrap().into_owned();
+        if !matches!(
+            path.as_str(),
+            "xl/tables/table1.xml" | "xl/worksheets/sheet1.xml"
+        ) {
+            out.raw_copy_file(f).unwrap();
+            continue;
+        }
+        let mut xml = String::new();
+        f.read_to_string(&mut xml).unwrap();
+        if path.starts_with("xl/tables") {
+            xml = xml.replace("A1:G9", "A1:G12");
+        } else {
+            let rows = r#"<row r="10"><c r="A10" t="inlineStr"><is><t>2026-07-01T09:45</t></is></c><c r="F10"><v>10</v></c></row><row r="11"><c r="A11" t="inlineStr"><is><t>Pendiente</t></is></c><c r="F11"><v>20</v></c></row><row r="12"><c r="F12"><v>30</v></c></row>"#;
+            xml.insert_str(xml.find("</sheetData>").unwrap(), rows);
+        }
+        out.start_file(path, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(xml.as_bytes()).unwrap();
+    }
+    out.finish().unwrap().into_inner()
 }

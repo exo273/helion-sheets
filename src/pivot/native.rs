@@ -63,9 +63,14 @@ pub(crate) fn import(
 ) {
     let sheet_paths = paths;
     let mut tables = Tables::new();
+    let mut controls = Vec::new();
     let mut pivots = BTreeMap::<u32, Vec<String>>::new();
     for (s, path) in paths {
         for (kind, part) in parts(path, read) {
+            if kind == "timeline" {
+                controls.push((kind, part));
+                continue;
+            }
             if kind == "pivotTable" {
                 pivots.entry(*s).or_default().push(part);
                 continue;
@@ -98,6 +103,58 @@ pub(crate) fn import(
             }
         }
     }
+    // Reconstruct only our own named projections. Never execute arbitrary
+    // defined-name expressions to locate a pivot source.
+    let mut originals = Tables::new();
+    if let Ok(xml) = read("xl/workbook.xml")
+        && let Ok(wb) = Document::parse(&xml)
+    {
+        for node in wb.descendants().filter(|n| n.has_tag_name("definedName")) {
+            let Some(key) = node.attribute("name") else {
+                continue;
+            };
+            let Some(suffix) = key.strip_prefix("HelionRange") else {
+                continue;
+            };
+            let mut nums = suffix.split('_').map(str::parse::<u32>);
+            let (Some(Ok(id)), Some(Ok(number)), Some(Ok(width)), None) =
+                (nums.next(), nums.next(), nums.next(), nums.next())
+            else {
+                continue;
+            };
+            let table = format!("HelionData{number}");
+            let Some(&(src, b)) = tables.get(&table.to_uppercase()) else {
+                continue;
+            };
+            let name = format!("_HelionDates{id}");
+            let f = node.text().unwrap_or_default();
+            if !(2..=256).contains(&width)
+                || !f.contains(&name)
+                || !f.contains(&format!("ROWS({table})"))
+            {
+                continue;
+            }
+            originals.insert(key.to_uppercase(), (src, b));
+            if let Some(aux) = m
+                .get_worksheets_properties()
+                .iter()
+                .position(|w| w.name == name)
+            {
+                tables.insert(
+                    key.to_uppercase(),
+                    (
+                        aux as u32,
+                        Block {
+                            left: 1,
+                            right: width as i32,
+                            ..b
+                        },
+                    ),
+                );
+            }
+        }
+    }
+    let levels = time::levels(controls, read).unwrap_or_default();
     for (s, paths) in pivots {
         if paths.len() != 1 {
             continue;
@@ -121,7 +178,9 @@ pub(crate) fn import(
                     .descendants()
                     .find(|n| n.has_tag_name("worksheetSource"))
                     .and_then(|n| n.attribute("name"))
-                && let Some(&(sheet, b)) = tables.get(&name.to_uppercase())
+                && let Some(&(sheet, b)) = originals
+                    .get(&name.to_uppercase())
+                    .or_else(|| tables.get(&name.to_uppercase()))
                 && p.sheet(m) == Ok(sheet)
                 && b.top == p.data.top
                 && b.left == p.data.left
@@ -130,14 +189,12 @@ pub(crate) fn import(
             {
                 p.data.bottom = b.bottom;
             }
-            if let Some((_, ws)) = sheet_paths.iter().find(|(sheet, _)| *sheet == s) {
-                let _ = time::load(m, s, &mut p, &parts(ws, read), &xml, read);
-            }
+            let _ = time::load(m, s, &mut p, &levels, &xml, read);
             m.settings_mut(s).pivot = Some(p);
         } else if let Some(mut spec) = definition(m, &xml, &cache, &tables) {
             if let Some((_, ws)) = sheet_paths.iter().find(|(sheet, _)| *sheet == s) {
                 let rels = parts(ws, read);
-                let _ = time::load(m, s, &mut spec, &rels, &xml, read);
+                let _ = time::load(m, s, &mut spec, &levels, &xml, read);
                 let _ = slicers::load(m, s, &mut spec, &rels, &xml, &cache, read);
             }
             m.settings_mut(s).pivot = Some(spec);

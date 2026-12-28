@@ -89,7 +89,7 @@ pub(crate) fn build(m: &Book, parts: &mut Parts, filename: &str) -> String {
                 1,
             );
             slicers::write(m, s, p, &fields, parts, &sheets);
-            time::write(m, s, p, &timelines, &fields, parts, cache_id);
+            time::write(m, s, p, &timelines, &fields, parts, &sheets);
             if s == owner
                 && sheets.iter().any(|&i| {
                     m.settings(i)
@@ -662,7 +662,9 @@ fn serialize(m: &Book, s: u32, p: &Spec, parts: &mut Parts) -> Option<Export> {
     table += "</dataFields>";
     table += &time::filters(p, &timelines);
     table += "</pivotTableDefinition>";
-    if !project
+    if let Some((name, _)) = parts.dynamic_sources.get(&sheet).filter(|_| project) {
+        cache = cache.replacen(&origin, &format!(r#"<worksheetSource name="{name}"/>"#), 1);
+    } else if !project
         && !p.fixed_range
         && let Some(name) = source::register(m, source, b, parts)
     {

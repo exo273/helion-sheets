@@ -2,7 +2,7 @@ use super::*;
 
 // Store inclusive calendar boundaries rather than a set of currently visible
 // cell labels. New dates inside a selected gap must match after an append.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Period {
     pub mode: usize,
     pub from: String,
@@ -544,26 +544,7 @@ fn calendar_range_survives_append_and_reload() {
     let report = |m: &Book| summarize(m, m.settings(1).unwrap().pivot.as_ref().unwrap()).unwrap();
     assert_eq!(report(&m).records, 5);
     paste(&mut m,0,10,1,"'2026-03-10 17:30\tSur\tSilla\t1\t50\t50\tEnviado\n'2026-05-15\tSur\tSilla\t1\t30\t30\tListo",9).unwrap();
-    for r in 2..=11 {
-        let (date, sec) = dates::timestamp(&m, 0, r, 1).unwrap();
-        let serial = ironcalc::base::formatter::dates::date_to_serial_number(
-            date[8..].parse().unwrap(),
-            date[5..7].parse().unwrap(),
-            2026,
-        )
-        .unwrap();
-        m.set_user_input(
-            0,
-            r,
-            1,
-            &(serial as f64 + sec as f64 / 86400.)
-                .to_string()
-                .replace('.', ","),
-        )
-        .unwrap();
-    }
-    m.update_range_style(&area(0, 2, 1, 10, 1), "num_fmt", "yyyy-mm-dd hh:mm")
-        .unwrap();
+    real_dates(&mut m, 11);
     m.record(12);
     assert_eq!(report(&m).records, 6);
     let data = encode(&m).unwrap();
@@ -696,4 +677,65 @@ fn selected_reports_follow_the_same_period() {
     m.record(1);
     assert_eq!(count(&m), 6);
     assert_eq!(count(&decode(&encode(&m).unwrap()).unwrap()), 6);
+}
+
+#[cfg(test)]
+fn real_dates(m: &mut Book, last: i32) {
+    for r in 2..=last {
+        let (date, sec) = dates::timestamp(m, 0, r, 1).unwrap();
+        let serial = ironcalc::base::formatter::dates::date_to_serial_number(
+            date[8..].parse().unwrap(),
+            date[5..7].parse().unwrap(),
+            2026,
+        )
+        .unwrap();
+        m.set_user_input(
+            0,
+            r,
+            1,
+            &(serial as f64 + sec as f64 / 86400.)
+                .to_string()
+                .replace('.', ","),
+        )
+        .unwrap();
+    }
+    m.update_range_style(&area(0, 2, 1, last - 1, 1), "num_fmt", "yyyy-mm-dd hh:mm")
+        .unwrap();
+}
+
+#[test]
+fn linked_excel_timelines() {
+    let mut m = sample();
+    real_dates(&mut m, 9);
+    let mut first = m.settings(1).unwrap().pivot.clone().unwrap();
+    let mut other = first.clone();
+    other.row = 3;
+    let second = publish(&mut m, other.clone(), None).unwrap();
+    let third = publish(&mut m, other, None).unwrap();
+    let ids = BTreeSet::from([m.id(1), m.id(second)]);
+    first.set_connections(1, Some(ids.clone()));
+    m.set_selected_sheet(1).unwrap();
+    publish(&mut m, first, Some(1)).unwrap();
+    let bytes = encode(&m).unwrap();
+    if let Some(path) = std::env::var_os("SHEETS_LINKED_TIME") {
+        std::fs::write(path, &bytes).unwrap();
+    }
+    let mut copy = decode(&super::tests::native_only(bytes)).unwrap();
+    for s in [1, second] {
+        let p = copy.settings(s).unwrap().pivot.as_ref().unwrap();
+        assert_eq!(p.connections.get(&1), Some(&ids));
+        assert_eq!(p.timeline[&1].mode, 4);
+    }
+    let mut p = copy.settings(1).unwrap().pivot.clone().unwrap();
+    p.timeline.get_mut(&1).unwrap().to = "2026-02".into();
+    copy.set_selected_sheet(1).unwrap();
+    publish(&mut copy, p, Some(1)).unwrap();
+    for (s, count) in [(1, 2), (second, 2), (third, 5)] {
+        assert_eq!(
+            summarize(&copy, copy.settings(s).unwrap().pivot.as_ref().unwrap())
+                .unwrap()
+                .records,
+            count
+        );
+    }
 }

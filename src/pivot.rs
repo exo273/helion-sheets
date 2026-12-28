@@ -1894,7 +1894,7 @@ mod tests {
         assert!(get(&m, first).shared.is_empty());
         m.travel(false).unwrap();
         assert_eq!(get(&m, second).height, 4);
-        let data = encode_named(&m, "Helion-Sheets-RC20-Compartido.xlsx").unwrap();
+        let data = encode_named(&m, "Helion-Sheets-RC21-Compartido.xlsx").unwrap();
         if let Some(path) = std::env::var_os("SHEETS_SHARED_SAMPLE") {
             std::fs::write(path, &data).unwrap();
         }

@@ -72,20 +72,14 @@ fn period(a: &str, b: &str, mode: usize) -> Option<timeline::Period> {
     }
     Some(t)
 }
-pub(super) fn load(
-    m: &Book,
-    s: u32,
-    p: &mut Spec,
-    rels: &[(String, String)],
-    xml: &str,
+// A shared control can live on a dashboard other than the target sheet.
+pub(super) fn levels(
+    rels: Vec<(String, String)>,
     read: &mut impl FnMut(&str) -> Res<String>,
-) -> Option<()> {
-    let pivot = Document::parse(xml).ok()?;
-    let name = pivot.root_element().attribute("name")?;
-    let source = p.sheet(m).ok()?;
+) -> Option<BTreeMap<String, usize>> {
     let mut levels = BTreeMap::new();
-    for (_, path) in rels.iter().filter(|(kind, _)| kind == "timeline") {
-        let body = read(path).ok()?;
+    for (_, path) in rels {
+        let body = read(&path).ok()?;
         let doc = Document::parse(&body).ok()?;
         for t in doc.descendants().filter(|n| n.has_tag_name("timeline")) {
             let level = index(t, "selectionLevel")?;
@@ -94,6 +88,20 @@ pub(super) fn load(
             }
         }
     }
+    Some(levels)
+}
+
+pub(super) fn load(
+    m: &Book,
+    s: u32,
+    p: &mut Spec,
+    levels: &BTreeMap<String, usize>,
+    xml: &str,
+    read: &mut impl FnMut(&str) -> Res<String>,
+) -> Option<()> {
+    let pivot = Document::parse(xml).ok()?;
+    let name = pivot.root_element().attribute("name")?;
+    let source = p.sheet(m).ok()?;
     if levels.is_empty() {
         return None;
     }
@@ -116,6 +124,21 @@ pub(super) fn load(
         }
         let label = root.attribute("sourceName")?;
         let c = (p.data.left..=p.data.right).find(|&c| value(m, source, p.data.top, c) == label)?;
+        let ids: BTreeSet<_> = root
+            .descendants()
+            .filter(|n| n.has_tag_name("pivotTable"))
+            .filter_map(|n| n.attribute("tabId")?.parse::<u32>().ok())
+            .filter(|id| {
+                m.get_model()
+                    .workbook
+                    .worksheets
+                    .iter()
+                    .any(|w| w.sheet_id == *id)
+            })
+            .collect();
+        if ids.len() > 1 {
+            p.set_connections(c, Some(ids));
+        }
         let state = child(root, "state")?;
         if let Some(selection) = child(state, "selection") {
             let t = period(

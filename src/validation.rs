@@ -260,6 +260,16 @@ pub fn write(m: &Book, bytes: Vec<u8>, filename: &str) -> Res<Vec<u8>> {
             if !extra.date_sheets.is_empty() {
                 xml = xml.replacen("</sheets>", &(extra.date_sheets.clone() + "</sheets>"), 1);
             }
+            for (name, formula) in extra.dynamic_sources.values() {
+                if let Some(pos) = xml.find("</definedNames>") {
+                    xml.insert_str(
+                        pos,
+                        &format!(
+                            r#"<definedName name="{name}" hidden="1">{formula}</definedName>"#
+                        ),
+                    );
+                }
+            }
             let marker = r#"<extLst><ext uri="{CA46FCE5-75EC-4FD5-97BC-754C07D5DAA8}"><h:textNumbers xmlns:h="urn:helion:sheets" region="en-US"/></ext></extLst></workbook>"#;
             let mut marker = marker.to_string();
             if !extra.slicer_names.is_empty() {

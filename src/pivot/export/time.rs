@@ -29,12 +29,13 @@ pub(super) fn write(
     cols: &[i32],
     fields: &[Field],
     parts: &mut Parts,
-    cache_id: u32,
+    sheets: &[u32],
 ) {
     if cols.is_empty() {
         return;
     }
     let id = s + 1;
+    let cache_id = sheets[0] + 1;
     let mut controls = String::new();
     let mut anchors = String::new();
     for (i, &c) in cols.iter().enumerate() {
@@ -47,23 +48,49 @@ pub(super) fn write(
         let hi = (last.parse::<u32>().unwrap() + 1)
             .max(b[..4].parse::<u32>().unwrap() + u32::from(!b.ends_with("-01-01")));
         let level = t.mode - 2;
-        let key = format!("NativeTimeline_Helion_{id}_{c}");
+        // Only connect reciprocal members with the same interval and physical cache.
+        let members: Vec<_> = sheets
+            .iter()
+            .copied()
+            .filter(|&j| {
+                j == s
+                    || (p.connected(c, m.id(j))
+                        && m.settings(j)
+                            .and_then(|d| d.pivot.as_ref())
+                            .is_some_and(|q| {
+                                q.connected(c, m.id(s))
+                                    && q.timeline.get(&c) == Some(t)
+                                    && q.connections.get(&c) == p.connections.get(&c)
+                            }))
+            })
+            .collect();
+        let key = format!("NativeTimeline_Helion_{}_{c}", members[0] + 1);
         let name = format!("HelionTime{id}_{c}");
-        let tab = m.id(s);
+
         let caption = xml(&value(m, p.sheet(m).unwrap(), p.data.top, c));
-        let n = parts.timeline_names.len() + 1;
-        let body = format!(
-            r#"<timelineCacheDefinition xmlns="{X15}" name="{key}" sourceName="{caption}"><pivotTables><pivotTable tabId="{tab}" name="HelionPivot{id}"/></pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="{cache_id}" filterType="dateBetween"><selection startDate="{a}T00:00:00" endDate="{b}T00:00:00"/><bounds startDate="{lo}-01-01T00:00:00" endDate="{hi}-01-01T00:00:00"/></state></timelineCacheDefinition>"#
-        );
-        slicers::add(
-            parts,
-            "_rels/workbook.xml",
-            &format!("timeCache{n}"),
-            "timelineCache",
-            &format!("timelineCaches/timelineCache{n}.xml"),
-            body,
-        );
-        parts.timeline_names.push(key.clone());
+        if !parts.timeline_names.contains(&key) {
+            let mut refs = String::new();
+            for j in members {
+                refs += &format!(
+                    r#"<pivotTable tabId="{}" name="HelionPivot{}"/>"#,
+                    m.id(j),
+                    j + 1
+                );
+            }
+            let n = parts.timeline_names.len() + 1;
+            let body = format!(
+                r#"<timelineCacheDefinition xmlns="{X15}" name="{key}" sourceName="{caption}"><pivotTables>{refs}</pivotTables><state minimalRefreshVersion="6" lastRefreshVersion="6" pivotCacheId="{cache_id}" filterType="dateBetween"><selection startDate="{a}T00:00:00" endDate="{b}T00:00:00"/><bounds startDate="{lo}-01-01T00:00:00" endDate="{hi}-01-01T00:00:00"/></state></timelineCacheDefinition>"#
+            );
+            slicers::add(
+                parts,
+                "_rels/workbook.xml",
+                &format!("timeCache{n}"),
+                "timelineCache",
+                &format!("timelineCaches/timelineCache{n}.xml"),
+                body,
+            );
+            parts.timeline_names.push(key.clone());
+        }
         controls += &format!(
             r#"<timeline name="{name}" cache="{key}" caption="{caption}" level="{level}" selectionLevel="{level}" scrollPosition="{a}T00:00:00"/>"#
         );

@@ -63,7 +63,7 @@ pub(super) fn project(
     parts: &mut Parts,
 ) -> Option<String> {
     let b = p.data;
-    let signature = format!("{source}:{b:?}:{axes:?}:{finer:?}");
+    let signature = format!("{source}:{b:?}:{axes:?}:{finer:?}:{}", p.fixed_range);
     if let Some(name) = parts.projections.get(&signature) {
         return Some(name.clone());
     }
@@ -79,15 +79,56 @@ pub(super) fn project(
     })?;
     let name = format!("_HelionDates{id}");
     let sheet = sheets[source as usize].name.replace('\'', "''");
+    // Excel refresh re-reads the named reference. Keep unused formulas
+    // outside that reference so they cannot add blank records to the cache.
+    let width = b.right - b.left + 1 + finer.len() as i32;
+    let reserve = (8192 / (width + 4 * (axes.len() + finer.len()) as i32))
+        .min(512)
+        .min(ROWS - b.bottom);
+    let mut end = b.bottom;
+    if !p.fixed_range
+        && reserve > 0
+        && let Some(table) = source::register(m, source, b, parts)
+    {
+        let key = format!(
+            "HelionRange{id}_{}_{width}",
+            table.strip_prefix("HelionData")?
+        );
+        if !m
+            .get_model()
+            .workbook
+            .defined_names
+            .iter()
+            .any(|d| d.name.eq_ignore_ascii_case(&key))
+        {
+            end += reserve;
+            let last = crate::book::col(width);
+            let top = b.top;
+            // INDEX returns a reference error on overflow rather than a partial total.
+            let formula = format!(
+                "'{name}'!$A${top}:INDEX('{name}'!${last}${top}:${last}${end},ROWS({table})+1)"
+            );
+            parts.dynamic_sources.insert(name.clone(), (key, formula));
+        }
+    }
     let mut body = format!(r#"<worksheet xmlns="{NS}"><sheetData>"#);
-    for r in b.top..=b.bottom {
+    for r in b.top..=end {
         write!(body, r#"<row r="{r}">"#).unwrap();
         let mut aux = String::new();
         let mut start = b.right - b.left + 2 + finer.len() as i32;
         for c in b.left..=b.right {
             let dst = addr(r, c - b.left + 1);
             let src = format!("'{sheet}'!{}", addr(r, c));
-            let (formula, kind, cached) = if r > b.top
+            let (formula, kind, cached) = if r > b.bottom {
+                let f = if let Some(&mode) = axes.get(&c) {
+                    let f = bucket(&src, mode, r, start, &mut aux);
+                    start += 4;
+                    f
+                } else {
+                    format!(r#"IF(ISBLANK({src}),"",{src})"#)
+                };
+                (f, "str", String::new())
+            } else if r > b.top
                 && let Some(&mode) = axes.get(&c)
             {
                 let f = bucket(&src, mode, r, start, &mut aux);
@@ -127,8 +168,12 @@ pub(super) fn project(
                 let src = format!("'{sheet}'!{}", addr(r, col));
                 let f = bucket(&src, mode, r, start, &mut aux);
                 start += 4;
-                let v = dates::period(m, source, r, col, mode)
-                    .unwrap_or_else(|| group(&value(m, source, r, col)).to_string());
+                let v = if r > b.bottom {
+                    String::new()
+                } else {
+                    dates::period(m, source, r, col, mode)
+                        .unwrap_or_else(|| group(&value(m, source, r, col)).to_string())
+                };
                 write!(
                     body,
                     r#"<c r="{dst}" t="str"><f>{}</f><v>{}</v></c>"#,

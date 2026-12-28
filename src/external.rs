@@ -372,6 +372,9 @@ pub(crate) fn remove_projections(data: &[u8], wb: &mut ironcalc::base::types::Wo
         {
             break;
         }
+        wb.defined_names.retain(|d| {
+            !(d.name.starts_with(&format!("HelionRange{id}_")) && d.formula.contains(&w.name))
+        });
         wb.worksheets.pop();
     }
 }
