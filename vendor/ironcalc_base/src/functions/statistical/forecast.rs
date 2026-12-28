@@ -786,7 +786,17 @@ fn fit(y: &[f64], period: usize) -> Fit {
         && best.phase_scatter.is_some()
         && !best.windowed
     {
-        best.trend += (initial_trend - slope) * lag as f64 / (y.len() - lag) as f64;
+        // Rotate the trend around the sample midpoint, preserving the fitted
+        // mean. Discount the first two cycles if the slopes disagree.
+        let scale = initial_trend.abs().max(slope.abs());
+        if scale > 0. {
+            let x = initial_trend / scale;
+            let z = slope / scale;
+            let agreement = (2. * x * z / (x * x + z * z)).max(0.);
+            let delta = (initial_trend - slope) * agreement * lag as f64 / (y.len() - lag) as f64;
+            best.trend += delta;
+            best.level += delta * (y.len() - 1) as f64 / 2.;
+        }
     }
     // When at least three complete cycles are available, average the
     // regression forecast with a first-cycle initialization. Decay the
