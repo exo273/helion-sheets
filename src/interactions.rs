@@ -351,7 +351,20 @@ impl Ui {
                     u.chart_dialog(Some(i));
                     return;
                 }
+                if !u.commit() {
+                    return;
+                }
                 let (r, c) = u.hit(x, y);
+                if r == 0 || c == 0 {
+                    let (h, w) = dim(&u.book.borrow(), u.sheet.get());
+                    u.select((r.max(1), c.max(1)), false);
+                    u.select(
+                        (if r == 0 { h } else { r }, if c == 0 { w } else { c }),
+                        true,
+                    );
+                    u.context(x, y);
+                    return;
+                }
                 let a = u.area();
                 if r < a.row || r >= a.row + a.height || c < a.column || c >= a.column + a.width {
                     u.select((r, c), false)

@@ -655,11 +655,27 @@ impl Ui {
             e.add_controller(keys);
         }
     }
-    fn key(self: &Rc<Self>, k: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
+    pub(crate) fn menu_pos(&self) -> (f64, f64) {
+        let (cols, rows) = self.axes();
+        let (r, c) = self.anchor.get();
+        let pick = |a: Axis, n, origin| {
+            a.iter()
+                .find(|v| v.0 == n)
+                .map_or(origin, |v| v.1 + v.2 / 2.)
+        };
+        (pick(cols, c, X + 10.), pick(rows, r, Y + 10.))
+    }
+    pub(crate) fn key(self: &Rc<Self>, k: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
         use gdk::{Key as K, ModifierType as M};
         use glib::Propagation::*;
         let shift = mods.contains(M::SHIFT_MASK);
         let ctrl = mods.contains(M::CONTROL_MASK);
+        if self.extra_key(k, mods) {
+            return Stop;
+        }
+        if mods.intersects(M::ALT_MASK | M::SUPER_MASK | M::META_MASK) {
+            return Proceed;
+        }
         if ctrl {
             let a = match k.to_lower() {
                 K::l if shift => "Filtro",

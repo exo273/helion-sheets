@@ -216,7 +216,7 @@ pub fn show(u: &Rc<Ui>) {
             .child(&list)
             .build(),
     );
-    let later = Button::with_label("Más tarde");
+    let later = Button::with_label(tr("Más tarde"));
     let weak = dialog.downgrade();
     later.connect_clicked(move |_| {
         if let Some(w) = weak.upgrade() {

@@ -1,5 +1,5 @@
 use super::*;
-const TABS: &[(&str, &[&str])] = &[
+pub(crate) const TABS: &[(&str, &[&str])] = &[
     (
         "Inicio",
         &[
@@ -119,6 +119,8 @@ const TABS: &[(&str, &[&str])] = &[
             "Duplicar hoja",
             "Eliminar hoja",
             "|",
+            "Idioma",
+            "Atajos de teclado",
             "Claro",
             "Oscuro",
             "Sistema",
@@ -144,7 +146,7 @@ const TABS: &[(&str, &[&str])] = &[
         ],
     ),
 ];
-fn icon(t: &str) -> &'static str {
+pub(crate) fn icon(t: &str) -> &'static str {
     match t {
         "Imprimir" => "document-print-symbolic",
         "Nuevo" => "document-new-symbolic",
@@ -168,7 +170,10 @@ fn icon(t: &str) -> &'static str {
 }
 impl Ui {
     fn tool(self: &Rc<Self>, key: &'static str) -> Button {
-        let b = button(key, icon(key));
+        let b = button(tr(key), icon(key));
+        if let Some(keys) = commands::hint(key) {
+            b.set_tooltip_text(Some(&format!("{}   ·   {keys}", tr(key))))
+        }
         match key {
             "Color de texto" | "Relleno" => {
                 let t = if key == "Relleno" { "▰" } else { "A" };
@@ -184,7 +189,7 @@ impl Ui {
                 b.set_child(Some(&l))
             }
             "Funciones" => b.set_label("ƒx"),
-            "Autosuma" => b.set_label("Σ  Autosuma"),
+            "Autosuma" => b.set_label(&format!("Σ  {}", tr(key))),
             "Moneda" => b.set_label("$"),
             _ => {}
         }
@@ -214,7 +219,7 @@ impl Ui {
         root.append(&frame);
         let mut first = None;
         for &(title, items) in TABS {
-            let b = gtk::ToggleButton::with_label(title);
+            let b = gtk::ToggleButton::with_label(tr(title));
             b.add_css_class("flat");
             b.set_group(first.as_ref());
             b.set_focus_on_click(false);
@@ -249,52 +254,6 @@ impl Ui {
             }
         }
     }
-    pub fn context(self: &Rc<Self>, x: f64, y: f64) {
-        let p = gtk::Popover::new();
-        let list = Row::new(Vertical, 2);
-        for k in [
-            "Copiar",
-            "Cortar",
-            "Pegar",
-            "Insertar fila",
-            "Insertar columna",
-            "Eliminar fila",
-            "Eliminar columna",
-            "Borrar",
-            "Relleno",
-            "Ordenar",
-            "Filtro",
-            "Validación",
-        ] {
-            let b = button(k, "");
-            let row = Row::new(Horizontal, 10);
-            let i = if k.starts_with("Insertar") {
-                "list-add-symbolic"
-            } else if k.starts_with("Eliminar") {
-                "list-remove-symbolic"
-            } else if k == "Relleno" {
-                "applications-graphics-symbolic"
-            } else {
-                icon(k)
-            };
-            row.append(&gtk::Image::from_icon_name(i));
-            row.append(&label(k));
-            b.set_child(Some(&row));
-            let pop = p.downgrade();
-            bind(&b, self, move |u| {
-                if let Some(pop) = pop.upgrade() {
-                    pop.popdown()
-                }
-                u.action(k)
-            });
-            list.append(&b);
-        }
-        p.set_child(Some(&list));
-        p.set_parent(&self.grid);
-        p.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        p.connect_closed(|p| p.unparent());
-        p.popup()
-    }
     #[allow(deprecated)]
     fn prompt(
         self: &Rc<Self>,
@@ -303,7 +262,7 @@ impl Ui {
         apply: impl Fn(&Rc<Ui>, &str) + 'static,
     ) {
         let d = gtk::Dialog::builder()
-            .title(title)
+            .title(tr(title))
             .modal(true)
             .transient_for(&self.win)
             .default_width(350)
@@ -317,8 +276,8 @@ impl Ui {
             .margin_end(16)
             .build();
         d.content_area().append(&e);
-        d.add_button("Cancelar", gtk::ResponseType::Cancel);
-        d.add_button("Aceptar", gtk::ResponseType::Accept);
+        d.add_button(tr("Cancelar"), gtk::ResponseType::Cancel);
+        d.add_button(tr("Aceptar"), gtk::ResponseType::Accept);
         d.set_default_response(gtk::ResponseType::Accept);
         let w = Rc::downgrade(self);
         d.connect_response(move |d, res| {
@@ -588,14 +547,22 @@ impl Ui {
             "Combinar" => self.change(|m, a| m.merge_cells_center(a)),
             "Separar" => self.change(|m, a| m.unmerge_cells(a)),
             "Rellenar abajo" => self.change(|m, a| {
+                let from = a.row - i32::from(a.height == 1);
+                if from < 1 {
+                    return Err("Selecciona una celda con datos encima".into());
+                }
                 m.auto_fill_rows(
-                    &area(a.sheet, a.row, a.column, 1, a.width),
+                    &area(a.sheet, from, a.column, 1, a.width),
                     a.row + a.height - 1,
                 )
             }),
             "Rellenar derecha" => self.change(|m, a| {
+                let from = a.column - i32::from(a.width == 1);
+                if from < 1 {
+                    return Err("Selecciona una celda con datos a la izquierda".into());
+                }
                 m.auto_fill_columns(
-                    &area(a.sheet, a.row, a.column, a.height, 1),
+                    &area(a.sheet, a.row, from, a.height, 1),
                     a.column + a.width - 1,
                 )
             }),
@@ -688,7 +655,7 @@ impl Ui {
             }
             "Funciones" => {
                 let d = gtk::Dialog::builder()
-                    .title("Insertar función")
+                    .title(tr("Insertar función"))
                     .modal(true)
                     .transient_for(&self.win)
                     .build();
@@ -738,6 +705,8 @@ impl Ui {
                 "Máximo" => "MAX",
                 _ => "MIN",
             }),
+            "Idioma" => self.language_dialog(),
+            "Atajos de teclado" => self.help_keys(),
             "Recuperar" => recovery::show(self),
             "Imprimir" | "Exportar PDF" => self.print_preview(k == "Exportar PDF"),
             "Área de impresión" | "Quitar área" => self.set_print_area(k == "Quitar área"),

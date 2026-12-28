@@ -36,3 +36,5 @@ button.sample:checked {border-color:@accent_color;background:alpha(@accent_color
 progressbar.summary trough, progressbar.summary progress {min-height:10px;border-radius:5px;}
 progressbar.summary progress {background:#17a781;}
 progressbar.summary.negative progress {background:#ed7359;}
+button.menu-item {padding:4px 10px;min-height:24px;}
+button.menu-item:focus-visible, .tabs button:focus-visible, .ribbon button:focus-visible {outline:2px solid @accent_color;outline-offset:-2px;}

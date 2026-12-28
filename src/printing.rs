@@ -349,7 +349,7 @@ fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) 
     match op.run(gtk::PrintOperationAction::PrintDialog, Some(parent)) {
         Ok(gtk::PrintOperationResult::Apply) => parent.close(),
         Err(e) => gtk::AlertDialog::builder()
-            .message("No se pudo imprimir")
+            .message(tr("No se pudo imprimir"))
             .detail(e.to_string())
             .build()
             .show(Some(parent)),
@@ -363,7 +363,7 @@ async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>) -> Res<()> {
         .name
         .clone();
     let chooser = gtk::FileDialog::builder()
-        .title("Exportar PDF")
+        .title(tr("Exportar PDF"))
         .initial_name(format!("{name}.pdf"))
         .default_filter(&filter)
         .build();
@@ -438,20 +438,21 @@ impl Ui {
             .build();
         row.append(&scroll);
         let option = |name: &str, items: &[&str]| {
-            let l = label(name);
+            let l = label(tr(name));
             l.set_xalign(0.);
             l.add_css_class("heading");
             side.append(&l);
-            let v = tools::dropdown(items);
+            let v = tools::dropdown(&items.iter().map(|s| tr(s)).collect::<Vec<_>>());
+            v.update_property(&[gtk::accessible::Property::Label(tr(name))]);
             side.append(&v);
             v
         };
         let mut choices = vec![
             "Hoja activa".to_string(),
-            format!("Selección · {}", range(&a)),
+            format!("{} · {}", tr("Selección"), range(&a)),
         ];
         if let Some(v) = &stored {
-            choices.push(format!("Área · {}", range(v)))
+            choices.push(format!("{} · {}", tr("Área"), range(v)))
         }
         let scope = option(
             "Imprimir",
@@ -470,7 +471,7 @@ impl Ui {
             &["Normales · 15 mm", "Estrechos · 7 mm", "Amplios · 25 mm"],
         );
         let toggle = |text: &str, on| {
-            let v = gtk::CheckButton::with_label(text);
+            let v = gtk::CheckButton::with_label(tr(text));
             v.set_active(on);
             side.append(&v);
             v
@@ -491,8 +492,8 @@ impl Ui {
         let nav = Row::new(Horizontal, 12);
         nav.set_halign(gtk::Align::Center);
         view.append(&nav);
-        let prev = button("Página anterior", "go-previous-symbolic");
-        let next = button("Página siguiente", "go-next-symbolic");
+        let prev = button(tr("Página anterior"), "go-previous-symbolic");
+        let next = button(tr("Página siguiente"), "go-next-symbolic");
         let counter = label("");
         nav.append(&prev);
         nav.append(&counter);
@@ -503,8 +504,8 @@ impl Ui {
         info.set_hexpand(true);
         info.set_xalign(0.);
         foot.append(&info);
-        let save = Button::with_label("Exportar PDF");
-        let print = Button::with_label("Imprimir");
+        let save = Button::with_label(tr("Exportar PDF"));
+        let print = Button::with_label(tr("Imprimir"));
         if pdf {
             save.add_css_class("suggested-action")
         } else {
@@ -641,7 +642,7 @@ impl Ui {
                 glib::spawn_future_local(async move {
                     if let Err(e) = export(u, w.clone(), p).await {
                         gtk::AlertDialog::builder()
-                            .message("No se pudo exportar")
+                            .message(tr("No se pudo exportar"))
                             .detail(e)
                             .build()
                             .show(Some(&w))
