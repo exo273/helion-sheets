@@ -141,7 +141,9 @@ pub fn start(
                     u.error("Libro recuperado   ·   Guarda una copia para conservarlo");
                 } else {
                     let book = u.book.borrow();
-                    let note = if book.macros.is_some() {
+                    let note = if diagnostics::needs_review(&book) {
+                        "Fórmulas → Revisar cálculos"
+                    } else if book.macros.is_some() {
                         "VBA · Alt+F8 para leer macros · Copias y recuperación sin código"
                     } else if !book.compatibility.is_empty() {
                         "Revisa Archivo → Compatibilidad antes de guardar"
@@ -206,6 +208,9 @@ impl Ui {
                 "Estos elementos del original pueden perderse al guardar\n\n• {}",
                 book.compatibility.join("\n• ")
             ));
+        }
+        if diagnostics::needs_review(&book) {
+            lines.push(format!("{} → {}", tr("Fórmulas"), tr("Revisar cálculos")));
         }
         if lines.is_empty() {
             lines.push(

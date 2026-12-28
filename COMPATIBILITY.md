@@ -1,19 +1,21 @@
-# Compatibilidad de Excel en Helion Sheets 1.0 RC7
+# Compatibilidad de Excel en Helion Sheets 1.0 RC9
 
 ## Qué se comprobó
 
-Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce 497 de esos nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
+Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.microsoft.com/en-us/excel/excel-functions-alphabetical). Se separaron los nombres agrupados, se normalizó BETA.INV y se excluyeron métodos de entidades que empiezan por punto. El motor reconoce los 524 nombres y también ECMA.CEILING. La prueba de nombres verifica que cada traducción española vuelve a identificar la misma función. La tabla indica disponibilidad en el catálogo. La compatibilidad de argumentos, cálculos y formatos se verifica por separado.
 
-## Cobertura de ejecución en RC7
+## Cobertura de ejecución en RC9
 
-El motor ejecutó 2.774 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
+El motor ejecutó 2.780 pruebas, incluidas las ocho antes omitidas. Para medir la cobertura de nombres, ejecuta desde la raíz del repositorio lo siguiente.
 
 ~~~sh
 SHEETS_TRACE_FUNCTIONS=1 cargo test --manifest-path vendor/ironcalc_base/Cargo.toml --lib -- --nocapture 2> /tmp/helion-functions.log
 awk '$1=="EXEC" && $2=="value" {print $3}' /tmp/helion-functions.log | sort -u | wc -l
 ~~~
 
-Se observaron 492 nombres con algún resultado sin error de nivel superior, incluyendo ECMA.CEILING. Una matriz puede contener errores internos. LAMBDA sigue una ruta propia y se verificó con `LAMBDA(x,x+1)(4)`. NA devuelve un error por definición y se comprobó con ISNA. Así quedan casos ejecutados para 493 nombres del índice de Microsoft. Las cuatro funciones ETS siguen sin implementación. Esta medición no certifica cada argumento ni todos los resultados contra Excel.
+Se observaron 507 nombres con algún resultado sin error de nivel superior, incluido ECMA.CEILING, que está fuera del índice. Una matriz puede contener errores internos. LAMBDA se evalúa por otra ruta. NA devuelve un error por definición y se comprobó con ISNA. GETPIVOTDATA se comprobó en las pruebas de la aplicación con una tabla publicada y reabierta. En total hay casos locales para **509 de 524** nombres. Los otros 15 se reconocen y se comprueba que indiquen su indisponibilidad. Esta cobertura no certifica equivalencia con Excel para todos los argumentos.
+
+**Fórmulas → Revisar cálculos** muestra errores activos, aproximaciones ETS y llamadas sin proveedor que se ejecutaron, incluso si SI.ERROR ocultó el resultado. El buscador filtra por hoja, dirección, función señalada o error y presenta hasta cien coincidencias. Pulsa sobre una incidencia para navegar a una celda visible. El inspector no detecta todos los números incorrectos ni sustituye la auditoría de resultados guardados.
 
 La [batería de referencia](vendor/ironcalc_base/src/test/test_helion_coverage.rs) usa identidades matemáticas, series lineales, flujos anuales y el [ejemplo ODDFYIELD de Microsoft](https://support.microsoft.com/en-us/excel/functions/oddfyield-function). Para las fechas de 1900 se contrastan el número almacenado y la representación visible, incluido el [día ficticio de Excel](https://learn.microsoft.com/en-us/troubleshoot/microsoft-365-apps/excel/wrongly-assumes-1900-is-leap-year).
 
@@ -97,29 +99,37 @@ Añade `SHEETS_ROUNDTRIP=1` para guardar y volver a leer una copia en memoria. O
 - Los enlaces internos a celdas pueden navegar entre hojas visibles. Los enlaces web y de correo requieren confirmación. Para otros destinos se ofrece copiar la dirección. Los datos de libros externos provienen de las copias guardadas en el XLSX cuando existen.
 - La guía de VBA y VBScript es estática. Explica algunas operaciones y traduce fórmulas literales A1 en inglés. No ejecuta código, no implementa COM, no resuelve expresiones construidas en tiempo de ejecución ni guarda el proyecto VBA en una copia XLSX.
 
-## Funciones pendientes
+## Alcance combinado de RC8 y RC9
 
-Hay **27 nombres ausentes** y **4 reconocidos sin cálculo**. Los otros 493 nombres del índice requieren validación por escenario. Por ejemplo, `SHEETS()` admite contar hojas, pero el motor todavía no admite el argumento de referencia de `SHEETS(A1)`.
+Las 14 muestras públicas anteriores no contienen llamadas directas a las 31 funciones de esta etapa. Para comprobarlas se añadieron [pruebas del motor](vendor/ironcalc_base/src/test/test_rc9.rs), de traducción, de la interfaz y de intercambio XLSX. Las pruebas heredadas que exigían un error de función sin implementar para ETS y SHEETS ahora verifican resultados numéricos o errores de argumento.
 
-### Nombres ausentes por área de trabajo
+| Funciones | Alcance y límites |
+|---|---|
+| [GROUPBY](https://support.microsoft.com/en-us/excel/functions/groupby-function) y [PIVOTBY](https://support.microsoft.com/en-us/excel/functions/pivotby-function) | Una clave por eje, una medida, agregadores habituales o LAMBDA, filtro, orden de claves y total general. Las jerarquías, múltiples medidas y opciones avanzadas quedan pendientes. |
+| GETPIVOTDATA | Lee resúmenes publicados por Sheets desde A1. Requiere que el valor buscado esté en la tabla. No reconstruye las cachés dinámicas nativas de Excel. |
+| [EUROCONVERT](https://support.microsoft.com/en-us/excel/functions/euroconvert-function) y BAHTTEXT | Tipos irrevocables para los códigos de la tabla de Microsoft, con precisión intermedia opcional, y escritura de importes en tailandés. [Referencia del BCE](https://www.ecb.europa.eu/pub/pdf/other/the_first_euros_2015en.pdf#page=253). |
+| DBCS, JIS y PHONETIC | Ancho completo de ASCII y katakana, lectura y conservación de anotaciones rPh de cadenas compartidas. Sin anotación se devuelve el texto base. No se infiere la pronunciación ni se procesan todas las variantes de cadenas en línea. |
+| [FILTERXML](https://support.microsoft.com/en-us/excel/functions/filterxml-function) | XPath local, sin descarga implícita ni DTD. Los nodos se devuelven como texto. |
+| [ENTITY](https://support.microsoft.com/en-us/excel/functions/entity-function), [FIELDVALUE](https://support.microsoft.com/en-us/excel/functions/fieldvalue-function) y [FORMATNUMBER](https://support.microsoft.com/en-us/excel/functions/formatnumber-function) | Entidades locales y campos directos, formato preferido numérico en celdas con estilo General. No se propagan todos los metadatos a través de otras expresiones ni se importan tipos vinculados de Microsoft. Un campo ausente usa el error de valor disponible en Sheets. |
+| [FORECAST.ETS](https://support.microsoft.com/en-us/excel/functions/forecast-ets-function), CONFINT, SEASONALITY y STAT | Modelo aditivo con ajuste propio, intervalos normales y métricas de error. Admite ejes regulares, fechas mensuales comunes, agregación y hasta 30 % de huecos temporales. Límite de 100.000 observaciones. La detección automática y los coeficientes son estimaciones propias y pueden diferir de Excel. |
 
-| Área | Cantidad | Funciones | Qué falta comprobar o implementar |
-|---|---:|---|---|
-| Agrupaciones | 2 | GROUPBY, PIVOTBY | Claves, agregadores, filtros, orden, totales y matrices de salida |
-| Tablas dinámicas | 1 | GETPIVOTDATA | Resolver el informe por celda, campos, elementos y totales |
-| Conversión local | 2 | EUROCONVERT, BAHTTEXT | Tipos fijos de conversión, redondeo y escritura de importes en tailandés |
-| Escritura y fonética | 3 | DBCS, JIS, PHONETIC | Conversión de ancho según idioma y lectura de anotaciones fonéticas del libro |
-| XML | 1 | FILTERXML | Consultas XPath sobre XML local |
-| Valores enriquecidos | 3 | ENTITY, FIELDVALUE, FORMATNUMBER | Conservar campos y formato junto al valor que se usa en operaciones |
-| Imágenes y servicios | 5 | IMAGE, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE | Definir proveedores, permisos, caché y comportamiento sin conexión |
-| Cubos OLAP | 7 | CUBEKPIMEMBER, CUBEMEMBER, CUBEMEMBERPROPERTY, CUBERANKEDMEMBER, CUBESET, CUBESETCOUNT, CUBEVALUE | Conexión al modelo, medidas, conjuntos y miembros |
-| Integraciones de escritorio | 3 | CALL, REGISTER.ID, RTD | Evaluar la compatibilidad de complementos y servidores externos por plataforma |
+### Funciones que requieren proveedores
 
-### Nombres reconocidos sin cálculo
+| Proveedor | Nombres reconocidos sin ejecución |
+|---|---|
+| Imágenes, red y datos en línea | IMAGE, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE |
+| Cubos OLAP | CUBEKPIMEMBER, CUBEMEMBER, CUBEMEMBERPROPERTY, CUBERANKEDMEMBER, CUBESET, CUBESETCOUNT, CUBEVALUE |
+| Integraciones de escritorio | CALL, REGISTER.ID, RTD |
 
-`FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY` y `FORECAST.ETS.STAT` se traducen a la familia `PRONOSTICO.ETS`. Las cuatro rutas devuelven incondicionalmente el [error de función sin implementar](vendor/ironcalc_base/src/functions/statistical/forecast.rs). La prueba `cargo test --locked formulas::forecast_ets_catalog_limit` reproduce este límite. El pronóstico lineal utiliza otra ruta.
+El catálogo identifica estas funciones y la evaluación devuelve un error explícito. Con esta versión, abrir un libro no ejecuta esos complementos ni envía sus argumentos a servicios externos.
 
-Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 funciones en las fórmulas XML revisadas. Sus resultados no miden la cobertura de este grupo.
+### Precisión y regresiones
+
+SUMA aplica compensación de Neumaier y comprueba desbordamientos. VF calcula primero el factor de anualidad y utiliza ln_1p y exp_m1 para tasas diminutas. Hay pruebas de redondeo positivo y negativo, cancelación, desbordamiento, referencias circulares y recuperación al eliminar el ciclo. HOJAS acepta referencias simples. El motor sigue usando números de doble precisión.
+
+Para exigir coincidencia de tipos y una tolerancia numérica de 10⁻¹² multiplicada por el mayor valor entre 1 y la magnitud esperada, añade `SHEETS_AUDIT_PRECISE=1` al comando de diagnóstico. Este modo detectó una discrepancia en VF en H20 de la segunda hoja de FormulaEvalTestData_Copy.xlsx que quedaba dentro del margen anterior. La prueba de regresión conserva ese caso.
+
+Tras corregir VF, la auditoría estricta de RC9 reprodujo los resultados de las 14 muestras públicas tanto al abrir como al guardar y reabrir. Coincidieron 8.670 de 8.670 celdas con punto decimal y 8.659 con coma decimal. En un libro privado de costeo, las 16.649 celdas comparadas coincidieron en ambas configuraciones y en las dos pasadas.
 
 ## Índice de funciones del motor
 
@@ -151,6 +161,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | AVERAGEA | PROMEDIOA |
 | AVERAGEIF | PROMEDIO.SI |
 | AVERAGEIFS | PROMEDIO.SI.CONJUNTO |
+| BAHTTEXT | TEXTOBAHT |
 | BASE | BASE |
 | BESSELI | BESSELI |
 | BESSELJ | BESSELJ |
@@ -174,6 +185,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | BITXOR | BIT.XO |
 | BYCOL | BYCOL |
 | BYROW | BYROW |
+| CALL | LLAMAR |
 | CEILING | MULTIPLO.SUPERIOR |
 | CEILING.MATH | MULTIPLO.SUPERIOR.MAT |
 | CEILING.PRECISE | MULTIPLO.SUPERIOR.EXACTO |
@@ -225,6 +237,13 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | CRITBINOM | CRITBINOM |
 | CSC | CSC |
 | CSCH | CSCH |
+| CUBEKPIMEMBER | MIEMBROKPICUBO |
+| CUBEMEMBER | MIEMBROCUBO |
+| CUBEMEMBERPROPERTY | PROPIEDADMIEMBROCUBO |
+| CUBERANKEDMEMBER | MIEMBRORANGOCUBO |
+| CUBESET | CONJUNTOCUBO |
+| CUBESETCOUNT | RECUENTOCONJUNTOCUBO |
+| CUBEVALUE | VALORCUBO |
 | CUMIPMT | PAGO.INT.ENTRE |
 | CUMPRINC | PAGO.PRINC.ENTRE |
 | DATE | FECHA |
@@ -235,6 +254,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | DAYS | DIAS |
 | DAYS360 | DIAS360 |
 | DB | DB |
+| DBCS | DBCS |
 | DCOUNT | BDCONTAR |
 | DCOUNTA | BDCONTARA |
 | DDB | DDB |
@@ -244,6 +264,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | DECIMAL | CONV.DECIMAL |
 | DEGREES | GRADOS |
 | DELTA | DELTA |
+| DETECTLANGUAGE | DETECTARIDIOMA |
 | DEVSQ | DESVIA2 |
 | DGET | BDEXTRAER |
 | DISC | TASA.DESC |
@@ -264,12 +285,14 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | EDATE | FECHA.MES |
 | EFFECT | INT.EFECTIVO |
 | ENCODEURL | URLCODIF |
+| ENTITY | ENTIDAD |
 | EOMONTH | FIN.MES |
 | ERF | FUN.ERROR |
 | ERF.PRECISE | FUN.ERROR.EXACTO |
 | ERFC | FUN.ERROR.COMPL |
 | ERFC.PRECISE | FUN.ERROR.COMPL.EXACTO |
 | ERROR.TYPE | TIPO.DE.ERROR |
+| EUROCONVERT | EUROCONVERT |
 | EVEN | REDONDEA.PAR |
 | EXACT | IGUAL |
 | EXP | EXP |
@@ -285,7 +308,9 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | FACTDOUBLE | FACT.DOBLE |
 | FALSE | FALSO |
 | FDIST | FDIST |
+| FIELDVALUE | VALORCAMPO |
 | FILTER | FILTRAR |
+| FILTERXML | XMLFILTRO |
 | FIND | ENCONTRAR |
 | FINDB | ENCONTRARB |
 | FINV | FINV |
@@ -301,6 +326,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | FORECAST.ETS.SEASONALITY | PRONOSTICO.ETS.ESTACIONALIDAD |
 | FORECAST.ETS.STAT | PRONOSTICO.ETS.STAT |
 | FORECAST.LINEAR | PRONOSTICO.LINEAL |
+| FORMATNUMBER | FORMATONUMERO |
 | FORMULATEXT | FORMULATEXTO |
 | FREQUENCY | FRECUENCIA |
 | FTEST | FTEST |
@@ -317,6 +343,8 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | GCD | M.C.D |
 | GEOMEAN | MEDIA.GEOM |
 | GESTEP | MAYOR.O.IGUAL |
+| GETPIVOTDATA | IMPORTARDATOSDINAMICOS |
+| GROUPBY | AGRUPARPOR |
 | GROWTH | CRECIMIENTO |
 | HARMEAN | MEDIA.ARMO |
 | HEX2BIN | HEX.A.BIN |
@@ -333,6 +361,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | IFNA | SI.ND |
 | IFS | SI.CONJUNTO |
 | IMABS | IM.ABS |
+| IMAGE | IMAGEN |
 | IMAGINARY | IMAGINARIO |
 | IMARGUMENT | IM.ANGULO |
 | IMCONJUGATE | IM.CONJUGADA |
@@ -381,6 +410,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | ISPMT | INT.PAGO.DIR |
 | ISREF | ESREF |
 | ISTEXT | ESTEXTO |
+| JIS | JIS |
 | KURT | CURTOSIS |
 | LAMBDA | LAMBDA |
 | LARGE | K.ESIMO.MAYOR |
@@ -469,7 +499,9 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | PERMUT | PERMUTACIONES |
 | PERMUTATIONA | PERMUTACIONESA |
 | PHI | FI |
+| PHONETIC | FONETICO |
 | PI | PI |
+| PIVOTBY | PIVOTARPOR |
 | PMT | PAGO |
 | POISSON | POISSON |
 | POISSON.DIST | POISSON.DIST |
@@ -499,6 +531,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | REGEXEXTRACT | REGEXEXTRACT |
 | REGEXREPLACE | REGEXREPLACE |
 | REGEXTEST | REGEXTEST |
+| REGISTER.ID | ID.REGISTRO |
 | REPLACE | REEMPLAZAR |
 | REPLACEB | REEMPLAZARB |
 | REPT | REPETIR |
@@ -512,6 +545,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | ROWS | FILAS |
 | RRI | RRI |
 | RSQ | COEFICIENTE.R2 |
+| RTD | RDTR |
 | SCAN | SCAN |
 | SEARCH | HALLAR |
 | SEARCHB | HALLARB |
@@ -542,6 +576,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | STDEVP | STDEVP |
 | STDEVPA | DESVESTPA |
 | STEYX | ERROR.TIPICO.XY |
+| STOCKHISTORY | HISTORIALCOTIZACIONES |
 | SUBSTITUTE | SUSTITUIR |
 | SUBTOTAL | SUBTOTALES |
 | SUM | SUMA |
@@ -579,6 +614,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | TOCOL | TOCOL |
 | TODAY | HOY |
 | TOROW | TOROW |
+| TRANSLATE | TRADUCIR |
 | TRANSPOSE | TRANSPONER |
 | TREND | TENDENCIA |
 | TRIM | ESPACIOS |
@@ -603,6 +639,7 @@ Las 14 muestras públicas anteriores no contienen llamadas directas a estas 31 f
 | VDB | DVS |
 | VLOOKUP | BUSCARV |
 | VSTACK | VSTACK |
+| WEBSERVICE | SERVICIOWEB |
 | WEEKDAY | DIASEM |
 | WEEKNUM | NUM.DE.SEMANA |
 | WEIBULL | WEIBULL |

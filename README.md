@@ -7,7 +7,14 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC7
+## Helion Sheets 1.0 RC9
+
+Esta compilación reúne RC8 y RC9. El catálogo reconoce los 524 nombres del índice revisado. Hay casos de cálculo local para 509 y 15 necesitan servicios o complementos aún no conectados.
+
+- **Fórmulas → Revisar cálculos** permite buscar errores y saltar a la celda. También señala pronósticos estimados y funciones sin proveedor, incluso dentro de SI.ERROR.
+- **Agrupación y análisis.** AGRUPARPOR y PIVOTARPOR admiten una medida y una clave por eje. IMPORTARDATOSDINAMICOS consulta los resúmenes creados en Sheets. La familia PRONOSTICO.ETS utiliza un modelo aditivo propio.
+- **Precisión.** SUMA conserva términos pequeños durante cancelaciones y VF mejora el cálculo con tasas diminutas. Se comprueban referencias circulares y redondeo de importes.
+- **Intercambio.** Se agregaron conversiones locales, consultas XPath, anotaciones fonéticas, entidades con campos y formatos numéricos asociados a fórmulas.
 
 - **Fórmulas → Separadores.** Elige cómo interpretar el texto numérico en cada libro. Con coma decimal, `1,000` equivale a 1. Con punto decimal, equivale a 1000. La fecha de texto `03/04/2025` corresponde al 3 de abril con coma o al 4 de marzo con punto. Para intercambiar datos entre regiones, usa fechas ISO como `2025-04-03` o la función FECHA.
 - **Importación.** Revisa los avisos de VALOR, VALOR.NUMERO y FECHANUMERO cuando el cálculo difiera del resultado almacenado. Puedes deshacer el cambio de perfil.

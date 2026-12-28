@@ -56,6 +56,7 @@ pub(crate) const TABS: &[(&str, &[&str])] = &[
             "|",
             "Funciones",
             "Recalcular",
+            "Revisar cálculos",
             "Separadores",
             "Macros",
         ],
@@ -747,6 +748,7 @@ impl Ui {
             "Área de impresión" | "Quitar área" => self.set_print_area(k == "Quitar área"),
             "Macros" => macros::show(self),
             "Compatibilidad" => self.compatibility_report(),
+            "Revisar cálculos" => self.inspect(),
             "Separadores" => self.number_dialog(None),
             "Recalcular" => {
                 let now = std::time::Instant::now();

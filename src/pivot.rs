@@ -19,6 +19,17 @@ pub struct Spec {
     pub width: i32,
 }
 impl Spec {
+    pub fn fields(&self, m: &Book) -> Option<(i32, i32, String, String, Option<String>)> {
+        let sheet = self.sheet(m).ok()?;
+        let heading = |c| value(m, sheet, self.data.top, c);
+        Some((
+            self.height,
+            self.width,
+            heading(self.measure),
+            heading(self.row),
+            self.column.map(heading),
+        ))
+    }
     fn sheet(&self, m: &Book) -> Res<u32> {
         m.get_model()
             .workbook
@@ -805,6 +816,34 @@ mod tests {
         p.op = 0;
         p.filter = Some((7, "Pendiente".into()));
         assert_eq!(summarize(&m, &p).unwrap().records, 2);
+    }
+    #[test]
+    fn summary_reference_roundtrip() {
+        let mut m = orders().unwrap();
+        let p = spec(&m);
+        let s = publish(&mut m, p, None).unwrap();
+        for (i, suffix) in [
+            "",
+            r#", "Zona","Centro","Producto","Lámpara""#,
+            r#","Zona","Ausente""#,
+        ]
+        .iter()
+        .enumerate()
+        {
+            let f = crate::formulas::translate(
+                &m,
+                s,
+                (i as i32 + 1, 9),
+                &format!(r#"=GETPIVOTDATA("Importe",A1{suffix})"#),
+            );
+            m.set_user_input(s, i as i32 + 1, 9, &f).unwrap();
+        }
+        let copy = decode(&encode(&m).unwrap()).unwrap();
+        for book in [&m, &copy] {
+            assert_eq!(value(book, s, 1, 9), "3260");
+            assert_eq!(value(book, s, 2, 9), "96");
+            assert!(value(book, s, 3, 9).contains("REF"));
+        }
     }
     #[test]
     fn refresh_and_undo() {

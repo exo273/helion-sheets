@@ -199,7 +199,10 @@ fn patch(m: &Book, s: u32, mut text: String) -> String {
 }
 pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     let sheets = m.get_worksheets_properties().len() as u32;
-    if !m.us_text_numbers() && !(0..sheets).any(|s| m.settings(s).is_some()) {
+    if m.get_model().phonetics.is_empty()
+        && !m.us_text_numbers()
+        && !(0..sheets).any(|s| m.settings(s).is_some())
+    {
         return Ok(bytes);
     }
     let mut src = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
@@ -208,7 +211,31 @@ pub fn write(m: &Book, bytes: Vec<u8>) -> Res<Vec<u8>> {
     for i in 0..src.len() {
         let mut f = src.by_index(i).map_err(err)?;
         let name = f.name().map_err(err)?.into_owned();
-        if name == "xl/workbook.xml" && m.us_text_numbers() {
+        if name == "xl/sharedStrings.xml" && !m.get_model().phonetics.is_empty() {
+            let mut t = String::new();
+            f.read_to_string(&mut t).map_err(err)?;
+            dest.start_file(name, SimpleFileOptions::default())
+                .map_err(err)?;
+            let mut parts = t.split("</si>").peekable();
+            let mut index = 0;
+            while let Some(part) = parts.next() {
+                dest.write_all(part.as_bytes()).map_err(err)?;
+                if parts.peek().is_some() {
+                    if let Some(runs) = m.get_model().phonetics.get(&index) {
+                        for (sb, eb, reading) in runs {
+                            write!(
+                                dest,
+                                r#"<rPh sb="{sb}" eb="{eb}"><t>{}</t></rPh>"#,
+                                xml(reading)
+                            )
+                            .map_err(err)?;
+                        }
+                    }
+                    dest.write_all(b"</si>").map_err(err)?;
+                    index += 1;
+                }
+            }
+        } else if name == "xl/workbook.xml" && m.us_text_numbers() {
             let mut xml = String::new();
             f.read_to_string(&mut xml).map_err(err)?;
             dest.start_file(name, SimpleFileOptions::default())
@@ -380,6 +407,34 @@ pub fn read(m: &mut Book, bytes: &[u8], stage: &crate::book::Progress<'_>) -> Re
             .map_err(err)?;
         Ok(t)
     };
+    if let Ok(t) = read("xl/sharedStrings.xml")
+        && t.contains("rPh")
+    {
+        let doc = Document::parse(&t).map_err(err)?;
+        let mut map = std::collections::HashMap::new();
+        for (i, si) in doc
+            .descendants()
+            .filter(|n| n.has_tag_name("si"))
+            .enumerate()
+        {
+            for run in si.children().filter(|n| n.has_tag_name("rPh")) {
+                if let (Some(sb), Some(eb), Some(text)) = (
+                    run.attribute("sb").and_then(|s| s.parse::<usize>().ok()),
+                    run.attribute("eb").and_then(|s| s.parse::<usize>().ok()),
+                    run.children()
+                        .find(|n| n.has_tag_name("t"))
+                        .and_then(|n| n.text()),
+                ) {
+                    map.entry(i as i32)
+                        .or_insert_with(Vec::new)
+                        .push((sb, eb, text.to_owned()));
+                }
+            }
+        }
+        if !map.is_empty() {
+            m.set_phonetics(map);
+        }
+    }
     let workbook = read("xl/workbook.xml")?;
     let rels = read("xl/_rels/workbook.xml.rels")?;
     let rels = Document::parse(&rels).map_err(err)?;

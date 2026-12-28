@@ -1,3 +1,4 @@
+mod diagnostics;
 mod external;
 mod formulas;
 mod i18n;
@@ -1130,6 +1131,22 @@ fn editor_smoke() {
     u.book.borrow_mut().macros = None;
     settle();
     recovery::smoke(&app, &u, settle);
+    u.book
+        .borrow_mut()
+        .set_user_input(u.sheet.get(), 80, 10, "=1/0")
+        .unwrap();
+    u.action("Revisar cálculos");
+    settle();
+    let d = modal(&u);
+    let target = find_widget::<Button>(d.upcast_ref(), |b| {
+        b.child()
+            .and_downcast::<Label>()
+            .is_some_and(|l| l.text().contains("!J80"))
+    })
+    .unwrap();
+    target.emit_clicked();
+    settle();
+    assert_eq!(u.anchor.get(), (80, 10));
     u.allow_close.set(true);
     u.win.close();
     assert!(OPEN.with_borrow(|v| v.is_empty()));

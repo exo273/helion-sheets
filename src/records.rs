@@ -219,6 +219,7 @@ impl Book {
     // Copy cells once on the GTK thread. Rebuild formula state and compress off-thread.
     pub fn snapshot(&self) -> impl FnOnce() -> Res<Vec<u8>> + Send + 'static {
         let workbook = self.get_model().workbook.clone();
+        let phonetics = self.get_model().phonetics.clone();
         let meta = self.meta.clone();
         let us = self.us_text_numbers();
         move || {
@@ -226,6 +227,9 @@ impl Book {
                 workbook, "es",
             )?));
             copy.meta = meta;
+            if !phonetics.is_empty() {
+                copy.set_phonetics(phonetics);
+            }
             if us {
                 copy.set_us_text_numbers(true)
             } else {
@@ -353,6 +357,18 @@ impl Book {
         Ok(())
     }
     pub fn refilter(&mut self) {
+        let summaries = self
+            .get_model()
+            .workbook
+            .worksheets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, _)| {
+                let s = i as u32;
+                Some((s, self.settings(s)?.pivot.as_ref()?.fields(self)?))
+            })
+            .collect();
+        self.inner.set_summary_fields(summaries);
         let mut filters = std::collections::BTreeMap::new();
         for (s, ws) in self.get_model().workbook.worksheets.iter().enumerate() {
             let s = s as u32;

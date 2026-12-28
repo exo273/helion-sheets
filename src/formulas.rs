@@ -83,7 +83,14 @@ pub fn browser(u: &Rc<Ui>, d: &gtk::Window, area: &Row) {
             let key = q.to_uppercase();
             for (local, english) in &data {
                 if local.contains(&key) || english.contains(&key) {
-                    make(local, english, format!("={local}("))
+                    let secondary = if diagnostics::provider(english) {
+                        format!("{english} · {}", tr("Proveedor externo no conectado"))
+                    } else if english.starts_with("FORECAST.ETS") {
+                        format!("{english} · {}", tr("Estimación ETS"))
+                    } else {
+                        english.clone()
+                    };
+                    make(local, &secondary, format!("={local}("))
                 }
             }
             if rows.first_child().is_none() {
@@ -159,20 +166,19 @@ fn excel_edge_cases() {
 }
 
 #[test]
-fn forecast_ets_catalog_limit() {
-    // Update COMPATIBILITY.md when the engine starts evaluating these names.
+fn forecast_ets_linear() {
     let mut m = empty();
     for row in 1..=4 {
         m.set_user_input(0, row, 1, &row.to_string()).unwrap();
         m.set_user_input(0, row, 2, &(row * 10).to_string())
             .unwrap();
     }
-    let unsupported = &get_language("es").unwrap().errors.nimpl;
+    let expected = ["50", "0", "1", "1"];
     for (row, input) in [
         "=FORECAST.ETS(5,B1:B4,A1:A4)",
         "=FORECAST.ETS.CONFINT(5,B1:B4,A1:A4)",
         "=FORECAST.ETS.SEASONALITY(B1:B4,A1:A4)",
-        "=FORECAST.ETS.STAT(B1:B4,A1:A4,1)",
+        "=FORECAST.ETS.STAT(B1:B4,A1:A4,8)",
     ]
     .iter()
     .enumerate()
@@ -181,7 +187,11 @@ fn forecast_ets_catalog_limit() {
         let formula = translate(&m, 0, (row, 3), input);
         assert!(formula.starts_with("=PRONOSTICO.ETS"), "{formula}");
         m.set_user_input(0, row, 3, &formula).unwrap();
-        assert_eq!(&value(&m, 0, row, 3), unsupported, "{formula}");
+        assert_eq!(
+            value(&m, 0, row, 3),
+            expected[row as usize - 1],
+            "{formula}"
+        );
     }
 }
 
@@ -470,5 +480,42 @@ mod compatibility_rc6 {
                 assert_eq!(value(book, 0, i as i32 + 1, 5), *want, "{expr}");
             }
         }
+    }
+}
+
+#[test]
+fn roundtrip_rc9() {
+    let mut m = empty();
+    for (r, v) in ["東京駅", "C", "C"].iter().enumerate() {
+        m.set_user_input(0, r as i32 + 1, 1, v).unwrap();
+        m.set_user_input(0, r as i32 + 1, 2, &(r + 1).to_string())
+            .unwrap();
+    }
+    m.set_phonetics(std::collections::HashMap::from([(
+        0,
+        vec![(0, 2, "トウキョウ".into())],
+    )]));
+    let cases = [
+        (r#"=ENTITY("A","Age",3)"#, "A"),
+        (r#"=FIELDVALUE(D1,"Age")"#, "3"),
+        (r#"=FORMATNUMBER(12.5,"0.00")"#, "12,50"),
+        ("=PHONETIC(A1)", "トウキョウ駅"),
+        ("=FORECAST.ETS(4,B1:B3,B1:B3)", "4"),
+        (r#"=EUROCONVERT(1,"EUR","DEM")"#, "1,96"),
+        (r#"=FILTERXML("<a><c>dog</c></a>","//c")"#, "dog"),
+        ("=GROUPBY(A1:A3,B1:B3,SUM,0,0)", "C"),
+    ];
+    for (i, (expr, _)) in cases.iter().enumerate() {
+        let row = i as i32 + 1;
+        let f = translate(&m, 0, (row, 4), expr);
+        m.set_user_input(0, row, 4, &f).unwrap();
+    }
+    let copy = decode(&m.snapshot()().unwrap()).unwrap();
+    for book in [&m, &copy] {
+        assert_eq!(value(book, 0, 1, 1), "東京駅");
+        for (i, (expr, expected)) in cases.iter().enumerate() {
+            assert_eq!(value(book, 0, i as i32 + 1, 4), *expected, "{expr}");
+        }
+        assert_eq!(value(book, 0, 8, 5), "5");
     }
 }

@@ -4,6 +4,8 @@ use std::io::{Cursor, Read};
 #[ignore = "Set SHEETS_AUDIT to a directory of XLSX/XLSM fixtures"]
 fn compare_books() {
     let path = std::env::var("SHEETS_AUDIT").unwrap();
+    use ironcalc::base::types::CellType;
+    let precise = std::env::var_os("SHEETS_AUDIT_PRECISE").is_some();
     let mut compared = 0;
     let mut failures = 0;
     let mut discrepancies = 0;
@@ -98,25 +100,43 @@ fn compare_books() {
                     CellValue::None => String::new(),
                 };
                 total += 1;
-                let same = match c.attribute("t").unwrap_or("n") {
-                    "n" => match (expected.parse::<f64>(), actual.parse::<f64>()) {
-                        (Ok(a), Ok(b)) => (a - b).abs() <= 1e-8 * a.abs().max(1.),
-                        _ => false,
-                    },
-                    "e" => {
-                        (match expected {
-                            "#VALUE!" => "#¡VALOR!",
-                            "#NAME?" => "#¿NOMBRE?",
-                            "#REF!" => "#¡REF!",
-                            "#DIV/0!" => "#¡DIV/0!",
-                            "#NUM!" => "#¡NUM!",
-                            "#NULL!" => "#NULL!",
-                            e => e,
-                        }) == actual
-                    }
-                    _ => expected == actual,
-                };
+                let kind = c.attribute("t").unwrap_or("n");
+                let cell_type = m.get_model().get_cell_type(s as u32, r, col).unwrap();
+                let type_ok = matches!(
+                    (kind, &cell_type),
+                    ("n", CellType::Number)
+                        | ("e", CellType::ErrorValue)
+                        | ("b", CellType::LogicalValue)
+                        | ("str", CellType::Text)
+                );
+                let same = (!precise || type_ok)
+                    && match kind {
+                        "n" => match (expected.parse::<f64>(), actual.parse::<f64>()) {
+                            (Ok(a), Ok(b)) => {
+                                a.is_finite()
+                                    && b.is_finite()
+                                    && (a - b).abs()
+                                        <= (if precise { 1e-12 } else { 1e-8 }) * a.abs().max(1.)
+                            }
+                            _ => false,
+                        },
+                        "e" => {
+                            (match expected {
+                                "#VALUE!" => "#¡VALOR!",
+                                "#NAME?" => "#¿NOMBRE?",
+                                "#REF!" => "#¡REF!",
+                                "#DIV/0!" => "#¡DIV/0!",
+                                "#NUM!" => "#¡NUM!",
+                                "#NULL!" => "#NULL!",
+                                e => e,
+                            }) == actual
+                        }
+                        _ => expected == actual,
+                    };
                 if !same {
+                    if precise && !type_ok {
+                        println!("TYPE {name} {kind} {cell_type:?}");
+                    }
                     bad += 1;
                     println!("DIFF {name} sheet {} {}", s + 1, c.attribute("r").unwrap());
                 }
