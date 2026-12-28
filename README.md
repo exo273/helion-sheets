@@ -7,7 +7,10 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC2
+## Helion Sheets 1.0 RC3
+
+- **Listas vinculadas.** Abre la flecha de la celda o pulsa **Alt+↓**. Escribe para filtrar y pulsa Intro para elegir el primer resultado. En **Datos → Validación** puedes usar un rango como `=A1:A20` o `='Datos de origen'!$B$2:$B$100`. Se admite una fila o columna y se muestran hasta 300 coincidencias a la vez.
+- **Buscar hoja.** La lupa junto a **+** permite localizar una hoja visible por nombre sin recorrer las pestañas.
 
 - **Cálculo.** Se ajustaron las búsquedas aproximadas de texto y la lectura de referencias eliminadas. Para obtener resultados fiables con BUSCARV, ordena la primera columna o usa FALSO para buscar coincidencias exactas.
 - **Vínculos de Excel.** Si el XLSX incluye datos externos en caché, Sheets puede crear hojas locales llamadas «Vínculo 1», «Vínculo 2» y similares. Las fórmulas compatibles se recalculan con esas copias. Pueden estar incompletas o desactualizadas. Sheets no abre el archivo externo. Al guardar, las copias quedan en el nuevo libro y los rangos de columnas completas se limitan a la última fila guardada. Revísalas antes de compartirlo.

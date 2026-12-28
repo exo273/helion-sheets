@@ -1,7 +1,7 @@
 [package]
 name="helion-sheets"
 edition="2024"
-version="1.0.0-rc.2"
+version="1.0.0-rc.3"
 
 [dependencies]
 helion-core={git="https://github.com/exo273/helion-core.git",rev="938af966dbb1cd9692456c33303ecab2ab849d2c"}
