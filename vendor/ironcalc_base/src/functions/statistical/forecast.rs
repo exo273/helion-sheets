@@ -811,9 +811,11 @@ fn fit(y: &[f64], period: usize) -> Fit {
         let rms = (best.season.iter().map(|v| v * v).sum::<f64>()).sqrt() / period as f64;
         let weight =
             period as f64 / y.len() as f64 * if rms > best.rmse { best.rmse / rms } else { 1. };
-        // Only cycles after the initial one supply independent level updates.
+        // The initial cycle supplies the phase estimates and the trend consumes
+        // one more degree of freedom. Bound the level blend for very short series.
         // Phase and slope estimates still use the entire series.
-        best.level += weight / (1. - weight) * (early.level - best.level);
+        let level_weight = (weight / (1. - weight - 1. / y.len() as f64)).min(1.);
+        best.level += level_weight * (early.level - best.level);
         best.trend += weight * (early.trend - best.trend);
         for (v, w) in best.season.iter_mut().zip(early.season) {
             *v += weight * (w - *v);
