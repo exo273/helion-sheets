@@ -346,6 +346,7 @@ fn operation(u: &Rc<Ui>, plan: Rc<Plan>, current: usize) -> gtk::PrintOperation 
 #[allow(deprecated)]
 fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) {
     let op = operation(u, plan, current);
+    helion_core::home::prepare_print(&op);
     match op.run(gtk::PrintOperationAction::PrintDialog, Some(parent)) {
         Ok(gtk::PrintOperationResult::Apply) => parent.close(),
         Err(e) => gtk::AlertDialog::builder()

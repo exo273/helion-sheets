@@ -131,7 +131,10 @@ pub fn start(
             Ok(m) => {
                 let source = match &draft {
                     Some(d) => d.source(),
-                    None => Some(path),
+                    None => {
+                        helion_core::home::remember("Helion Sheets", &path);
+                        Some(path)
+                    }
                 };
                 let u = build(&app, m, source);
                 if let Some(d) = draft {
@@ -360,6 +363,7 @@ impl Ui {
             )
             .map_err(|e| e.to_string())?;
         if !csv {
+            helion_core::home::remember("Helion Sheets", &path);
             self.path.replace(Some(path));
             self.stamp.replace(tag.map(|v| v.to_string()));
             self.dirty.set(false);

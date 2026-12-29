@@ -398,6 +398,8 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
         include_bytes!("../helion-sheets-sticker.svg"),
     )));
     logo.set_pixel_size(30);
+    let launch_app = app.clone();
+    let logo = helion_core::home::logo(&logo, move || welcome(&launch_app));
     bar.pack_start(&logo);
     let first = book.get_selected_sheet();
     let u = Rc::new(Ui {
@@ -603,6 +605,8 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     u.grid.grab_focus();
     u
 }
+mod welcome;
+use welcome::welcome;
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("--version") => return println!("Helion Sheets {}", env!("CARGO_PKG_VERSION")),
@@ -624,6 +628,10 @@ fn main() {
         );
     });
     app.connect_activate(|a| {
+        if helion_core::home::enabled() && !recovery::has_pending() {
+            welcome(a);
+            return;
+        }
         let u = build(a, empty(), None);
         recovery::offer(&u);
     });
