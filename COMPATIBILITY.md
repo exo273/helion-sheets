@@ -6,11 +6,11 @@ Se cotejaron 524 nombres del [índice alfabético de Microsoft](https://support.
 
 ## RC23.2 · Origen con fechas mixtas
 
-Excel para la Web comunicó una reparación de `xl/tables/table1.xml` al abrir Ampliación de RC23.1. El rango de la tabla y su filtro coincidían en A1:G612 y los siete nombres coincidían con los encabezados de Pedidos. El aviso no identificó la causa. RC23.2 usa `ROWS(HelionData1[#Data])` en el rango definido y las fórmulas matriciales de ampliación. La importación también acepta la forma anterior. Falta repetir la prueba en Excel para la Web.
+Excel para la Web comunicó una reparación de `xl/tables/table1.xml` al abrir Ampliación de RC23.1. El rango de la tabla y su filtro coincidían en A1:G612 y los siete nombres coincidían con los encabezados de Pedidos. El aviso no identificó la causa. RC23.2 usa `ROWS(HelionData1[#Data])` en el rango definido y las fórmulas matriciales de ampliación. La importación también acepta la forma anterior. En la prueba manual de RC23.2, Excel para la Web abrió Ampliación, Completa y Control sin errores ni avisos de reparación.
 
 Los tres ejemplos de RC23.2 contienen 611 registros que suman 4.520. Para reproducir la prueba, abrir una copia y comprobar si Excel anuncia una reparación antes de actualizar.
 
-| Libro | Origen | Total guardado | Tras recalcular y actualizar |
+| Libro | Origen | Total guardado | Total esperado al actualizar |
 | --- | --- | ---: | ---: |
 | Helion-Sheets-RC23.2-Ampliacion.xlsx | Tabla ampliada después de generar la caché | 3.260 | 4.520 |
 | Helion-Sheets-RC23.2-Completa.xlsx | Tabla exportada con todos los registros | 4.520 | 4.520 |
@@ -69,7 +69,7 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 
 8. En una copia de `Helion-Sheets-RC23.2-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
 
-Queda pendiente comprobar en Excel para la Web la ampliación con fechas mixtas del paso 8. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
+Queda pendiente confirmar en Excel para la Web los importes del paso 8 tras actualizar y reabrir el libro. Las pruebas locales comprueban la estructura del archivo y los cálculos de Helion al reabrirlo.
 
 ## RC23 · Comparación ETS
 
