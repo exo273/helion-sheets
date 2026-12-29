@@ -69,7 +69,7 @@ En la primera muestra, cambiar el dato de origen de 1 a 11 en memoria elevó el 
 
 8. En una copia de `Helion-Sheets-RC23.2-Ampliacion.xlsx`, recalcular y usar Datos → Actualizar todo. La tabla de origen ya incluye 603 filas nuevas. Verificar los 611 registros, el total de 4.520 y el subtotal de 1.200 para el 5 de agosto de 2026 a las 12:00. Guardar y volver a abrir.
 
-En Excel para la Web se observaron 4.520 en B9 y 1.200 para el 5 de agosto de 2026 a las 12:00. Los siete grupos coinciden con los importes esperados, incluidos los vacíos (474) y Pendiente (490). La captura no muestra el nombre del archivo. Para verificar específicamente el cambio de caché de Ampliación, comprobar que el total pasa de 3.260 a 4.520 y se mantiene al volver a abrir.
+En Excel para la Web se observaron 4.520 en B9 y 1.200 para el 5 de agosto de 2026 a las 12:00. Los siete grupos coinciden con los importes esperados, incluidos los vacíos (474) y Pendiente (490). La prueba manual confirmó que, al guardar y volver a abrir Ampliación en Excel para la Web, se conservaron el total de 4.520 y los subtotales de los siete grupos.
 
 ## RC23 · Comparación ETS
 

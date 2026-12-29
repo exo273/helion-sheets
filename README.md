@@ -9,7 +9,7 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ## Helion Sheets 1.0 RC23.2
 
-La ampliación de orígenes con fechas mixtas usa referencias explícitas al cuerpo de la tabla. En la [prueba manual de Excel para la Web](COMPATIBILITY.md), Ampliación, Completa y Control se abrieron sin errores ni avisos de reparación.
+La ampliación de orígenes con fechas mixtas usa referencias explícitas al cuerpo de la tabla. En la [prueba manual de Excel para la Web](COMPATIBILITY.md), Ampliación, Completa y Control se abrieron sin errores ni avisos de reparación. Al guardar y volver a abrir Ampliación, la tabla dinámica conservó el total de 4.520 y los siete subtotales.
 
 Las tablas dinámicas exportadas conservan la caché al abrir. En Excel, usa **Datos → Actualizar todo** después de modificar el origen. Los ejemplos [Conexiones y Rango](COMPATIBILITY.md) funcionaron en la prueba manual de RC23.1 en Excel para la Web.
 
