@@ -9,7 +9,11 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
-## Helion Sheets 1.0 RC23.2
+## Helion Sheets 1.0 RC23.3
+
+Pulsa **F1** para consultar los [atajos de teclado](#teclado). La RC23.3 añade la edición de referencias con F4, Ctrl+Intro para rellenar selecciones y accesos al formato, la cinta y las estadísticas.
+
+### Compatibilidad de RC23.2
 
 La ampliación de orígenes con fechas mixtas usa referencias explícitas al cuerpo de la tabla. En la [prueba manual de Excel para la Web](COMPATIBILITY.md), Ampliación, Completa y Control se abrieron sin errores ni avisos de reparación. Al guardar y volver a abrir Ampliación, la tabla dinámica conservó el total de 4.520 y los siete subtotales.
 
@@ -191,6 +195,26 @@ La asignación toma como referencia los [atajos de Excel para Windows](https://s
 
 | Teclas | Acción |
 | --- | --- |
+| F4 en una fórmula | Alternar A1 → $A$1 → A$1 → $A1 → A1 en la referencia bajo el cursor o en las referencias seleccionadas |
+| Ctrl+Intro en el editor | Aplicar la entrada al rango seleccionado, ajustando referencias relativas. Ctrl+Z deshace el relleno completo |
+| Ctrl+Mayús+G | Ver celdas con datos y fórmulas de la hoja y el libro, hojas e informes dinámicos |
+| Ctrl+Mayús+* | Seleccionar la región de datos alrededor de la celda activa |
+| Ctrl+F1 | Plegar o desplegar la cinta |
+| Alt+H / N / M / A / W / F | Inicio, Insertar, Fórmulas, Datos, Vista o Archivo. Esc devuelve el foco desde la pestaña a la cuadrícula |
+| Ctrl+2 / 3 / 4 / 5 | Negrita, cursiva, subrayado o tachado |
+| Ctrl+Mayús+! / @ / # | Número con dos decimales, hora o fecha |
+| Ctrl+Mayús+$ / % / ^ / ~ | Moneda, porcentaje sin decimales, científico o general |
+| Ctrl+; / Ctrl+Mayús+: | Preparar la fecha o la hora local como valor fijo. Intro confirma la entrada |
+| Ctrl+&grave; | Mostrar fórmulas o resultados en la cuadrícula |
+| Ctrl+' | Copiar la entrada de la celda superior al editor sin desplazar referencias |
+| Ctrl+K | Introducir un destino y revisar la fórmula HIPERVINCULO antes de confirmar |
+| Ctrl++ / Ctrl+− | Elegir insertar o eliminar filas o columnas completas |
+| Ctrl+T / Ctrl+L | Abrir los estilos de tabla para el rango |
+| Mayús+F3 / Alt+F1 | Abrir el selector de funciones o el editor de gráficos |
+| Alt+Re Pág / Av Pág | Desplazarse una pantalla a la izquierda o derecha |
+| Ctrl+Alt+= / Ctrl+Alt+− | Ajustar el zoom en cinco puntos porcentuales |
+| Ctrl+F12 / Mayús+F12 / Ctrl+Mayús+F12 | Abrir, guardar o imprimir |
+| Ctrl+W / Ctrl+F4 | Cerrar la ventana del libro |
 | Alt+F8 | Inspeccionar macros |
 | F1 | Consultar los atajos |
 | F5 / F6 | Ir a una celda / alternar entre la cuadrícula y la barra de fórmulas |
@@ -206,7 +230,7 @@ La asignación toma como referencia los [atajos de Excel para Windows](https://s
 | Ctrl+1 | Abrir opciones de formato |
 | Ctrl+N / O / S / Mayús+S | Nuevo, abrir, guardar, guardar como |
 | Ctrl+P | Abrir la vista previa de impresión y PDF |
-| F9 | Recalcular el libro y mostrar el tiempo |
+| F9 / Ctrl+Alt+F9 | Recalcular el libro y mostrar el tiempo |
 | F2 o doble clic | Editar dentro de la celda |
 | Intro / Tab / Esc | Confirmar y bajar, avanzar, cancelar |
 | Mayús + flechas | Extender selección |
@@ -215,6 +239,12 @@ La asignación toma como referencia los [atajos de Excel para Windows](https://s
 | Ctrl+C / X / V | Copiar, cortar, pegar |
 | Ctrl+Z / Y | Deshacer, rehacer |
 | Ctrl+B / I / U | Negrita, cursiva, subrayado |
+
+### Diferencias con Excel para Windows
+
+Se usan las combinaciones internacionales de Microsoft. Los símbolos dependen del teclado y el escritorio puede reservar algunas teclas. Para escribir punto y coma en muchos teclados españoles se necesita Mayús. La cinta admite acceso directo a sus pestañas principales. Las secuencias de letras para los comandos de cada pestaña varían respecto a Office.
+
+Ctrl+T y Ctrl+L abren la galería de estilos. Aplicar un estilo por sí solo no crea una tabla estructurada de Excel. Ctrl+1 ofrece un menú de formatos y Ctrl+K prepara una fórmula editable. F4 solo alterna referencias al editar una fórmula. El recálculo se limita al libro activo. Ctrl+Intro valida las entradas antes de aplicar el rango, rechaza celdas combinadas y limita la entrada repetida a 64 MiB.
 
 ## Alcance de la compatibilidad
 

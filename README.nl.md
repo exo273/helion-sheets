@@ -1,7 +1,7 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>Een spreadsheetprogramma voor Linux</strong><br>1.0 RC23.2 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><strong>Een spreadsheetprogramma voor Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
   <p><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <strong>Nederlands</strong> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installatie</a> · <a href="#excel">Compatibiliteit met Excel</a> · <a href="#bench">Prestaties</a> · <a href="MANUAL.md">Handleiding (ES)</a></p>
 </div>
@@ -61,7 +61,7 @@ Vergelijking met opgeslagen waarden bij openen en opnieuw openen. De catalogusde
 | Momentopname in geheugen | **12,94** | 12,29 – 14,67 |
 | XLSX opnieuw openen in geheugen | **884,25** | 867,35 – 901,81 |
 
-[CSV · 10 metingen](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
+[RC23.2 · CSV · 10 metingen](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
 
 <a name="start"></a>
 

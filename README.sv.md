@@ -1,7 +1,7 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>Ett kalkylprogram för Linux</strong><br>1.0 RC23.2 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><strong>Ett kalkylprogram för Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
   <p><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <strong>Svenska</strong> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installation</a> · <a href="#excel">Excel-kompatibilitet</a> · <a href="#bench">Prestanda</a> · <a href="MANUAL.md">Handbok (ES)</a></p>
 </div>
@@ -61,7 +61,7 @@ Jämförelse med sparade värden när filerna öppnades och efter att de sparats
 | Ögonblicksbild i minnet | **12,94** | 12,29 – 14,67 |
 | Öppna XLSX igen i minnet | **884,25** | 867,35 – 901,81 |
 
-[CSV · 10 mätningar](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
+[RC23.2 · CSV · 10 mätningar](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
 
 <a name="start"></a>
 
