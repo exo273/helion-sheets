@@ -252,9 +252,9 @@ Al abrir un archivo externo, el primer guardado requiere una copia. Conserva el 
 
 ## Helion Core
 
-En el panel de la cabecera puedes configurar el chat y vincular un XLSX guardado con Nextcloud. La sincronización trabaja sobre el archivo guardado completo. Guarda los cambios antes de sincronizar. Si habilitas el modo automático, Core comprueba el vínculo cada minuto con la ventana abierta.
+El botón de chat de la cabecera abre la conversación. Para vincular un XLSX guardado, pulsa el logotipo y ve a Configuración → Nextcloud. La sincronización trabaja sobre el archivo guardado completo. Guarda los cambios antes de sincronizar. Si habilitas el modo automático, Core comprueba el vínculo cada minuto con la ventana abierta.
 
-El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp`. Ofrece `helion_sheets_list`, `helion_sheets_read` y `helion_sheets_suggest`. Abre la aplicación y autoriza el acceso en el panel. Al compartir texto se envían referencias y valores de la hoja activa, hasta las primeras 1.000 filas y 100 columnas, con un corte aproximado de 128 kB. La hoja expuesta cambia al cambiar de pestaña. Los filtros visuales no excluyen filas del texto compartido. Revisa el texto sugerido y la celda de destino antes de pegarlo.
+El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp`. Ofrece `helion_sheets_list`, `helion_sheets_read` y `helion_sheets_suggest`. Abre la aplicación y autoriza el acceso en Configuración → MCP para la ventana correspondiente. Al compartir texto se envían referencias y valores de la hoja activa, hasta las primeras 1.000 filas y 100 columnas, con un corte aproximado de 128 kB. La hoja expuesta cambia al cambiar de pestaña. Los filtros visuales no excluyen filas del texto compartido. Revisa el texto sugerido y la celda de destino antes de pegarlo.
 
 ## Compilar e instalar
 
