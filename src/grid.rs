@@ -110,7 +110,7 @@ fn edges(
     }
 }
 impl Ui {
-    fn axes(&self) -> (Axis, Axis) {
+    pub(crate) fn axes(&self) -> (Axis, Axis) {
         let m = self.book.borrow();
         let s = self.sheet.get();
         let z = self.zoom.get();
@@ -321,7 +321,8 @@ impl Ui {
                      size: f64,
                      bold: bool,
                      italic: bool,
-                     under: bool| {
+                     under: bool,
+                     strike: bool| {
             if w < 9. || txt.is_empty() {
                 return;
             }
@@ -349,6 +350,9 @@ impl Ui {
             cr.clip();
             cr.move_to(tx.round(), (y + (h - th as f64) / 2.).round());
             pangocairo::functions::show_layout(cr, &layout);
+            if strike {
+                rect(cr, tx, y + h / 2., tw as f64, 1.);
+            }
             if under {
                 rect(cr, tx, y + (h + th as f64) / 2. - 1., tw as f64, 1.)
             }
@@ -372,6 +376,7 @@ impl Ui {
                     "Sans",
                     12.,
                     inrow,
+                    false,
                     false,
                     false,
                 );
@@ -484,10 +489,19 @@ impl Ui {
                         true,
                         false,
                         false,
+                        false,
                     );
                     width -= 20.;
                 }
-                let t = value(&m, s, r, c);
+                let t = if screen && self.show_formulas.get() {
+                    m.get_model()
+                        .get_cell_formula(s, r, c)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| value(&m, s, r, c))
+                } else {
+                    value(&m, s, r, c)
+                };
                 if t.is_empty() || ext.data_bar.as_ref().is_some_and(|b| !b.show_value) {
                     continue;
                 }
@@ -532,6 +546,7 @@ impl Ui {
                     f.b,
                     f.i,
                     f.u || linked,
+                    f.strike,
                 );
             }
         }
@@ -543,7 +558,20 @@ impl Ui {
             color(cr, if on { sel } else { head });
             rect(cr, x, 0., w, Y);
             color(cr, if on { accent } else { fg });
-            print(&col(c), x, 0., w, Y, 1, "Sans", 12., on, false, false);
+            print(
+                &col(c),
+                x,
+                0.,
+                w,
+                Y,
+                1,
+                "Sans",
+                12.,
+                on,
+                false,
+                false,
+                false,
+            );
             color(cr, lines);
             rect(cr, x + w - 1., 0., 1., Y)
         }
@@ -704,8 +732,32 @@ impl Ui {
             let keys = gtk::EventControllerKey::new();
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             let weak = Rc::downgrade(self);
-            keys.connect_key_pressed(move |_, k, _, mods| {
+            keys.connect_key_pressed(move |controller, k, _, mods| {
                 if let Some(u) = weak.upgrade() {
+                    if matches!(k, gdk::Key::Return | gdk::Key::KP_Enter)
+                        && mods.contains(gdk::ModifierType::CONTROL_MASK)
+                        && !mods.intersects(
+                            gdk::ModifierType::ALT_MASK
+                                | gdk::ModifierType::SHIFT_MASK
+                                | gdk::ModifierType::SUPER_MASK,
+                        )
+                        && controller.widget().is_some_and(|w| w != u.name)
+                    {
+                        u.fill_entry();
+                        return glib::Propagation::Stop;
+                    }
+                    if k == gdk::Key::F4
+                        && !mods.intersects(
+                            gdk::ModifierType::CONTROL_MASK
+                                | gdk::ModifierType::ALT_MASK
+                                | gdk::ModifierType::SHIFT_MASK,
+                        )
+                        && let Some(entry) = controller.widget().and_downcast::<Entry>()
+                        && entry != u.name
+                        && commands::toggle_reference(&entry)
+                    {
+                        return glib::Propagation::Stop;
+                    }
                     if k == gdk::Key::Escape {
                         u.action("Cancelar");
                         return glib::Propagation::Stop;
@@ -786,8 +838,17 @@ impl Ui {
             K::Left => (r, c - 1),
             K::Right => (r, c + 1),
             K::Home => (r, 1),
-            K::Page_Down => (r + 20, c),
-            K::Page_Up => (r - 20, c),
+            K::Page_Down | K::Page_Up => {
+                let step = (self.axes().1.len() as i32 - 1).max(1);
+                (
+                    if k == K::Page_Down {
+                        r + step
+                    } else {
+                        r - step
+                    },
+                    c,
+                )
+            }
             K::Return | K::KP_Enter => (r + if shift { -1 } else { 1 }, c),
             K::Tab => (r, c + 1),
             K::ISO_Left_Tab => (r, c - 1),

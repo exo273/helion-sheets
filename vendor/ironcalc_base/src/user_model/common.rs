@@ -309,6 +309,16 @@ impl<'a> UserModel<'a> {
         &self.model
     }
 
+    /// Translate an entry for a different cell without modifying the workbook.
+    pub fn translate_entry(
+        &mut self,
+        entry: &str,
+        source: &crate::expressions::types::CellReferenceIndex,
+        target: &crate::expressions::types::CellReferenceIndex,
+    ) -> Result<String, String> {
+        self.model.extend_copied_value(entry, source, target)
+    }
+
     /// Load phonetic annotations from the XLSX shared string table.
     pub fn set_phonetics(
         &mut self,

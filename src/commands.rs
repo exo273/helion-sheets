@@ -3,6 +3,7 @@ use gtk::gdk::{Key as K, ModifierType as M};
 const SHORTCUTS: &[(&str, &str)] = &[
     ("Atajos de teclado", "F1"),
     ("Editar celda", "F2"),
+    ("Rellenar selección", "Ctrl+Enter"),
     ("Ir a", "Ctrl+G / F5"),
     ("Barra de fórmulas", "F6"),
     ("Menú contextual", "Shift+F10"),
@@ -22,18 +23,45 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Autosuma", "Alt+="),
     ("Filtro", "Ctrl+Shift+L"),
     ("Lista", "Alt+↓"),
-    ("Recalcular", "F9"),
+    ("Recalcular", "F9 / Ctrl+Alt+F9"),
     ("Macros", "Alt+F8"),
     ("Formato", "Ctrl+1"),
-    ("Negrita", "Ctrl+B"),
-    ("Cursiva", "Ctrl+I"),
-    ("Subrayado", "Ctrl+U"),
+    ("Negrita", "Ctrl+B / Ctrl+2"),
+    ("Cursiva", "Ctrl+I / Ctrl+3"),
+    ("Subrayado", "Ctrl+U / Ctrl+4"),
+    ("Tachado", "Ctrl+5"),
+    ("Número", "Ctrl+Shift+!"),
+    ("Hora", "Ctrl+Shift+@"),
+    ("Fecha", "Ctrl+Shift+#"),
+    ("Moneda", "Ctrl+Shift+$"),
+    ("%", "Ctrl+Shift+%"),
+    ("Científico", "Ctrl+Shift+^"),
+    ("General", "Ctrl+Shift+~"),
+    ("Fecha actual", "Ctrl+;"),
+    ("Hora actual", "Ctrl+Shift+:"),
+    ("Mostrar fórmulas", "Ctrl+`"),
+    ("Referencia absoluta o relativa", "F4"),
+    ("Copiar fórmula superior", "Ctrl+'"),
+    ("Funciones", "Shift+F3"),
+    ("Gráfico", "Alt+F1"),
+    ("Estilos de tabla", "Ctrl+T / Ctrl+L"),
+    ("Insertar enlace", "Ctrl+K"),
+    ("Insertar fila o columna", "Ctrl++"),
+    ("Eliminar fila o columna", "Ctrl+−"),
+    ("Zoom", "Ctrl+Alt+= / −"),
+    ("Desplazamiento horizontal", "Alt+PgUp / PgDn"),
+    ("Cinta", "Ctrl+F1"),
+    ("Inicio / Insertar / Fórmulas", "Alt+H / N / M"),
+    ("Datos / Vista / Archivo", "Alt+A / W / F"),
+    ("Cerrar", "Ctrl+W / Ctrl+F4"),
+    ("Estadísticas del libro", "Ctrl+Shift+G"),
+    ("Región actual", "Ctrl+Shift+*"),
     ("Buscar", "Ctrl+F"),
     ("Nuevo", "Ctrl+N"),
-    ("Abrir", "Ctrl+O"),
-    ("Guardar", "Ctrl+S"),
+    ("Abrir", "Ctrl+O / Ctrl+F12"),
+    ("Guardar", "Ctrl+S / Shift+F12"),
     ("Guardar como", "F12 / Ctrl+Shift+S"),
-    ("Imprimir", "Ctrl+P"),
+    ("Imprimir", "Ctrl+P / Ctrl+Shift+F12"),
 ];
 pub fn hint(name: &str) -> Option<&'static str> {
     SHORTCUTS
@@ -163,7 +191,31 @@ impl Ui {
         let alt = mods.contains(M::ALT_MASK);
         let s = self.sheet.get();
         let (r, c) = self.end.get();
+        if ctrl
+            && !alt
+            && shift
+            && let Some(fmt) = number_format(k)
+        {
+            self.style("num_fmt", fmt);
+            return true;
+        }
         let action = match k.to_lower() {
+            K::F1 if alt && !ctrl && !shift => "Gráfico",
+            K::F9 if ctrl && alt && !shift => "Recalcular",
+            K::equal | K::plus | K::KP_Add | K::minus | K::KP_Subtract if ctrl && alt => {
+                let amount = if matches!(k, K::minus | K::KP_Subtract) {
+                    -5.
+                } else {
+                    5.
+                };
+                self.zoom_scale.set_value(self.zoom_scale.value() + amount);
+                return true;
+            }
+            K::Page_Up | K::Page_Down if alt && !ctrl => {
+                let n = (self.axes().0.len() as i32 - 1).max(1);
+                self.select((r, if k == K::Page_Up { c - n } else { c + n }), shift);
+                return true;
+            }
             K::Down if alt && !ctrl => {
                 let (x, y) = self.menu_pos();
                 let (r, c) = self.anchor.get();
@@ -189,7 +241,85 @@ impl Ui {
                 self.context(x, y);
                 return true;
             }
-            K::F1 => "Atajos de teclado",
+            K::F1 if !ctrl && !shift => "Atajos de teclado",
+            K::F3 if shift && !ctrl => "Funciones",
+            K::F12 if ctrl && shift => "Imprimir",
+            K::F12 if ctrl => "Abrir",
+            K::F12 if shift => "Guardar",
+            K::F4 | K::w if ctrl && !shift => {
+                self.win.close();
+                return true;
+            }
+            K::_2 if ctrl => "Negrita",
+            K::_3 if ctrl => "Cursiva",
+            K::_4 if ctrl => "Subrayado",
+            K::_5 if ctrl => "Tachado",
+            K::t | K::l if ctrl && !shift => "Estilos de tabla",
+            K::g if ctrl && shift => {
+                self.alert(&statistics(&self.book.borrow(), s));
+                return true;
+            }
+            K::asterisk | K::KP_Multiply | K::_8 if ctrl && (shift || k != K::_8) => {
+                let (start, end) = region(&self.book.borrow(), s, self.anchor.get());
+                self.select(start, false);
+                self.select(end, true);
+                return true;
+            }
+            K::k if ctrl && !shift => {
+                self.prompt("Insertar enlace", "", |u, target| {
+                    if target.is_empty() {
+                        return;
+                    }
+                    let (r, c) = u.anchor.get();
+                    let label = value(&u.book.borrow(), u.sheet.get(), r, c);
+                    let caption = if label.is_empty() { target } else { &label };
+                    let quote = |v: &str| v.replace('"', "\"\"");
+                    u.edit(Some(&format!(
+                        r#"=HIPERVINCULO("{}";"{}")"#,
+                        quote(target),
+                        quote(caption)
+                    )));
+                });
+                return true;
+            }
+            K::grave | K::dead_grave if ctrl && !shift => {
+                self.show_formulas.set(!self.show_formulas.get());
+                self.grid.queue_draw();
+                return true;
+            }
+            K::apostrophe if ctrl && !shift => {
+                let (r, c) = self.anchor.get();
+                if r > 1 {
+                    let v = self.book.borrow().get_cell_content(s, r - 1, c);
+                    if let Ok(v) = v {
+                        self.edit(Some(&v));
+                    }
+                }
+                return true;
+            }
+            K::semicolon | K::colon if ctrl => {
+                if let Ok(now) = glib::DateTime::now_local() {
+                    let time = k == K::colon;
+                    if let Ok(v) = now.format(if time { "%H:%M:%S" } else { "%d/%m/%Y" }) {
+                        self.edit(Some(v.as_str()));
+                    }
+                }
+                return true;
+            }
+            K::plus | K::KP_Add | K::minus | K::KP_Subtract if ctrl => {
+                let (x, y) = self.menu_pos();
+                self.menu(
+                    &self.grid,
+                    x,
+                    y,
+                    if matches!(k, K::plus | K::KP_Add) {
+                        &["Insertar fila", "Insertar columna"]
+                    } else {
+                        &["Eliminar fila", "Eliminar columna"]
+                    },
+                );
+                return true;
+            }
             K::F5 => "Ir a",
             K::F11 if shift && !ctrl => "Nueva hoja",
             K::F12 => "Guardar como",
@@ -487,4 +617,280 @@ fn jumps_and_descriptions() {
     assert_eq!(edge(&m, 0, (ROWS, 2), true, -1), (3, 2));
     let v = describe(&m, &area(0, 2, 2, 2, 2), (3, 3));
     assert!(v.contains("B2:C3") && v.contains("C3, 5"));
+}
+
+pub(crate) fn tab_key(title: &str) -> Option<char> {
+    Some(match title {
+        "Inicio" => 'H',
+        "Insertar" => 'N',
+        "Fórmulas" => 'M',
+        "Datos" => 'A',
+        "Vista" => 'W',
+        "Archivo" => 'F',
+        _ => return None,
+    })
+}
+
+// GTK reports the shifted symbol, which varies between Spanish and US keyboards.
+fn number_format(k: K) -> Option<&'static str> {
+    Some(match k {
+        K::exclam | K::_1 => "#,##0.00",
+        K::at | K::quotedbl | K::_2 => "h:mm AM/PM",
+        K::numbersign | K::periodcentered | K::_3 => "dd-mmm-yy",
+        K::dollar | K::_4 => r##""$"#,##0.00;("$"#,##0.00)"##,
+        K::percent | K::_5 => "0%",
+        K::asciicircum | K::ampersand | K::_6 => "0.00E+00",
+        K::asciitilde | K::grave => "General",
+        _ => return None,
+    })
+}
+
+fn cycle_reference(text: &str, from: i32, to: i32) -> Option<(String, i32, i32)> {
+    if !text.starts_with('=') {
+        return None;
+    }
+    let re = regex::Regex::new(
+        r#"(?i)"(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^\]]*\]|\$?([a-z]{1,3})\$?([0-9]+)"#,
+    )
+    .ok()?;
+    let word = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.' | '$');
+    let mut out = String::new();
+    let mut end = 0;
+    let mut delta = 0;
+    for cap in re.captures_iter(text) {
+        let Some(col) = cap.get(1) else { continue };
+        let hit = cap.get(0)?;
+        let before = &text[..hit.start()];
+        let after = &text[hit.end()..];
+        let left = before.chars().count() as i32;
+        let right = left + hit.len() as i32;
+        if (if from == to {
+            from < left || from > right
+        } else {
+            to <= left || from >= right
+        }) || before.chars().next_back().is_some_and(word)
+            || after
+                .chars()
+                .next()
+                .is_some_and(|ch| word(ch) || matches!(ch, '!' | '(' | '['))
+            || parse(&hit.as_str().replace('$', "")).is_none()
+        {
+            continue;
+        }
+        let col_abs = hit.as_str().starts_with('$');
+        let row_abs = text.as_bytes()[col.end()] == b'$';
+        let replacement = format!(
+            "{}{}{}{}",
+            if !col_abs { "$" } else { "" },
+            col.as_str(),
+            if col_abs == row_abs { "$" } else { "" },
+            &cap[2]
+        );
+        out.push_str(&text[end..hit.start()]);
+        out.push_str(&replacement);
+        delta += replacement.len() as i32 - hit.len() as i32;
+        end = hit.end();
+        if from == to {
+            out.push_str(after);
+            return Some((out, right + delta, right + delta));
+        }
+    }
+    if end == 0 {
+        return None;
+    }
+    out.push_str(&text[end..]);
+    Some((out, from, to + delta))
+}
+
+pub(crate) fn toggle_reference(entry: &Entry) -> bool {
+    let pos = entry.position();
+    let (a, b) = entry.selection_bounds().unwrap_or((pos, pos));
+    let Some((text, start, end)) = cycle_reference(&entry.text(), a, b) else {
+        return false;
+    };
+    entry.set_text(&text);
+    entry.select_region(start, end);
+    true
+}
+
+fn fill_entry(m: &mut Book, a: &Area, anchor: Pos, input: &str) -> Res<()> {
+    use ironcalc::base::expressions::types::CellReferenceIndex;
+    check(a)?;
+    if m.get_merged_cells(a.sheet)?.iter().any(|g| {
+        g.row < a.row + a.height
+            && g.last_row() >= a.row
+            && g.column < a.column + a.width
+            && g.last_column() >= a.column
+    }) {
+        return Err("Hay celdas combinadas en la selección".into());
+    }
+    let source = CellReferenceIndex {
+        sheet: a.sheet,
+        row: anchor.0,
+        column: anchor.1,
+    };
+    if input
+        .len()
+        .saturating_mul(a.height as usize)
+        .saturating_mul(a.width as usize)
+        > 64 * 1024 * 1024
+    {
+        return Err("Selección demasiado grande o fuera de la hoja".into());
+    }
+    let mut writer = csv::WriterBuilder::new()
+        .delimiter(b'\t')
+        .from_writer(Vec::new());
+    for row in a.row..a.row + a.height {
+        for column in a.column..a.column + a.width {
+            let cell = CellReferenceIndex {
+                sheet: a.sheet,
+                row,
+                column,
+            };
+            let entry = if (row, column) == anchor || !input.starts_with('=') {
+                input.to_string()
+            } else {
+                m.translate_entry(input, &source, &cell)?
+            };
+            m.validate(a.sheet, row, column, &entry)?;
+            writer.write_field(entry).map_err(|e| e.to_string())?;
+        }
+        writer
+            .write_record(std::iter::empty::<&str>())
+            .map_err(|e| e.to_string())?;
+    }
+    let bytes = writer.into_inner().map_err(|e| e.to_string())?;
+    m.set_selected_sheet(a.sheet)?;
+    m.set_selected_cell(anchor.0, anchor.1)?;
+    m.paste_csv_string(a, std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)
+}
+impl Ui {
+    pub(crate) fn fill_entry(&self) {
+        let a = self.area();
+        if !self.editing.get() || (a.width == 1 && a.height == 1) {
+            if self.commit() {
+                self.grid.grab_focus();
+            }
+            return;
+        }
+        let mut m = self.book.borrow_mut();
+        if let Err(e) = fill_entry(&mut m, &a, self.anchor.get(), &self.fx.text()) {
+            self.error(&e);
+            return;
+        }
+        m.record(1);
+        drop(m);
+        self.editing.set(false);
+        self.grid.grab_focus();
+        self.modified();
+        self.refresh();
+    }
+}
+
+#[test]
+fn excel_references() {
+    let mut text = "=A1".to_owned();
+    for expected in ["=$A$1", "=A$1", "=$A1", "=A1"] {
+        let end = text.len() as i32;
+        text = cycle_reference(&text, end, end).unwrap().0;
+        assert_eq!(text, expected);
+    }
+    assert_eq!(
+        cycle_reference("=SUMA(B2:C9)", 6, 11).unwrap().0,
+        "=SUMA($B$2:$C$9)"
+    );
+    assert_eq!(
+        cycle_reference("='A2'!C3+LOG10(D4)+\"A1\"", 1, 24)
+            .unwrap()
+            .0,
+        "='A2'!$C$3+LOG10($D$4)+\"A1\""
+    );
+    assert!(cycle_reference("=XFE1+Foo_A1", 0, 12).is_none());
+    assert!(cycle_reference("A1", 2, 2).is_none());
+}
+#[test]
+fn fill_shortcut() {
+    let mut m = empty();
+    let a = area(0, 2, 2, 2, 2);
+    fill_entry(&mut m, &a, (2, 2), "=A2+$A$1").unwrap();
+    assert_eq!(m.get_cell_content(0, 3, 3).unwrap(), "=B3+$A$1");
+    m.undo().unwrap();
+    assert!(m.get_cell_content(0, 3, 3).unwrap().is_empty());
+    fill_entry(&mut m, &a, (3, 3), "texto").unwrap();
+    assert_eq!(value(&m, 0, 2, 2), "texto");
+    fill_entry(&mut m, &a, (3, 3), "").unwrap();
+    assert_eq!(value(&m, 0, 2, 2), "");
+}
+
+fn statistics(m: &Book, s: u32) -> String {
+    use ironcalc::base::types::Cell::EmptyCell;
+    let sheets = &m.get_model().workbook.worksheets;
+    let (mut count, mut formulas, mut pivots) = (0, 0, 0);
+    let mut current = String::new();
+    for (i, ws) in sheets.iter().enumerate() {
+        let mut n = 0usize;
+        let mut f = 0usize;
+        for (_, _, cell) in ws.sheet_data.cells() {
+            if !matches!(cell.as_ref(), EmptyCell { .. }) {
+                n += 1;
+            }
+            if cell.get_formula().is_some() {
+                f += 1;
+            }
+        }
+        count += n;
+        formulas += f;
+        pivots += usize::from(m.settings(i as u32).is_some_and(|v| v.pivot.is_some()));
+        if i == s as usize {
+            let (r, c) = dim(m, s);
+            current = format!(
+                "{}   ·   {}\n{}   {n}\n{}   {f}",
+                ws.name,
+                addr(r, c),
+                tr("Celdas con datos"),
+                tr("Fórmulas")
+            );
+        }
+    }
+    format!(
+        "{current}\n\n{}   {}\n{}   {count}\n{}   {formulas}\n{}   {pivots}",
+        tr("Hojas"),
+        sheets.len(),
+        tr("Celdas con datos"),
+        tr("Fórmulas"),
+        tr("Tablas dinámicas")
+    )
+}
+
+// Expand only across occupied borders. Stop at blank rows and columns.
+fn region(m: &Book, s: u32, (r, c): Pos) -> (Pos, Pos) {
+    let model = m.get_model();
+    let occupied = |row, col| model.is_empty_cell(s, row, col) == Ok(false);
+    let (mut top, mut bottom, mut left, mut right) = (r, r, c, c);
+    loop {
+        let old = (top, bottom, left, right);
+        while top > 1 && (left..=right).any(|x| occupied(top - 1, x)) {
+            top -= 1;
+        }
+        while bottom < ROWS && (left..=right).any(|x| occupied(bottom + 1, x)) {
+            bottom += 1;
+        }
+        while left > 1 && (top..=bottom).any(|y| occupied(y, left - 1)) {
+            left -= 1;
+        }
+        while right < COLS && (top..=bottom).any(|y| occupied(y, right + 1)) {
+            right += 1;
+        }
+        if old == (top, bottom, left, right) {
+            return ((top, left), (bottom, right));
+        }
+    }
+}
+#[test]
+fn shortcut_region_and_stats() {
+    let mut m = empty();
+    paste(&mut m, 0, 2, 2, "a\tb\n1\t=B3+1", b'\t').unwrap();
+    m.set_user_input(0, 5, 2, "z").unwrap();
+    assert_eq!(region(&m, 0, (3, 3)), ((2, 2), (3, 3)));
+    assert!(statistics(&m, 0).contains(&format!("{}   5", tr("Celdas con datos"))));
 }

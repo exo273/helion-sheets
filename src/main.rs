@@ -50,6 +50,8 @@ struct Ui {
     grid: DrawingArea,
     h: Adjustment,
     v: Adjustment,
+    zoom_scale: gtk::Scale,
+    show_formulas: Cell<bool>,
     zoom: Cell<f64>,
     anchor: Cell<Pos>,
     end: Cell<Pos>,
@@ -416,6 +418,8 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
             .build(),
         h: Adjustment::new(1., 1., COLS as f64 + 1., 1., 8., 1.),
         v: Adjustment::new(1., 1., ROWS as f64 + 1., 1., 20., 1.),
+        zoom_scale: gtk::Scale::with_range(Horizontal, 60., 200., 5.),
+        show_formulas: Cell::new(false),
         zoom: Cell::new(1.),
         anchor: Cell::new((1, 1)),
         end: Cell::new((1, 1)),
@@ -456,6 +460,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     let weak = Rc::downgrade(&u);
     nav.connect_key_pressed(move |_, k, _, mods| {
         if k == gdk::Key::F6
+            && !mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
             && let Some(u) = weak.upgrade()
         {
             if u.grid.has_focus() {
@@ -553,7 +558,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
     footer.append(&u.stats);
     let percent = label("100 %");
     footer.append(&percent);
-    let scale = gtk::Scale::with_range(Horizontal, 60., 200., 5.);
+    let scale = u.zoom_scale.clone();
     scale.set_width_request(140);
     scale.set_value(100.);
     footer.append(&scale);
@@ -1146,6 +1151,43 @@ fn editor_smoke() {
     {
         use gdk::{Key as K, ModifierType as M};
         let ctrl = M::CONTROL_MASK;
+        u.select((2, 2), false);
+        let initial = u.book.borrow().get_cell_style(0, 2, 2).unwrap().font;
+        for key in [K::_2, K::_3, K::_4, K::_5] {
+            u.key(key, ctrl);
+        }
+        let font = u.book.borrow().get_cell_style(0, 2, 2).unwrap().font;
+        assert_eq!(
+            (font.b, font.i, font.u, font.strike),
+            (!initial.b, !initial.i, !initial.u, !initial.strike)
+        );
+        for _ in 0..4 {
+            u.action("Deshacer");
+        }
+        u.key(K::percent, ctrl | M::SHIFT_MASK);
+        assert_eq!(
+            u.book.borrow().get_cell_style(0, 2, 2).unwrap().num_fmt,
+            "0%"
+        );
+        u.action("Deshacer");
+        u.key(K::grave, ctrl);
+        assert!(u.show_formulas.get());
+        u.key(K::grave, ctrl);
+        let prior_zoom = u.zoom_scale.value();
+        u.key(K::equal, ctrl | M::ALT_MASK);
+        assert_eq!(u.zoom.get(), (prior_zoom + 5.) / 100.);
+        u.key(K::minus, ctrl | M::ALT_MASK);
+        assert_eq!(u.zoom_scale.value(), prior_zoom);
+        u.edit(Some("=A2"));
+        u.inline.set_position(-1);
+        assert!(commands::toggle_reference(&u.inline));
+        assert_eq!(u.fx.text(), "=$A$2");
+        u.action("Cancelar");
+        u.select((3, 3), true);
+        u.edit(Some("=A2"));
+        u.fill_entry();
+        assert_eq!(u.book.borrow().get_cell_content(0, 3, 3).unwrap(), "=B3");
+        u.action("Deshacer");
         u.select((2, 2), false);
         u.key(K::Down, ctrl | M::SHIFT_MASK);
         assert_eq!(u.end.get(), (9, 2));

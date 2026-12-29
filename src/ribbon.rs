@@ -260,12 +260,17 @@ impl Ui {
             .build();
         root.append(&frame);
         let mut first = None;
+        let mut shortcuts = Vec::new();
         for &(title, items) in TABS {
             let b = gtk::ToggleButton::with_label(tr(title));
             b.add_css_class("flat");
             b.set_group(first.as_ref());
             b.set_focus_on_click(false);
             tabs.append(&b);
+            if let Some(key) = commands::tab_key(title) {
+                b.set_tooltip_text(Some(&format!("Alt+{key}")));
+                shortcuts.push((key, b.downgrade()));
+            }
             let w = Rc::downgrade(self);
             let row = strip.clone();
             let scroll = frame.clone();
@@ -295,9 +300,60 @@ impl Ui {
                 b.set_active(true)
             }
         }
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let frame = frame.downgrade();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, k, _, mods| {
+            use gdk::{Key as K, ModifierType as M};
+            use glib::Propagation::*;
+            let Some(u) = weak.upgrade() else {
+                return Proceed;
+            };
+            let Some(frame) = frame.upgrade() else {
+                return Proceed;
+            };
+            let mods = mods
+                & (M::ALT_MASK | M::SHIFT_MASK | M::CONTROL_MASK | M::SUPER_MASK | M::META_MASK);
+            if k == K::Escape
+                && mods.is_empty()
+                && !u.editing.get()
+                && !u.grid.has_focus()
+                && shortcuts
+                    .iter()
+                    .filter_map(|(_, tab)| tab.upgrade())
+                    .any(|tab| tab.has_focus())
+            {
+                u.grid.grab_focus();
+                return Stop;
+            }
+            if k == K::F1 && mods == M::CONTROL_MASK {
+                frame.set_visible(!frame.is_visible());
+                if !frame.is_visible() && !u.editing.get() {
+                    u.grid.grab_focus();
+                }
+                return Stop;
+            }
+            if mods == M::ALT_MASK
+                && let Some(ch) = k.to_unicode()
+                && let Some(tab) = shortcuts
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(&ch))
+                    .and_then(|(_, w)| w.upgrade())
+            {
+                if u.commit() {
+                    frame.set_visible(true);
+                    tab.set_active(true);
+                    tab.grab_focus();
+                }
+                return Stop;
+            }
+            Proceed
+        });
+        self.win.add_controller(keys);
     }
     #[allow(deprecated)]
-    fn prompt(
+    pub(crate) fn prompt(
         self: &Rc<Self>,
         title: &str,
         default: &str,
@@ -332,7 +388,7 @@ impl Ui {
         });
         d.present()
     }
-    fn style(&self, k: &str, v: &str) {
+    pub(crate) fn style(&self, k: &str, v: &str) {
         self.change(|m, a| m.update_range_style(a, k, v))
     }
     fn copy(&self, cut: bool) -> Res<()> {
@@ -611,11 +667,12 @@ impl Ui {
                     a.column + a.width - 1,
                 )
             }),
-            "Negrita" | "Cursiva" | "Subrayado" => self.change(|m, a| {
+            "Negrita" | "Cursiva" | "Subrayado" | "Tachado" => self.change(|m, a| {
                 let f = m.get_cell_style(a.sheet, a.row, a.column)?.font;
                 let (prop, b) = match k {
                     "Negrita" => ("font.b", f.b),
                     "Cursiva" => ("font.i", f.i),
+                    "Tachado" => ("font.strike", f.strike),
                     _ => ("font.u", f.u),
                 };
                 m.update_range_style(a, prop, if b { "false" } else { "true" })
