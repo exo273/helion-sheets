@@ -1,4 +1,18 @@
 {
+  "Flujo de caja": "Ταμειακή ροή",
+  "Inventario": "Απογραφή",
+  "Costes de obra": "Κόστος έργου",
+  "Horas facturables": "Χρεώσιμες ώρες",
+  "Plan de medios": "Σχέδιο μέσων",
+  "Plan de ahorro": "Αποταμίευση",
+  "Encabezados": "Κεφαλίδες",
+  "Transparencia": "Διαφάνεια",
+  "Redondeo": "Στρογγύλευση γωνιών",
+  "Rugosidad": "Τραχύτητα",
+  "Sombra": "Σκιά",
+  "Profundidad": "Βάθος",
+  "Ángulo 3D": "Γωνία 3D",
+  "Iluminación": "Φωτισμός",
   "Escala de tiempo": "Λωρίδα χρόνου",
   "Incluir filas nuevas": "Συμπερίληψη νέων γραμμών",
   "El origen no contiene fechas": "Η προέλευση δεν περιέχει ημερομηνίες",
@@ -67,6 +81,7 @@
   "Autosuma": "Αυτόματο άθροισμα",
   "Barra de fórmulas": "Γραμμή τύπων",
   "Barras": "Μπάρες",
+  "Esmerilado": "Αμμοβολή",
   "Borrar": "Διαγραφή",
   "Borrar formato": "Απαλοιφή μορφοποίησης",
   "Brillo": "Γυαλάδα",
@@ -255,5 +270,6 @@
   "Doble cara · borde largo": "Διπλή όψη · μεγάλη πλευρά",
   "Configurar impresoras del sistema": "Ρύθμιση εκτυπωτών συστήματος",
   "Aquí aparecerán los archivos que abras o guardes.": "Εδώ εμφανίζονται τα αρχεία που ανοίγετε ή αποθηκεύετε.",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Ανοίξτε ένα αρχείο για να ρυθμίσετε τα δικαιώματα και τον συγχρονισμό."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Ανοίξτε ένα αρχείο για να ρυθμίσετε τα δικαιώματα και τον συγχρονισμό.",
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "Το ODS αποθηκεύει δεδομένα, συμβατούς τύπους και βασικά στυλ. Ελέγξτε τους υπολογισμούς και κρατήστε αντίγραφο XLSX για γραφήματα και συγκεντρωτικούς πίνακες."
 }

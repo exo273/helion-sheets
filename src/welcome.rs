@@ -6,16 +6,21 @@ fn workbook(i: usize) -> Res<Book> {
         0 => Ok(empty()),
         1 => sample(),
         2 => orders(),
-        _ => overview(),
+        3 => overview(),
+        _ => dashboards::create(i - 4),
     }
 }
 pub fn welcome(app: &adw::Application) {
     let cards = ["En blanco", "Presupuesto", "Pedidos", "Panel de ventas"]
         .into_iter()
+        .chain(dashboards::DESIGNS.iter().map(|d| d.name))
         .enumerate()
         .map(|(i, name)| {
             let preview = DrawingArea::new();
             preview.set_draw_func(move |_, c, w, h| {
+                if i >= 4 {
+                    return dashboards::preview(i - 4, c, w, h);
+                }
                 let k = (w as f64 / 150.).min(h as f64 / 96.);
                 c.translate((w as f64 - 150. * k) / 2., (h as f64 - 96. * k) / 2.);
                 c.scale(k, k);

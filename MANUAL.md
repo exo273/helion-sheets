@@ -9,6 +9,10 @@ Hoja de cálculo de escritorio para Linux, escrita en Rust con GTK4 y libadwaita
 
 ![Panel de ventas con importes y unidades por pedido](editor.png)
 
+## Abrir y guardar libros
+
+En **Guardar como** elige **XLSX** u **ODS**. Usa ODS para intercambiar hojas, datos, fórmulas compatibles y estilos básicos con Calc. Revisa los resultados después de convertir el libro. Conserva una copia XLSX si usas gráficos, filtros o tablas dinámicas. El primer guardado de un libro importado requiere una copia.
+
 ## Helion Sheets 1.0 RC23.3
 
 Pulsa **F1** para consultar los [atajos de teclado](#teclado). La RC23.3 añade la edición de referencias con F4, Ctrl+Intro para rellenar selecciones y accesos al formato, la cinta y las estadísticas.
@@ -258,7 +262,7 @@ El servidor MCP local se ejecuta por stdio con `~/.local/bin/helion-sheets --mcp
 
 ## Compilar e instalar
 
-Se necesita Rust con edición 2024, pkg-config, GTK 4.14+, libadwaita 1.5+, Pango, Cairo y libsoup 3. Git debe tener acceso al repositorio privado de Helion Core.
+Se necesita Rust con edición 2024, pkg-config, GTK 4.14+, libadwaita 1.5+, Pango, Cairo y libsoup 3. Helion Core se incluye en `vendor/helion-core`.
 
 ```sh
 git clone https://github.com/exo273/helion-sheets.git

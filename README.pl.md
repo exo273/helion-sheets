@@ -6,6 +6,10 @@
   <p><a href="#start">Instalacja</a> · <a href="#excel">Zgodność z programem Excel</a> · <a href="#bench">Wydajność</a> · <a href="MANUAL.md">Podręcznik (ES)</a></p>
 </div>
 
+**[Pobierz · 1.0.0-rc.23.3](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.23.3)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+
+Wersja kandydująca. Pracuj na kopiach plików.
+
 Otwieraj skoroszyty programu Excel w Linuksie i twórz raporty za pomocą [IronCalc](https://github.com/ironcalc/IronCalc) i kompaktowej wstążki Helion.
 
 ![Helion Sheets — Funkcje](editor.png)
@@ -67,7 +71,7 @@ Porównanie z zapisanymi wartościami przy otwarciu i po ponownym otwarciu. Pokr
 
 ## Instalacja
 
-Wymagane są Rust 2024, pkg-config, GTK 4.14+, libadwaita 1.5+, Pango, Cairo, libsoup 3 i dostęp Git do Helion Sheets i Helion Core.
+Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Pango · Cairo · libsoup 3 · [Helion Core](vendor/helion-core/)
 
 ```sh
 git clone https://github.com/exo273/helion-sheets.git
@@ -80,6 +84,14 @@ cargo build --release --locked
 
 Wybierz jeden z 14 języków w **Widok → Język** i uruchom Sheets ponownie. Domyślnym językiem jest hiszpański. Niektóre okna i formuły nadal go używają.
 
-[Helion Core](https://github.com/exo273/helion-core) · [Docs](https://github.com/exo273/helion-docs) · [Slides](https://github.com/exo273/helion-slides) · [Notes](https://github.com/exo273/helion-notes)
+[Helion Core](vendor/helion-core/) · [Docs](https://github.com/exo273/helion-docs) · [Slides](https://github.com/exo273/helion-slides) · [Notes](https://github.com/exo273/helion-notes)
 
 [Podręcznik (ES)](MANUAL.md) · [Roadmap](ROADMAP.md) · [Git](CONTRIBUTING.md) · [SVG](helion-sheets.svg) · [Sticker](helion-sheets-sticker.svg)
+
+## Licencja
+
+Helion Suite korzysta z **AGPL-3.0**, aby pozostać wolnym oprogramowaniem także w chmurze. Przy rozpowszechnianiu zmienionej wersji zachowaj licencję i udostępnij odpowiedni kod źródłowy. Jeśli oferujesz ją jako usługę sieciową, zaoferuj ten kod bezpłatnie wszystkim korzystającym z niej zdalnie. Twoje dokumenty (XLSX, DOCX, PDF itd.) pozostają Twoje i samo użycie aplikacji nie obejmuje ich licencją AGPL.
+
+*Komponenty zewnętrzne zachowują własne licencje. Helion Sheets używa IronCalc na licencji MIT lub Apache-2.0.*
+
+[AGPL-3.0-only](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

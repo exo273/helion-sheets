@@ -165,7 +165,15 @@ impl Ui {
                                 .content_width(charts::W as i32)
                                 .content_height(charts::H as i32)
                                 .build();
-                            draw.set_draw_func(move |_, c, _, _| charts::render(c, &ch, &points));
+                            charts::follow_theme(&draw);
+                            draw.set_draw_func(move |_, c, _, _| {
+                                charts::render(
+                                    c,
+                                    &ch,
+                                    &points,
+                                    adw::StyleManager::default().is_dark(),
+                                )
+                            });
                             result.append(&draw);
                         }
                         result.append(&preview(&report, &p));

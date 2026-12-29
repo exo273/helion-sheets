@@ -231,6 +231,7 @@ fn parse_chart(t: &str, anchor: Pos, sheet: &str) -> Option<Chart> {
         values,
         finish: extra.as_ref().map_or(0, |c| c.finish),
         palette: extra.as_ref().map_or(0, |c| c.palette),
+        projection: extra.as_ref().map(|ch| ch.projection).unwrap_or_default(),
         depth: extra.is_some_and(|c| c.depth),
         labels: ["showVal", "showPercent"]
             .iter()
@@ -326,6 +327,15 @@ mod tests {
                 palette: i % 4,
                 finish: i,
                 depth: true,
+                projection: crate::volume::Projection {
+                    depth: 52,
+                    angle: -145,
+                    light: 91,
+                    transparency: Some(34),
+                    rounding: Some(58),
+                    roughness: 77,
+                    shade: Some(false),
+                },
                 labels: i % 2 == 0,
                 category: 1,
                 values: 6,

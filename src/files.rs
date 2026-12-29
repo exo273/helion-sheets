@@ -36,8 +36,8 @@ fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
         .and_then(|v| v.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(ext.as_str(), "xlsx" | "xlsm" | "csv" | "tsv") {
-        return Err("Elige un archivo XLSX, XLSM, CSV o TSV.".into());
+    if !matches!(ext.as_str(), "xlsx" | "xlsm" | "ods" | "csv" | "tsv") {
+        return Err("Elige un archivo XLSX, XLSM, ODS, CSV o TSV.".into());
     }
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -50,7 +50,9 @@ fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
         }
         bytes.extend_from_slice(&chunk[..n]);
     }
-    if ext == "xlsx" || ext == "xlsm" {
+    if ext == "ods" {
+        ods::read(&bytes, stage)
+    } else if ext == "xlsx" || ext == "xlsm" {
         read_xlsx(&bytes, stage)
     } else {
         csv_book(&bytes, ext == "tsv", stage)
@@ -200,6 +202,9 @@ impl Ui {
     }
     fn compatibility_summary(&self) -> String {
         let book = self.book.borrow();
+        if book.macros.is_none() && book.compatibility.as_slice() == [tr(ods::WARNING)] {
+            return tr(ods::WARNING).into();
+        }
         let mut lines = Vec::new();
         match &book.macros{
             Some(Ok(ms))=>lines.push(format!("VBA · {} módulos de solo lectura (Alt+F8). Las copias y la recuperación no incluyen macros.",ms.len())),
@@ -251,8 +256,8 @@ impl Ui {
         let u = self.clone();
         glib::spawn_future_local(async move {
             let f = gtk::FileFilter::new();
-            f.set_name(Some("Excel y archivos delimitados"));
-            for ext in ["xlsx", "xlsm", "csv", "tsv"] {
+            f.set_name(Some("Excel · OpenDocument · CSV · TSV"));
+            for ext in ["xlsx", "xlsm", "ods", "csv", "tsv"] {
                 f.add_suffix(ext)
             }
             let d = gtk::FileDialog::builder()
@@ -270,39 +275,29 @@ impl Ui {
         if !self.commit() {
             return Ok(false);
         }
-        let macros = self.book.borrow().macros.is_some();
-        if (macros || !self.book.borrow().compatibility.is_empty())
-            && (ask || csv || self.path.borrow().is_none())
-        {
-            let confirm = gtk::AlertDialog::builder()
-                .message(if macros {
-                    "Guardar una copia sin macros"
-                } else {
-                    "Revisar compatibilidad"
-                })
-                .detail(self.compatibility_summary())
-                .buttons([
-                    tr("Cancelar"),
-                    if macros {
-                        "Guardar sin macros"
-                    } else {
-                        "Guardar copia"
-                    },
-                ])
-                .cancel_button(0)
-                .default_button(0)
-                .build();
-            if !matches!(confirm.choose_future(Some(&self.win)).await, Ok(1)) {
-                return Ok(false);
-            }
-        }
         let path = self.path.borrow().clone().filter(|_| !ask && !csv);
-        let ext = if csv { "csv" } else { "xlsx" };
+
         let path = if let Some(p) = path {
             p
         } else {
-            let name = self
-                .original
+            let current = self.path.borrow().clone();
+            let ext = if csv {
+                "csv"
+            } else {
+                let Some(ext) = save_format::choose(
+                    &self.win,
+                    &[("xlsx", "Microsoft Excel"), ("ods", "OpenDocument · Calc")],
+                    current.as_deref().or(self.original.as_deref()),
+                )
+                .await
+                else {
+                    return Ok(false);
+                };
+                ext
+            };
+            let name = current
+                .as_ref()
+                .or(self.original.as_ref())
                 .as_deref()
                 .and_then(|p| p.file_stem()?.to_str())
                 .map(|v| format!("{v} - copia"))
@@ -319,7 +314,13 @@ impl Ui {
                 return Ok(false);
             };
             let mut p = file.path().ok_or("Elige una carpeta local")?;
-            if !p.extension().is_some_and(|v| v.eq_ignore_ascii_case(ext)) {
+            if (if csv {
+                save_format::extension(&p, &["csv"])
+            } else {
+                save_format::extension(&p, &["xlsx", "ods"])
+            })
+            .is_none()
+            {
                 p.as_mut_os_string().push(format!(".{ext}"));
                 if p.exists() {
                     return Err("Ese nombre ya existe. Elige otro.".into());
@@ -340,18 +341,59 @@ impl Ui {
         } else {
             None
         };
+        let ods = !csv && save_format::extension(&path, &["ods"]).is_some();
+        let macros = self.book.borrow().macros.is_some();
+        let risks = macros || !self.book.borrow().compatibility.is_empty();
+        if (risks || ods) && (ask || csv || self.path.borrow().is_none()) {
+            let mut detail = if risks {
+                self.compatibility_summary()
+            } else {
+                String::new()
+            };
+            if ods && !detail.contains(tr(ods::WARNING)) {
+                if !detail.is_empty() {
+                    detail.push_str("\n\n")
+                }
+                detail.push_str(tr(ods::WARNING));
+            }
+            let confirm = gtk::AlertDialog::builder()
+                .message(if macros {
+                    "Guardar una copia sin macros"
+                } else {
+                    "Revisar compatibilidad"
+                })
+                .detail(detail)
+                .buttons([
+                    tr("Cancelar"),
+                    if macros {
+                        "Guardar sin macros"
+                    } else {
+                        tr("Guardar")
+                    },
+                ])
+                .cancel_button(0)
+                .default_button(0)
+                .build();
+            if !matches!(confirm.choose_future(Some(&self.win)).await, Ok(1)) {
+                return Ok(false);
+            }
+        }
         let bytes = if csv {
             let m = self.book.borrow();
             let s = self.sheet.get();
             let (r, c) = dim(&m, s);
             delimited(&m, &area(s, 1, 1, r, c), b';')?
         } else {
-            encode_named(
-                &self.book.borrow(),
-                path.file_name()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or("Libro.xlsx"),
-            )?
+            if ods {
+                ods::encode(&self.book.borrow())?
+            } else {
+                encode_named(
+                    &self.book.borrow(),
+                    path.file_name()
+                        .and_then(|v| v.to_str())
+                        .unwrap_or("Libro.xlsx"),
+                )?
+            }
         };
         let tag = file
             .replace_contents(

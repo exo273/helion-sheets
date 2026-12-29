@@ -279,7 +279,7 @@ impl Plan {
                 {
                     let _ = c.save();
                     c.translate(dx, dy);
-                    charts::render(c, ch, &ch.points(&m, s, true));
+                    charts::render(c, ch, &ch.points(&m, s, true), false);
                     let _ = c.restore();
                 }
             }

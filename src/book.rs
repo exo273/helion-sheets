@@ -338,6 +338,7 @@ pub fn overview() -> Res<Book> {
             palette,
             finish,
             depth: true,
+            projection: Default::default(),
             labels: true,
             category: 1,
             values,

@@ -1,4 +1,18 @@
 {
+  "Flujo de caja": "Trésorerie",
+  "Inventario": "Inventaire",
+  "Costes de obra": "Coûts du chantier",
+  "Horas facturables": "Heures facturables",
+  "Plan de medios": "Plan média",
+  "Plan de ahorro": "Plan d’épargne",
+  "Encabezados": "En-têtes",
+  "Transparencia": "Transparence",
+  "Redondeo": "Arrondi des angles",
+  "Rugosidad": "Rugosité",
+  "Sombra": "Ombre",
+  "Profundidad": "Profondeur",
+  "Ángulo 3D": "Angle 3D",
+  "Iluminación": "Éclairage",
   "Escala de tiempo": "Chronologie",
   "Incluir filas nuevas": "Inclure les nouvelles lignes",
   "El origen no contiene fechas": "La source ne contient aucune date",
@@ -67,6 +81,7 @@
   "Autosuma": "Somme auto",
   "Barra de fórmulas": "Barre de formule",
   "Barras": "Barres",
+  "Esmerilado": "Dépoli",
   "Borrar": "Supprimer",
   "Borrar formato": "Effacer la mise en forme",
   "Brillo": "Brillant",
@@ -158,7 +173,7 @@
   "Ninguno": "Aucun",
   "Nueva hoja": "Nouvelle feuille",
   "Nuevo": "Nouveau",
-  "Número": "Numéro",
+  "Número": "Nombre",
   "Ordenar": "Trier",
   "Ordenar filas": "Trier les lignes",
   "Orientación": "Orientation",
@@ -255,5 +270,6 @@
   "Doble cara · borde largo": "Recto verso · bord long",
   "Configurar impresoras del sistema": "Configurer les imprimantes du système",
   "Aquí aparecerán los archivos que abras o guardes.": "Les fichiers ouverts ou enregistrés apparaîtront ici.",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Ouvrez un fichier pour configurer ses autorisations et sa synchronisation."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Ouvrez un fichier pour configurer ses autorisations et sa synchronisation.",
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS conserve les données, les formules compatibles et les styles de base. Vérifiez les calculs et gardez une copie XLSX pour les graphiques et tableaux croisés dynamiques."
 }

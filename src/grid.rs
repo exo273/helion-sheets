@@ -637,13 +637,14 @@ impl Ui {
                 let _ = cr.save();
                 cr.translate(x, y);
                 cr.scale(z, z);
-                charts::render(cr, ch, &ch.points(&m, s, true));
+                charts::render(cr, ch, &ch.points(&m, s, true), dark);
                 let _ = cr.restore();
             }
             let _ = cr.restore();
         }
     }
     pub fn wire(self: &Rc<Self>) {
+        charts::follow_theme(&self.grid);
         let weak = Rc::downgrade(self);
         self.win.connect_close_request(move |_| {
             weak.upgrade()

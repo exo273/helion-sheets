@@ -109,6 +109,7 @@ pub fn tile(
         .content_width(w)
         .content_height(h)
         .build();
+    crate::charts::follow_theme(&area);
     area.set_draw_func(move |_, c, w, h| draw(c, w as f64, h as f64));
     body.append(&area);
     body.append(&Label::new(Some(tr(name))));

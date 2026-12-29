@@ -348,6 +348,7 @@ fn time_buckets() {
         palette: 0,
         finish: 1,
         depth: false,
+        projection: Default::default(),
         labels: true,
         start: b.top + 1,
         end: b.bottom,

@@ -1,4 +1,18 @@
 {
+  "Flujo de caja": "Fluxo de caixa",
+  "Inventario": "Inventário",
+  "Costes de obra": "Custos de obra",
+  "Horas facturables": "Horas faturáveis",
+  "Plan de medios": "Plano de meios",
+  "Plan de ahorro": "Plano de poupança",
+  "Encabezados": "Cabeçalhos",
+  "Transparencia": "Transparência",
+  "Redondeo": "Arredondamento",
+  "Rugosidad": "Rugosidade",
+  "Sombra": "Sombra",
+  "Profundidad": "Profundidade",
+  "Ángulo 3D": "Ângulo 3D",
+  "Iluminación": "Iluminação",
   "Escala de tiempo": "Linha do tempo",
   "Incluir filas nuevas": "Incluir novas linhas",
   "El origen no contiene fechas": "A origem não contém datas",
@@ -67,6 +81,7 @@
   "Autosuma": "Soma automática",
   "Barra de fórmulas": "Barra de fórmulas",
   "Barras": "Barras",
+  "Esmerilado": "Vidro fosco",
   "Borrar": "Apagar",
   "Borrar formato": "Limpar formatação",
   "Brillo": "Brilho",
@@ -82,7 +97,7 @@
   "Claro": "Claro",
   "Color de texto": "Cor do texto",
   "Columnas": "Colunas",
-  "Combinar": "Juntar",
+  "Combinar": "Mesclar",
   "Compatibilidad": "Compatibilidade",
   "Condicional": "Condicional",
   "Contar": "Contar",
@@ -255,5 +270,6 @@
   "Doble cara · borde largo": "Frente e verso · borda longa",
   "Configurar impresoras del sistema": "Configurar impressoras do sistema",
   "Aquí aparecerán los archivos que abras o guardes.": "Os arquivos abertos ou salvos aparecerão aqui.",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Abra um arquivo para configurar permissões e sincronização."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Abra um arquivo para configurar permissões e sincronização.",
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS guarda dados, fórmulas compatíveis e estilos básicos. Confira os cálculos e guarde uma cópia XLSX para gráficos e tabelas dinâmicas."
 }

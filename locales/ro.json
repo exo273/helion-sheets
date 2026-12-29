@@ -1,4 +1,18 @@
 {
+  "Flujo de caja": "Flux de numerar",
+  "Inventario": "Inventar",
+  "Costes de obra": "Costuri de șantier",
+  "Horas facturables": "Ore facturabile",
+  "Plan de medios": "Plan media",
+  "Plan de ahorro": "Plan de economii",
+  "Encabezados": "Antete",
+  "Transparencia": "Transparență",
+  "Redondeo": "Rotunjirea colțurilor",
+  "Rugosidad": "Rugozitate",
+  "Sombra": "Umbră",
+  "Profundidad": "Adâncime",
+  "Ángulo 3D": "Unghi 3D",
+  "Iluminación": "Iluminare",
   "Escala de tiempo": "Cronologie",
   "Incluir filas nuevas": "Include rândurile noi",
   "El origen no contiene fechas": "Sursa nu conține date calendaristice",
@@ -67,6 +81,7 @@
   "Autosuma": "Sumă automată",
   "Barra de fórmulas": "Bară de formule",
   "Barras": "Bare",
+  "Esmerilado": "Sticlă mată",
   "Borrar": "Șterge",
   "Borrar formato": "Șterge formatarea",
   "Brillo": "Luciu",
@@ -82,7 +97,7 @@
   "Claro": "Deschis",
   "Color de texto": "Culoare text",
   "Columnas": "Coloane",
-  "Combinar": "Combină",
+  "Combinar": "Îmbinare",
   "Compatibilidad": "Compatibilitate",
   "Condicional": "Condițional",
   "Contar": "Număr",
@@ -255,5 +270,6 @@
   "Doble cara · borde largo": "Față-verso · latura lungă",
   "Configurar impresoras del sistema": "Configurează imprimantele sistemului",
   "Aquí aparecerán los archivos que abras o guardes.": "Fișierele deschise sau salvate vor apărea aici.",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Deschide un fișier pentru a configura permisiunile și sincronizarea."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Deschide un fișier pentru a configura permisiunile și sincronizarea.",
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS salvează date, formule compatibile și stiluri de bază. Verifică rezultatele și păstrează o copie XLSX pentru grafice și tabele pivot."
 }

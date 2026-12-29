@@ -1,4 +1,17 @@
 {
+  "Flujo de caja": "Cash flow",
+  "Inventario": "Inventory",
+  "Costes de obra": "Construction costs",
+  "Horas facturables": "Billable hours",
+  "Plan de medios": "Media plan",
+  "Plan de ahorro": "Savings plan",
+  "Transparencia": "Transparency",
+  "Redondeo": "Corner rounding",
+  "Rugosidad": "Roughness",
+  "Sombra": "Shadow",
+  "Profundidad": "Depth",
+  "Ángulo 3D": "3D angle",
+  "Iluminación": "Lighting",
   "Escala de tiempo": "Timeline",
   "Incluir filas nuevas": "Include new rows",
   "El origen no contiene fechas": "The source contains no dates",
@@ -316,5 +329,6 @@
   "Doble cara · borde largo": "Two-sided · long edge",
   "Configurar impresoras del sistema": "System printer settings",
   "Aquí aparecerán los archivos que abras o guardes.": "Files you open or save will appear here.",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options.",
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS saves data, compatible formulas and basic styles. Check calculations and keep an XLSX copy for charts and pivot tables."
 }

@@ -39,6 +39,8 @@ pub struct Chart {
     pub palette: usize,
     pub finish: usize,
     pub depth: bool,
+    #[serde(default)]
+    pub projection: volume::Projection,
     pub labels: bool,
     pub start: i32,
     pub end: i32,
@@ -147,7 +149,7 @@ fn rounded(c: &C, x: f64, y: f64, w: f64, h: f64, r: f64) {
     c.close_path()
 }
 // Diagonal light profiles from Helion Slides, rendered on the same Cairo path as the silhouette.
-fn coat(c: &C, tone: &str, finish: usize, depth: bool) {
+fn coat(c: &C, tone: &str, finish: usize) {
     let (r, g, b) = rgb(tone);
     let Ok((x, y, a, z)) = c.path_extents() else {
         return;
@@ -186,40 +188,11 @@ fn coat(c: &C, tone: &str, finish: usize, depth: bool) {
             if matches!(finish, 2 | 3) { 0.78 } else { 1. },
         )
     }
-    if depth && let Ok(path) = c.copy_path() {
-        let _ = c.save();
-        c.set_source_rgba(r * 0.65, g * 0.65, b * 0.65, 0.48);
-        for i in (1..=5).rev() {
-            let _ = c.save();
-            c.translate(i as f64 * 0.55, i as f64);
-            c.new_path();
-            c.append_path(&path);
-            let _ = c.fill();
-            let _ = c.restore();
-        }
-        let _ = c.restore();
-        c.append_path(&path)
-    }
     let _ = c.set_source(&grad);
     let _ = c.fill_preserve();
     c.set_source_rgba(r, g, b, 0.75);
     c.set_line_width(0.8);
     let _ = c.stroke();
-}
-fn text(c: &C, t: &str, x: f64, y: f64, size: f64, max: f64, center: bool) {
-    let l = pangocairo::functions::create_layout(c);
-    l.set_single_paragraph_mode(true);
-    l.set_text(t);
-    let mut f =
-        gtk::pango::FontDescription::from_string(if size >= 16. { "Sans Bold" } else { "Sans" });
-    f.set_absolute_size(size * 1024.);
-    l.set_font_description(Some(&f));
-    l.set_width((max * 1024.) as i32);
-    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let w = l.pixel_size().0 as f64;
-    color(c, if size >= 16. { "#172839" } else { "#435668" });
-    c.move_to(if center { x - w / 2. } else { x }, y);
-    pangocairo::functions::show_layout(c, &l)
 }
 fn number(n: f64) -> String {
     if n.abs() >= 1e6 {
@@ -241,12 +214,50 @@ fn sector(c: &C, x: f64, y: f64, r: f64, a: f64, b: f64, ring: bool) {
     }
     c.close_path()
 }
-pub fn render(c: &C, ch: &Chart, points: &[Point]) {
+// GTK caches DrawingArea snapshots. Invalidate them when the effective
+// scheme changes, including when the desktop switches while a dialog is open.
+pub fn follow_theme(area: &DrawingArea) {
+    adw::StyleManager::default().connect_closure(
+        "notify::dark",
+        false,
+        glib::closure_local!(
+            #[watch]
+            area,
+            move |_: adw::StyleManager, _: glib::ParamSpec| area.queue_draw()
+        ),
+    );
+}
+
+pub fn render(c: &C, ch: &Chart, points: &[Point], dark: bool) {
+    let (paper, border, title, caption, grid) = if dark {
+        ("#292c2f", "#484d53", "#f4f6f8", "#c7cfd6", "#41474d")
+    } else {
+        ("#ffffff", "#d6e0e5", "#172839", "#435668", "#dfe7ee")
+    };
+    let text = |c: &C, t: &str, x: f64, y: f64, size: f64, max: f64, center: bool| {
+        let l = pangocairo::functions::create_layout(c);
+        l.set_single_paragraph_mode(true);
+        l.set_text(t);
+        let mut f = gtk::pango::FontDescription::from_string(if size >= 16. {
+            "Sans Bold"
+        } else {
+            "Sans"
+        });
+        f.set_absolute_size(size * 1024.);
+        l.set_font_description(Some(&f));
+        l.set_width((max * 1024.) as i32);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let w = l.pixel_size().0 as f64;
+        color(c, if size >= 16. { title } else { caption });
+        c.move_to(if center { x - w / 2. } else { x }, y);
+        pangocairo::functions::show_layout(c, &l)
+    };
+    c.new_path();
     let _ = c.save();
     rounded(c, 0., 0., W, H, 13.);
-    color(c, "#ffffff");
+    color(c, paper);
     let _ = c.fill_preserve();
-    color(c, "#d6e0e5");
+    color(c, border);
     c.set_line_width(1.);
     let _ = c.stroke();
     text(c, &ch.title, 22., 14., 18., W - 40., false);
@@ -255,19 +266,37 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
         let _ = c.restore();
         return;
     }
-    let colors = COLORS[ch.palette];
+    let colors = palette(ch.palette, dark);
+    let styled = ch.depth || ch.projection.custom();
+    let mut projection = ch.projection;
+    if !ch.depth {
+        projection.depth = 0;
+    }
+    let finish = volume::Finish::preset(ch.finish, ch.kind == 4, projection);
     let count = points.len();
     let n = count as f64;
     if ch.kind >= 3 {
         let total = points.iter().filter_map(|v| v.1).sum::<f64>();
+        if styled {
+            finish.pie(
+                c,
+                143.,
+                151.,
+                96.,
+                points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| (colors[i % 6].into(), v.1.unwrap_or_default() / total)),
+            );
+        }
         let mut a = -FRAC_PI_2;
         for (i, (name, v)) in points.iter().enumerate() {
             let part = v.unwrap_or_default() / total;
-            if part > 0. {
+            if !styled && part > 0. {
                 let b = a + TAU * part;
                 let gap = (part * 0.18).min(0.014);
                 sector(c, 143., 151., 96., a + gap, b - gap, ch.kind == 4);
-                coat(c, colors[i % 6], ch.finish, ch.depth);
+                coat(c, colors[i % 6], ch.finish);
                 a = b
             }
             if i < 8 {
@@ -331,7 +360,7 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
                 c.move_to(left, py(v));
                 c.line_to(left + span, py(v))
             }
-            color(c, "#dfe7ee");
+            color(c, grid);
             c.set_line_width(1.);
             let _ = c.stroke();
             if horizontal {
@@ -367,30 +396,64 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
             };
             let w = (step * 0.62).clamp(0.3, 62.);
             if horizontal {
-                rounded(
-                    c,
-                    px(v).min(px(0.)),
-                    y - w / 2.,
-                    (px(v) - px(0.)).abs(),
-                    w,
-                    4.,
-                );
-                coat(c, colors[i % 6], ch.finish, ch.depth);
+                if styled {
+                    finish.column(
+                        c,
+                        colors[i % 6],
+                        px(0.),
+                        y - w / 2.,
+                        px(v) - px(0.),
+                        w,
+                        true,
+                    );
+                } else {
+                    rounded(
+                        c,
+                        px(v).min(px(0.)),
+                        y - w / 2.,
+                        (px(v) - px(0.)).abs(),
+                        w,
+                        4.,
+                    );
+                    coat(c, colors[i % 6], ch.finish);
+                }
                 if ch.labels && i % stride == 0 {
                     text(c, &number(v), px(v) + 5., y - 8., 11., 48., false)
                 }
             } else {
                 if ch.kind == 2 {
+                    c.new_path();
                     if let Some((a, b)) = last {
-                        c.move_to(a, b);
-                        c.line_to(x, py(v));
-                        color(c, colors[0]);
-                        c.set_line_width(3.);
-                        let _ = c.stroke();
+                        if styled {
+                            finish.ribbon(c, colors[0], (a, b), (x, py(v)), 4.);
+                        } else {
+                            c.move_to(a, b);
+                            c.line_to(x, py(v));
+                            color(c, colors[0]);
+                            c.set_line_width(3.);
+                            let _ = c.stroke();
+                        }
                     }
                     last = Some((x, py(v)));
-                    c.arc(x, py(v), 4., 0., TAU);
-                    coat(c, colors[0], ch.finish, false)
+                    let marker = || {
+                        c.arc(x, py(v), 4., 0., TAU);
+                        coat(c, colors[0], ch.finish)
+                    };
+                    if styled {
+                        finish.layer(c, marker)
+                    } else {
+                        marker()
+                    }
+                } else if styled {
+                    finish.column(
+                        c,
+                        colors[i % 6],
+                        x - w / 2.,
+                        py(0.),
+                        w,
+                        py(v) - py(0.),
+                        false,
+                    );
                 } else {
                     rounded(
                         c,
@@ -400,7 +463,7 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
                         (py(v) - py(0.)).abs(),
                         5.,
                     );
-                    coat(c, colors[i % 6], ch.finish, ch.depth)
+                    coat(c, colors[i % 6], ch.finish)
                 }
                 if ch.labels && i % stride == 0 {
                     text(c, &number(v), x, py(v) - 18., 11., 60., true)
@@ -410,8 +473,27 @@ pub fn render(c: &C, ch: &Chart, points: &[Point]) {
     }
     let _ = c.restore();
 }
+fn palette(index: usize, dark: bool) -> [&'static str; 6] {
+    // Adjust only the screen palette. Saved chart settings stay portable.
+    let mut colors = COLORS[index];
+    if dark {
+        for ink in &mut colors {
+            *ink = match *ink {
+                "#008968" => "#39d7a7",
+                "#50496e" => "#a39aca",
+                "#397ad9" => "#66a2fa",
+                "#118994" => "#38bdc7",
+                "#374872" => "#899fdb",
+                "#61569d" => "#ae9eef",
+                "#8758c9" => "#b889ff",
+                other => other,
+            }
+        }
+    }
+    colors
+}
 fn glyph(c: &C, k: usize) {
-    let colors = COLORS[0];
+    let colors = palette(0, adw::StyleManager::default().is_dark());
     if k >= 3 {
         for (i, ink) in colors.iter().take(3).enumerate() {
             let a = i as f64 * TAU / 3.;
@@ -526,6 +608,7 @@ impl Ui {
             palette: 0,
             finish: 1,
             depth: false,
+            projection: Default::default(),
             labels: true,
             start: b.top + i32::from(with_header),
             end: b.bottom,
@@ -547,7 +630,10 @@ impl Ui {
             .placeholder_text(tr("Título del gráfico"))
             .max_length(120)
             .build();
-        body.append(&title);
+        let title_row = Row::new(Horizontal, 6);
+        title.set_hexpand(true);
+        title_row.append(&title);
+        body.append(&title_row);
         let source = Row::new(Horizontal, 6);
         let cat = dropdown(&items);
         cat.update_property(&[gtk::accessible::Property::Label(tr("Categorías"))]);
@@ -588,8 +674,9 @@ impl Ui {
         body.append(&row);
         let preview = DrawingArea::builder()
             .content_width(W as i32)
-            .content_height(H as i32)
+            .content_height(220)
             .build();
+        follow_theme(&preview);
         body.append(&preview);
         let materials = Row::new(Horizontal, 4);
         materials.set_homogeneous(true);
@@ -599,7 +686,7 @@ impl Ui {
             .map(|(i, n)| {
                 let b = tile(n, 55, 26, move |c, w, _| {
                     rounded(c, 3., 1., w - 6., 24., 5.);
-                    coat(c, COLORS[0][0], i, false)
+                    coat(c, palette(0, adw::StyleManager::default().is_dark())[0], i)
                 });
                 materials.append(&b);
                 b
@@ -611,15 +698,16 @@ impl Ui {
         let palettes: Vec<_> = COLORS
             .iter()
             .enumerate()
-            .map(|(i, colors)| {
+            .map(|(i, _)| {
                 let t = gtk::ToggleButton::new();
                 t.add_css_class("sample");
                 let a = DrawingArea::builder()
                     .content_width(66)
                     .content_height(16)
                     .build();
-                let colors = *colors;
+                follow_theme(&a);
                 a.set_draw_func(move |_, c, _, _| {
+                    let colors = palette(i, adw::StyleManager::default().is_dark());
                     for (j, k) in colors.iter().take(5).enumerate() {
                         c.arc(6. + j as f64 * 13., 8., 5.7, 0., TAU);
                         color(c, k);
@@ -633,11 +721,25 @@ impl Ui {
             })
             .collect();
         group(&palettes, initial.palette);
-        let depth = gtk::CheckButton::with_label(tr("Relieve"));
+        let controls = Rc::new(volume::Controls::new(
+            &preview,
+            initial.depth,
+            initial.projection,
+            initial.finish,
+            true,
+        ));
+        for (index, button) in finishes.iter().enumerate() {
+            let panel = controls.clone();
+            button.connect_toggled(move |b| {
+                if b.is_active() {
+                    panel.update_material(index)
+                }
+            });
+        }
         let labels = gtk::CheckButton::with_label(tr("Etiquetas"));
-        depth.set_active(initial.depth);
+        body.append(&controls.grid);
         labels.set_active(initial.labels);
-        options.append(&depth);
+        options.append(&controls.modes);
         options.append(&labels);
         body.append(&options);
         let weak = preview.downgrade();
@@ -649,7 +751,7 @@ impl Ui {
                 }
             });
         }
-        for e in [&head, &depth, &labels] {
+        for e in [&head, &labels] {
             let p = weak.clone();
             e.connect_toggled(move |_| {
                 if let Some(w) = p.upgrade() {
@@ -686,7 +788,8 @@ impl Ui {
             palette: choice(&palettes),
             finish: choice(&finishes),
             labels: labels.is_active(),
-            depth: depth.is_active(),
+            projection: controls.value(),
+            depth: controls.value().depth > 0,
             start: b.top + i32::from(head.is_active()),
             end: b.bottom,
             category: b.left + cat.selected() as i32,
@@ -695,11 +798,18 @@ impl Ui {
         });
         let get = draft.clone();
         let u = Rc::downgrade(self);
-        preview.set_draw_func(move |_, c, w, _| {
+        preview.set_draw_func(move |_, c, w, h| {
             if let Some(u) = u.upgrade() {
                 let chart = get();
-                c.translate((w as f64 - W) / 2., 0.);
-                render(c, &chart, &chart.points(&u.book.borrow(), s, true))
+                let k = (h as f64 / H).min(w as f64 / W);
+                c.translate((w as f64 - W * k) / 2., 0.);
+                c.scale(k, k);
+                render(
+                    c,
+                    &chart,
+                    &chart.points(&u.book.borrow(), s, true),
+                    adw::StyleManager::default().is_dark(),
+                )
             }
         });
         if let Some(i) = index {
@@ -713,7 +823,7 @@ impl Ui {
                     w.close()
                 }
             });
-            body.append(&del)
+            title_row.append(&del)
         }
         let u = self.clone();
         apply(
@@ -748,5 +858,83 @@ impl Ui {
                 Ok(())
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_changes_chart_surface_without_changing_document() {
+        let points = vec![("A".into(), Some(3.)), ("B".into(), Some(6.))];
+        for kind in 0..TYPES.len() {
+            let chart = Chart {
+                pivot: None,
+                title: "Ventas".into(),
+                kind,
+                palette: kind % COLORS.len(),
+                finish: 0,
+                depth: false,
+                projection: Default::default(),
+                labels: true,
+                start: 2,
+                end: 3,
+                category: 1,
+                values: 2,
+                anchor: (4, 1),
+            };
+            let draw = |chart: &Chart, dark| {
+                let mut surface =
+                    cairo::ImageSurface::create(cairo::Format::ARgb32, W as i32, H as i32).unwrap();
+                render(&C::new(&surface).unwrap(), chart, &points, dark);
+                let stride = surface.stride() as usize;
+                let offset = 35 * stride + 500 * 4;
+                let data = surface.data().unwrap();
+                (
+                    u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap()),
+                    data.to_vec(),
+                )
+            };
+            assert_eq!(draw(&chart, false).0, 0xffffffff);
+            assert_eq!(draw(&chart, true).0, 0xff292c2f);
+            let mut solid = chart.clone();
+            solid.depth = true;
+            for dark in [false, true] {
+                let flat = draw(&chart, dark);
+                for index in 0..FINISH.len() {
+                    solid.finish = index;
+                    let image = draw(&solid, dark);
+                    assert_eq!(image.0, flat.0);
+                    assert!(image.1 != flat.1);
+                    let mut changed = solid.clone();
+                    for field in [
+                        "depth",
+                        "angle",
+                        "light",
+                        "alpha",
+                        "corners",
+                        "shadow",
+                        "roughness",
+                    ] {
+                        changed.projection = solid.projection;
+                        match field {
+                            "depth" => changed.projection.depth = 24,
+                            "angle" => changed.projection.angle = -112,
+                            "light" => changed.projection.light = 15,
+                            "alpha" => changed.projection.transparency = Some(100),
+                            "corners" => changed.projection.rounding = Some(91),
+                            "shadow" => changed.projection.shade = Some(false),
+                            _ if index == 3 => changed.projection.roughness = 88,
+                            _ => continue,
+                        }
+                        assert!(
+                            draw(&changed, dark).1 != image.1,
+                            "{field}, chart {kind}, material {index}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

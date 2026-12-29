@@ -1,0 +1,545 @@
+use super::*;
+use crate::odf::*;
+use ironcalc::base::{
+    Model, UserModel,
+    expressions::{parser::stringify::to_english_string, types::CellReferenceRC},
+    formatter::dates::{date_to_serial_number, from_excel_date},
+    types::{Color, Style},
+};
+use regex::Regex;
+use roxmltree::{Document, Node};
+use std::{collections::HashMap, sync::LazyLock};
+pub const WARNING: &str = "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.";
+
+// Quoted strings are single tokens. Separators and cell-like text within them are literal.
+fn formula(s: &str, export: bool) -> Res<String> {
+    static EXCEL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?x)"(?:[^"]|"")*"|(?:(?:'(?:[^']|'')+'|[\w.]+)!)?\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|[,;{}\[\]]"#).unwrap()
+    });
+    static ODF: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""(?:[^"]|"")*"|\[[^\]]+\]|[;{}]"#).unwrap());
+    let mut out = String::from(if export { "of:=" } else { "=" });
+    let s = if export {
+        s.strip_prefix('=').unwrap_or(s)
+    } else {
+        s.strip_prefix("of:=")
+            .or_else(|| s.strip_prefix("oooc:="))
+            .or_else(|| s.strip_prefix('='))
+            .ok_or("OpenFormula")?
+    };
+    let mut start = 0;
+    for m in (if export { &EXCEL } else { &ODF }).find_iter(s) {
+        out += &s[start..m.start()];
+        let token = m.as_str();
+        start = m.end();
+        match token {
+            "," => out.push(';'),
+            ";" if !export => out.push(','),
+            "{" | "}" | "[" | "]" | ";" => return Err(format!("OpenFormula · {s}")),
+            _ if token.starts_with('"') => out += token,
+            _ if export => {
+                let ident = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+                if s[..m.start()].ends_with(ident)
+                    || s[start..].starts_with(ident)
+                    || s[start..].starts_with('(')
+                {
+                    out += token;
+                    continue;
+                }
+                let (prefix, reference) = token.rsplit_once('!').unwrap_or(("", token));
+                out.push('[');
+                for (i, cell) in reference.split(':').enumerate() {
+                    if i > 0 {
+                        out.push(':')
+                    }
+                    out += prefix;
+                    out.push('.');
+                    out += cell;
+                }
+                out.push(']');
+            }
+            _ => {
+                let mut previous = String::new();
+                for (i, part) in token[1..token.len() - 1].split(':').enumerate() {
+                    let (sheet, cell) = part.rsplit_once('.').ok_or("OpenFormula · reference")?;
+                    let sheet = sheet.trim_start_matches('$');
+                    if sheet.contains('#') || parse(&cell.replace('$', "")).is_none() {
+                        return Err(format!("OpenFormula · {token}"));
+                    }
+                    if i == 0 {
+                        if !sheet.is_empty() {
+                            out += sheet;
+                            out.push('!')
+                        }
+                        previous = sheet.to_owned()
+                    } else if sheet.is_empty() || sheet == previous {
+                        out.push(':')
+                    } else {
+                        return Err(format!("OpenFormula · {token}"));
+                    }
+                    out += cell;
+                }
+            }
+        }
+    }
+    out += &s[start..];
+    Ok(out)
+}
+
+fn date(v: &str) -> Res<f64> {
+    let (d, t) = v.split_once('T').unwrap_or((v, "00:00:00"));
+    let nums = d
+        .split('-')
+        .map(str::parse::<u32>)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    let [y, m, d] = nums.as_slice() else {
+        return Err("ODS · date".into());
+    };
+    let day = date_to_serial_number(*d, *m, *y as i32)?;
+    let mut parts = t.trim_end_matches('Z').split(':');
+    let mut part = || parts.next().unwrap_or("0").parse::<f64>().map_err(err);
+    Ok(day as f64 + (part()? * 3600. + part()? * 60. + part()?) / 86400.)
+}
+fn duration(v: &str) -> Res<f64> {
+    static TIME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(-?)P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$").unwrap()
+    });
+    let parts = TIME.captures(v).ok_or("ODS · time")?;
+    let num = |i| {
+        parts
+            .get(i)
+            .map_or("0", |m| m.as_str())
+            .parse::<f64>()
+            .map_err(err)
+    };
+    let sign = if &parts[1] == "-" { -1. } else { 1. };
+    Ok(sign * (num(2)? + num(3)? / 24. + num(4)? / 1440. + num(5)? / 86400.))
+}
+fn repeats(n: Node, name: &str, max: i32) -> Res<i32> {
+    let s = attr(n, name);
+    if s.is_empty() {
+        return Ok(1);
+    }
+    s.parse()
+        .ok()
+        .filter(|k| (1..=max).contains(k))
+        .ok_or_else(|| format!("ODS · {name}"))
+}
+fn string(n: Node) -> Res<String> {
+    if let Some(v) = n.attributes().find(|a| a.name() == "string-value") {
+        return Ok(v.value().into());
+    }
+    let mut value = String::new();
+    for (i, p) in n.children().filter(|v| v.has_tag_name("p")).enumerate() {
+        if i > 0 {
+            value.push('\n')
+        }
+        for el in p.descendants() {
+            if el.is_text() {
+                value += el.text().unwrap_or("")
+            }
+            match el.tag_name().name() {
+                "s" => value += &" ".repeat(repeats(el, "c", 32767)? as usize),
+                "tab" => value.push('\t'),
+                "line-break" => value.push('\n'),
+                _ => (),
+            }
+            if value.len() > 1_000_000 {
+                return Err("ODS · text".into());
+            }
+        }
+    }
+    Ok(value)
+}
+fn styles(xml: &Document) -> HashMap<String, Style> {
+    let mut styles = HashMap::new();
+    for n in xml
+        .descendants()
+        .filter(|x| x.has_tag_name("style") && attr(*x, "family") == "table-cell")
+    {
+        let mut style = Style::default();
+        for a in n.children().flat_map(|child| child.attributes()) {
+            match a.name() {
+                "font-weight" => style.font.b = a.value() == "bold",
+                "font-style" => style.font.i = a.value() == "italic",
+                "color" => {
+                    if let Ok(c) = Color::from_rgb(a.value()) {
+                        style.font.color = c
+                    }
+                }
+                "background-color" => {
+                    if let Ok(c) = Color::from_rgb(a.value()) {
+                        style.fill.color = c
+                    }
+                }
+                _ => (),
+            }
+        }
+        styles.insert(attr(n, "name").into(), style);
+    }
+    styles
+}
+pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
+    let (mut zip, xml) = unpack(bytes, "spreadsheet")?;
+    let doc = Document::parse(&xml).map_err(err)?;
+    let mut formats = HashMap::new();
+    if zip.index_for_name("styles.xml").is_some() {
+        let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
+        formats = styles(&Document::parse(&xml).map_err(err)?);
+    }
+    formats.extend(styles(&doc));
+    let root = doc
+        .descendants()
+        .find(|n| n.has_tag_name("spreadsheet"))
+        .ok_or("ODS · office:spreadsheet")?;
+    let sheets = root
+        .children()
+        .filter(|n| n.has_tag_name("table"))
+        .collect::<Vec<_>>();
+    if sheets.is_empty() {
+        return Err("ODS · table".into());
+    }
+    let mut model = Model::new_empty("Libro", "en", "UTC", "en")?;
+    for (i, sheet) in sheets.iter().enumerate() {
+        let name = attr(*sheet, "name");
+        if i == 0 {
+            if model.workbook.worksheets[0].name != name {
+                model.rename_sheet_by_index(0, name)?
+            }
+        } else {
+            model.add_sheet(name)?
+        }
+    }
+    let mut budget = 64_000_000i64;
+    for (index, sheet) in sheets.iter().enumerate() {
+        let s = index as u32;
+        let mut r = 1;
+        for row in sheet.descendants().filter(|n| {
+            n.has_tag_name("table-row")
+                && n.ancestors().find(|a| a.has_tag_name("table")).as_ref() == Some(sheet)
+        }) {
+            if r % 1024 == 1 {
+                stage("Leyendo registros…")?;
+            }
+            let h = repeats(row, "number-rows-repeated", ROWS)?;
+            if r + h - 1 > ROWS {
+                return Err("ODS · rows".into());
+            }
+            let mut c = 1;
+            for cell in row
+                .children()
+                .filter(|n| n.has_tag_name("table-cell") || n.has_tag_name("covered-table-cell"))
+            {
+                let w = repeats(cell, "number-columns-repeated", COLS)?;
+                if c + w - 1 > COLS {
+                    return Err("ODS · columns".into());
+                }
+                let ty = attr(cell, "value-type");
+                let f = attr(cell, "formula");
+                if ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p")) {
+                    c += w;
+                    continue;
+                }
+                let mut style = formats
+                    .get(attr(cell, "style-name"))
+                    .cloned()
+                    .unwrap_or_default();
+                match ty {
+                    "time" => style.num_fmt = "hh:mm:ss".into(),
+                    "date" => {
+                        style.num_fmt = if attr(cell, "date-value").contains('T') {
+                            "yyyy-mm-dd hh:mm:ss"
+                        } else {
+                            "yyyy-mm-dd"
+                        }
+                        .into()
+                    }
+                    "percentage" => style.num_fmt = "0.00%".into(),
+                    _ => (),
+                }
+                let value = if !f.is_empty() {
+                    if h > 1 || w > 1 {
+                        return Err(format!(
+                            "OpenFormula · {} × {f}",
+                            i64::from(h) * i64::from(w)
+                        ));
+                    }
+                    formula(f, false)?
+                } else if ty == "date" {
+                    date(attr(cell, "date-value"))?.to_string()
+                } else if ty == "time" {
+                    duration(attr(cell, "time-value"))?.to_string()
+                } else if ty == "boolean" {
+                    attr(cell, "boolean-value").to_string()
+                } else if matches!(ty, "float" | "currency" | "percentage") {
+                    attr(cell, "value").to_string()
+                } else if matches!(ty, "" | "string") {
+                    string(cell)?
+                } else {
+                    return Err(format!("ODS · {ty}"));
+                };
+                budget -= (i64::from(h) * i64::from(w)).saturating_mul(64 + value.len() as i64);
+                if budget < 0 {
+                    return Err("ODS · sheet too large".into());
+                }
+                for y in r..r + h {
+                    for x in c..c + w {
+                        if !f.is_empty() {
+                            model.update_cell_with_formula(s, y, x, value.clone())?
+                        } else if ty == "boolean" {
+                            model.update_cell_with_bool(
+                                s,
+                                y,
+                                x,
+                                value.parse::<bool>().map_err(err)?,
+                            )?
+                        } else if matches!(ty, "" | "string") {
+                            model.update_cell_with_text(s, y, x, &value)?
+                        } else {
+                            let num = value.parse::<f64>().map_err(err)?;
+                            if !num.is_finite() {
+                                return Err("ODS · number".into());
+                            }
+                            model.update_cell_with_number(s, y, x, num)?
+                        }
+                        if style != Style::default() {
+                            model.set_cell_style(s, y, x, &style)?
+                        }
+                    }
+                }
+                c += w;
+            }
+            r += h;
+        }
+    }
+    stage("Calculando fórmulas…")?;
+    model.set_language("es")?;
+    model.set_locale("es")?;
+    let mut book = Book::new(UserModel::from_model(model));
+    book.compatibility.push(tr(WARNING));
+    Ok(book)
+}
+fn numeric_style(style: &Style) -> &'static str {
+    let fmt = style.num_fmt.to_lowercase();
+    if fmt.contains("yy") && fmt.contains('d') {
+        if fmt.contains('h') {
+            "DateTime"
+        } else {
+            "Date"
+        }
+    } else if fmt.contains("h:") {
+        "Time"
+    } else if fmt.contains('%') {
+        "Percent"
+    } else {
+        ""
+    }
+}
+fn make_style(index: i32, style: &Style) -> String {
+    let mut props = String::new();
+    if style.font.b {
+        props += " fo:font-weight=\"bold\""
+    }
+    if style.font.i {
+        props += " fo:font-style=\"italic\""
+    }
+    if let Color::Rgb(color) = &style.font.color {
+        props += &format!(" fo:color=\"{}\"", esc(color))
+    }
+    let bg = if let Color::Rgb(color) = &style.fill.color {
+        format!(" fo:background-color=\"{}\"", esc(color))
+    } else {
+        String::new()
+    };
+    let kind = numeric_style(style);
+    let data = if kind.is_empty() {
+        String::new()
+    } else {
+        format!(r#" style:data-style-name="{kind}""#)
+    };
+    format!(
+        r#"<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}/><style:text-properties{props}/></style:style>"#
+    )
+}
+pub fn encode(book: &Book) -> Res<Vec<u8>> {
+    let m = book.get_model();
+    let mut body = String::new();
+    let date = r#"<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>"#;
+    let time = r#"<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>"#;
+    let mut styles = format!(
+        r#"<number:date-style style:name="Date">{date}</number:date-style><number:date-style style:name="DateTime">{date}<number:text> </number:text>{time}</number:date-style><number:time-style style:name="Time">{time}</number:time-style><number:percentage-style style:name="Percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#
+    );
+    let mut used = std::collections::HashSet::new();
+    for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
+        let s = index as u32;
+        body += &format!("<table:table table:name=\"{}\">", esc(&sheet.name));
+        let mut last = 0;
+        for r in sheet.sheet_data.rows() {
+            if r > last + 1 {
+                body += &format!(
+                    r#"<table:table-row table:number-rows-repeated="{}"><table:table-cell/></table:table-row>"#,
+                    r - last - 1
+                )
+            }
+            body += "<table:table-row>";
+            last = r;
+            let mut prev = 0;
+            for (c, cell) in sheet.sheet_data.cells_in_row(r) {
+                if c > prev + 1 {
+                    body += &format!(
+                        "<table:table-cell table:number-columns-repeated=\"{}\"/>",
+                        c - prev - 1
+                    )
+                }
+                prev = c;
+                let id = cell.get_style();
+                let style = m.get_style_for_cell(s, r, c)?;
+                if used.insert(id) {
+                    styles += &make_style(id, &style)
+                }
+                body += &format!("<table:table-cell table:style-name=\"C{id}\"");
+                if let Some(i) = cell.get_formula() {
+                    let (node, _) = m.parsed_formulas[index]
+                        .get(i as usize)
+                        .ok_or("ODS · formula")?;
+                    let expression = to_english_string(
+                        node,
+                        &CellReferenceRC {
+                            sheet: sheet.name.clone(),
+                            row: r,
+                            column: c,
+                        },
+                    );
+                    let of = formula(&expression, true)?;
+                    body += &format!(" table:formula=\"{}\"", esc(&of));
+                }
+                let value = m.get_cell_value_by_index(s, r, c)?;
+                let display = match value {
+                    CellValue::None => {
+                        body += "/>";
+                        continue;
+                    }
+                    CellValue::Number(v) => {
+                        let kind = numeric_style(&style);
+                        if matches!(kind, "Date" | "DateTime") && v >= 1. {
+                            let secs = (v * 86400.).round() as i64;
+                            let day = from_excel_date(secs / 86400)?;
+                            let time = if kind == "Date" && secs % 86400 == 0 {
+                                String::new()
+                            } else {
+                                format!(
+                                    "T{:02}:{:02}:{:02}",
+                                    secs / 3600 % 24,
+                                    secs / 60 % 60,
+                                    secs % 60
+                                )
+                            };
+                            body += &format!(
+                                r#" office:value-type="date" office:date-value="{day}{time}""#
+                            );
+                        } else if kind == "Time" && v >= 0. {
+                            let secs = (v * 86400.).round() as i64;
+                            body += &format!(
+                                r#" office:value-type="time" office:time-value="PT{}H{}M{}S""#,
+                                secs / 3600,
+                                secs / 60 % 60,
+                                secs % 60
+                            );
+                        } else {
+                            let ty = if kind == "Percent" {
+                                "percentage"
+                            } else {
+                                "float"
+                            };
+                            body += &format!(r#" office:value-type="{ty}" office:value="{v}""#)
+                        }
+                        value_display(book, s, r, c)
+                    }
+                    CellValue::Boolean(v) => {
+                        body +=
+                            &format!(r#" office:value-type="boolean" office:boolean-value="{v}""#);
+                        v.to_string()
+                    }
+                    CellValue::String(v) => {
+                        body += " office:value-type=\"string\"";
+                        v
+                    }
+                };
+                body += &format!("><text:p>{}</text:p></table:table-cell>", text(&display));
+            }
+            if prev == 0 {
+                body += "<table:table-cell/>"
+            }
+            body += "</table:table-row>"
+        }
+        if last == 0 {
+            body += "<table:table-row><table:table-cell/></table:table-row>"
+        }
+        body += "</table:table>";
+    }
+    package(
+        "spreadsheet",
+        content("spreadsheet", &styles, &body),
+        "",
+        &[],
+    )
+}
+fn value_display(book: &Book, s: u32, r: i32, c: i32) -> String {
+    value(book, s, r, c)
+}
+
+#[test]
+fn format_exchange() {
+    let mut m = Model::new_empty("Libro", "en", "UTC", "en").unwrap();
+    m.rename_sheet_by_index(0, "Datos 1").unwrap();
+    m.add_sheet("Resumen").unwrap();
+    m.update_cell_with_number(0, 1, 1, 2.5).unwrap();
+    m.update_cell_with_number(0, 2, 1, 7.).unwrap();
+    m.update_cell_with_text(0, 2, 3, "Área  & datos").unwrap();
+    m.update_cell_with_bool(0, 2, 4, true).unwrap();
+    m.update_cell_with_formula(1, 3, 2, "=SUM('Datos 1'!A1:A2)+1.5".into())
+        .unwrap();
+    for (c, v, fmt) in [
+        (1, 45292.5, "yyyy-mm-dd hh:mm:ss"),
+        (2, 0.5, "hh:mm:ss"),
+        (3, 0.25, "0.00%"),
+    ] {
+        m.update_cell_with_number(0, 4, c, v).unwrap();
+        m.set_cell_style(
+            0,
+            4,
+            c,
+            &Style {
+                num_fmt: fmt.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    m.evaluate();
+    let bytes = encode(&Book::new(UserModel::from_model(m))).unwrap();
+    let check = |data: &[u8]| {
+        let book = read(data, &|_| Ok(())).unwrap();
+        assert_eq!(value(&book, 0, 2, 3), "Área  & datos");
+        assert_eq!(value(&book, 1, 3, 2), "11");
+        for (c, expected) in [(1, 45292.5), (2, 0.5), (3, 0.25)] {
+            assert!(
+                matches!(book.get_model().get_cell_value_by_index(0,4,c).unwrap(),CellValue::Number(v) if (v-expected).abs()<1e-8)
+            );
+        }
+    };
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::write(dir.join("test.ods"), &bytes).unwrap();
+        let external = dir.join("external/test.ods");
+        if external.exists() {
+            check(&std::fs::read(external).unwrap())
+        }
+    }
+    check(&bytes);
+    assert_eq!(
+        formula(r#"=IF(A1,"A1,B2",0)"#, true).unwrap(),
+        r#"of:=IF([.A1];"A1,B2";0)"#
+    );
+}
