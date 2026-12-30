@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC19
+
+Preserve text wrapping, rotation and Thai numeral formatting when saving populated ODS cells. Keep supplemental cell formats aligned when inserting or deleting rows and columns.
+
 ### Helion Suite RC18
 
 ODS import now recalculates fixed arrays, including SORT and UNIQUE, and handles implicit intersection for standalone scalar ranges. Supported formats include abbreviated months, fractions, percentages and scientific notation. Direct unstyled references can inherit number formats. Positive literal FLOOR and CEILING calls with a redundant mode now work.
