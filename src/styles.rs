@@ -198,6 +198,14 @@ pub fn conditional_rule(m: &mut Book, a: &Area, rule: Option<Rule>) -> Res<()> {
     check(a)?;
     let span = range(a);
     let s = a.sheet;
+    let mut rule = rule;
+    // The rule editor produces an invariant number, but IronCalc parses user input.
+    if let Some(Rule::CellIs { formula, .. }) = rule.as_mut()
+        && m.get_locale() == "es"
+        && formula.parse::<f64>().is_ok()
+    {
+        *formula = formula.replace('.', ",");
+    }
     let existing = m.get_conditional_formatting_list(s)?.into_iter().find(|r| {
         r.range.replace('$', "") == span
             || a.width == 1 && a.height == 1 && r.range == addr(a.row, a.column)
