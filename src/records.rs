@@ -166,6 +166,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub(crate) odf_page: Option<crate::ods::print::Page>,
     pub pivot: Option<crate::pivot::Spec>,
     pub charts: Vec<crate::charts::Chart>,
     pub rules: Vec<(Block, Rule)>,

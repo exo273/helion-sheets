@@ -2,6 +2,7 @@ mod checks;
 mod conditional;
 mod graphs;
 mod layout;
+pub(crate) mod print;
 pub(crate) mod ranges;
 use super::*;
 use crate::odf::*;
@@ -380,14 +381,17 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let (mut zip, xml) = unpack(bytes, "spreadsheet")?;
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
+    let mut pages = print::Pages::default();
     let mut formats = HashMap::new();
     let mut compact = std::collections::HashSet::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
+        pages.collect(&shared);
         widths = layout::columns(&shared);
         formats = styles(&shared, &HashMap::new(), &mut compact);
     }
+    pages.collect(&doc);
     widths.extend(layout::columns(&doc));
     formats.extend(styles(&doc, &formats, &mut compact));
     let root = doc
@@ -590,6 +594,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_language("es")?;
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
+    for (i, sheet) in sheets.iter().enumerate() {
+        if let Some(page) = pages.page(*sheet) {
+            book.settings_mut(i as u32).odf_page = Some(page);
+        }
+    }
     book.compatibility.push(tr(WARNING));
     book.compatibility.extend(risks(&doc));
     checks::apply(&mut book, &doc, spans)?;
@@ -698,9 +707,15 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut objects = vec![];
     let mut widths = HashMap::new();
     let mut names = ranges::names(m);
+    let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
-        body += &format!("<table:table table:name=\"{}\">", esc(&sheet.name));
+        let print = pages.table(
+            s,
+            book.settings(s).and_then(|v| v.odf_page.as_ref()),
+            &mut styles,
+        );
+        body += &format!("<table:table table:name=\"{}\"{print}>", esc(&sheet.name));
         // ODF requires column declarations before rows, even on a blank sheet.
         let rules = book
             .settings(s)
@@ -888,7 +903,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     package(
         "spreadsheet",
         content("spreadsheet", &styles, &body),
-        &conditional::styles(defs),
+        &conditional::styles(defs, pages.xml()),
         &objects
             .iter()
             .map(|(name, xml)| (name.clone(), xml.as_bytes()))
