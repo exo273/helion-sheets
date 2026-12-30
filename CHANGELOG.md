@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC21
+
+Preserve automatic Calc formats for direct references and date/time formulas, regional date masks, 12-hour clocks and double border dimensions. All 42 ODS files kept their page counts. Identical pages increased from 45 to 48 of 65.
+
 ### Helion Suite RC20
 
 Keep explicitly assigned font sizes even when they equal the engine default. Retain the US dollar prefix on compatible ODS cells and direct references. Date, time and percentage display differences remain in cachedValue.ods.
