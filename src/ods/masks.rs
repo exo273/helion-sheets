@@ -71,7 +71,7 @@ pub(super) fn read(n: Node) -> Option<String> {
             "day" if long => fmt += "dd",
             "month" if long && attr(p, "textual") != "true" => fmt += "mm",
             "year" if long => fmt += "yyyy",
-            "hours" if long => fmt += "hh",
+            "hours" => fmt += if long { "hh" } else { "h" },
             "minutes" if long => fmt += "mm",
             "seconds" if long => {
                 fmt += "ss";
@@ -159,30 +159,94 @@ pub(super) fn write(fmt: &str) -> Option<String> {
             z.len()
         ));
     }
-    let (date, clock) = fmt.split_once(' ').unwrap_or((fmt, ""));
-    let order = match date {
-        "mm/dd/yyyy" => ["month", "day", "year"],
-        "dd/mm/yyyy" => ["day", "month", "year"],
-        _ => return None,
+    let (date, clock) = if fmt.starts_with("h:") || fmt.starts_with("hh:") {
+        ("", fmt)
+    } else {
+        fmt.split_once(' ').unwrap_or((fmt, ""))
     };
-    let mut body = order.map(field).join("<number:text>/</number:text>");
-    if !clock.is_empty() {
-        if clock != "hh:mm AM/PM" {
+    let mut body = String::new();
+    if !date.is_empty() {
+        let separator = date.chars().find(|c| matches!(c, '/' | '.' | '-'))?;
+        let tokens: Vec<_> = date.split(separator).collect();
+        let names: Vec<_> = tokens
+            .iter()
+            .map(|v| match *v {
+                "dd" | "d" => Some("day"),
+                "mm" | "m" => Some("month"),
+                "yyyy" | "yy" => Some("year"),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        if !matches!(
+            names.as_slice(),
+            ["day", "month", "year"] | ["month", "day", "year"] | ["year", "month", "day"]
+        ) {
             return None;
         }
-        body += &format!(
-            "<number:text> </number:text>{}{colon}{}<number:text> </number:text><number:am-pm/>",
-            field("hours"),
-            field("minutes")
-        );
+        for (i, (name, token)) in names.into_iter().zip(tokens).enumerate() {
+            if i > 0 {
+                body += &format!("<number:text>{separator}</number:text>");
+            }
+            if matches!(token, "dd" | "mm" | "yyyy") {
+                body += &field(name)
+            } else {
+                body += &format!("<number:{name}/>")
+            }
+        }
     }
+    if !clock.is_empty() {
+        if !body.is_empty() {
+            body += "<number:text> </number:text>";
+        }
+        let base = clock.strip_suffix(" AM/PM").unwrap_or(clock);
+        if !matches!(base, "h:mm" | "hh:mm" | "h:mm:ss" | "hh:mm:ss") {
+            return None;
+        }
+        if base.starts_with("hh") {
+            body += &field("hours")
+        } else {
+            body += "<number:hours/>"
+        }
+        body += colon;
+        body += &field("minutes");
+        if base.ends_with(":ss") {
+            body += colon;
+            body += &field("seconds");
+        }
+        if base != clock {
+            body += "<number:text> </number:text><number:am-pm/>";
+        }
+    }
+    if body.is_empty() {
+        return None;
+    }
+    let kind = if date.is_empty() { "time" } else { "date" };
     Some(format!(
-        r#"<number:date-style style:name="MASK">{body}</number:date-style>"#
+        r#"<number:{kind}-style style:name="MASK">{body}</number:{kind}-style>"#
     ))
+}
+pub(super) fn temporal(ty: &str, fmt: &str) -> bool {
+    match ty {
+        "date" => {
+            fmt == "d-mmm-yy" || (fmt.contains("yy") || fmt == "mm-dd") && write(fmt).is_some()
+        }
+        "time" => (fmt.starts_with("hh:") || fmt.starts_with("h:")) && write(fmt).is_some(),
+        _ => false,
+    }
 }
 #[test]
 fn display_masks() {
-    for fmt in ["mm/dd/yyyy", "dd/mm/yyyy hh:mm AM/PM", "hh:mm:ss.00"] {
+    for fmt in [
+        "d/m/yy",
+        "dd.mm.yyyy",
+        "yyyy-mm-dd hh:mm",
+        "hh:mm:ss AM/PM",
+        "h:mm AM/PM",
+        "dd-mm-yyyy h:mm:ss AM/PM",
+        "mm/dd/yyyy",
+        "dd/mm/yyyy hh:mm AM/PM",
+        "hh:mm:ss.00",
+    ] {
         let s = write(fmt)
             .unwrap()
             .replace("number:", "")

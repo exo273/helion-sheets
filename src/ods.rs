@@ -698,9 +698,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 populated = true;
                 match ty {
-                    "time"
-                        if style.num_fmt != "hh:mm" && !style.num_fmt.starts_with("hh:mm:ss.") =>
-                    {
+                    "time" if !masks::temporal(ty, &style.num_fmt) => {
                         let raw = attr(cell, "time-value");
                         let elapsed = duration(raw).is_ok_and(|d| d.abs() >= 1. || d < 0.);
                         style.num_fmt = match (elapsed, raw.contains('.')) {
@@ -711,12 +709,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         }
                         .into()
                     }
-                    "date"
-                        if !matches!(
-                            style.num_fmt.as_str(),
-                            "d-mmm-yy" | "mmm, yy" | "m/d/yy" | "mm-dd"
-                        ) && !style.num_fmt.contains("/yyyy") =>
-                    {
+                    "date" if !masks::temporal(ty, &style.num_fmt) => {
                         style.num_fmt = if attr(cell, "date-value").contains('.') {
                             "yyyy-mm-dd hh:mm:ss.000000"
                         } else if attr(cell, "date-value").contains('T') {
@@ -826,14 +819,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         let effective = if let Some(base) = inherited {
                             resolved = base.clone();
                             if style.num_fmt != Style::default().num_fmt
-                                && !(ty == "date"
-                                    && (matches!(
-                                        base.num_fmt.as_str(),
-                                        "d-mmm-yy" | "mmm, yy" | "m/d/yy" | "mm-dd"
-                                    ) || base.num_fmt.contains("/yyyy")))
-                                && !(ty == "time"
-                                    && (base.num_fmt == "hh:mm"
-                                        || base.num_fmt.starts_with("hh:mm:ss.")))
+                                && !masks::temporal(ty, &base.num_fmt)
                             {
                                 resolved.num_fmt.clone_from(&style.num_fmt);
                             }
