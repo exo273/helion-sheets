@@ -1,6 +1,7 @@
 mod checks;
 mod conditional;
 mod graphs;
+mod layout;
 pub(crate) mod ranges;
 use super::*;
 use crate::odf::*;
@@ -343,11 +344,15 @@ fn warn_about_ods_losses_once_per_feature() {
 pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let (mut zip, xml) = unpack(bytes, "spreadsheet")?;
     let doc = Document::parse(&xml).map_err(err)?;
+    let mut widths = HashMap::new();
     let mut formats = HashMap::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
-        formats = styles(&Document::parse(&xml).map_err(err)?, &HashMap::new());
+        let shared = Document::parse(&xml).map_err(err)?;
+        widths = layout::columns(&shared);
+        formats = styles(&shared, &HashMap::new());
     }
+    widths.extend(layout::columns(&doc));
     formats.extend(styles(&doc, &formats));
     let root = doc
         .descendants()
@@ -376,6 +381,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
+        layout::widths(&mut model, s, *sheet, &widths)?;
         let mut r = 1;
         for row in sheet.descendants().filter(|n| {
             n.has_tag_name("table-row")
@@ -410,6 +416,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         graphs.push((s, (r, c), format!("{path}/content.xml")));
                     }
                 }
+                layout::cell(&mut model, s, cell, r, c, h, w)?;
                 let validation = attr(cell, "content-validation-name");
                 if !validation.is_empty() {
                     spans.push((
@@ -522,6 +529,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             }
             r += h;
         }
+        layout::Layout::new(&model.workbook.worksheets[index].merged_cells, &[])?.validate()?;
     }
     stage("Calculando fórmulas…")?;
     model.set_language("es")?;
@@ -641,9 +649,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             .map(|v| v.rules.as_slice())
             .unwrap_or_default();
         let frames = graphs::frames(book, s, &mut objects)?;
+        let mut layout = layout::Layout::new(&sheet.merged_cells, &sheet.comments)?;
         let columns = sheet
             .dimension()
             .max_column
+            .max(layout.last)
             .max(frames.keys().map(|p| p.1).max().unwrap_or(1))
             .max(1)
             .max(rules.iter().map(|(b, _)| b.right).max().unwrap_or(1));
@@ -669,6 +679,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         // Split empty spans only at metadata boundaries, even for whole columns.
         use std::collections::BTreeSet;
         let mut rows = BTreeSet::from([1, 2]);
+        layout.rows(&mut rows);
         for &(r, _) in frames.keys() {
             rows.extend([r, r + 1]);
         }
@@ -691,6 +702,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             );
             let mut cells = sheet.sheet_data.cells_in_row(r).into_iter().peekable();
             let mut cuts = BTreeSet::from([1, 2]);
+            layout.cuts(r, &mut cuts)?;
             for (&(_, c), _) in frames.range((r, 1)..=(r, COLS)) {
                 cuts.extend([c, c + 1]);
             }
@@ -720,14 +732,26 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 {
                     attrs = format!(r#" table:content-validation-name="v{s}_{i}""#);
                 }
-                let frame = frames.get(&(r, c)).map(String::as_str).unwrap_or("");
+                let mut frame = layout.notes.get(&(r, c)).cloned().unwrap_or_default();
+                frame += frames.get(&(r, c)).map(String::as_str).unwrap_or("");
+                let mut tag = "table-cell";
+                if let Some(m) = layout.at(r, c) {
+                    if (r, c) == (m.row, m.column) {
+                        attrs += &format!(
+                            r#" table:number-columns-spanned="{}" table:number-rows-spanned="{}""#,
+                            m.width, m.height
+                        );
+                    } else {
+                        tag = "covered-table-cell";
+                    }
+                }
                 let Some((_, cell)) = cells.next_if(|(x, _)| *x == c) else {
                     if !frame.is_empty() {
-                        body += &format!("<table:table-cell{attrs}>{frame}</table:table-cell>");
+                        body += &format!("<table:{tag}{attrs}>{frame}</table:{tag}>");
                         continue;
                     }
                     body += &format!(
-                        r#"<table:table-cell{attrs} table:number-columns-repeated="{}"/>"#,
+                        r#"<table:{tag}{attrs} table:number-columns-repeated="{}"/>"#,
                         end - c
                     );
                     continue;
@@ -737,7 +761,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 if used.insert(id) {
                     styles += &make_style(id, &style)
                 }
-                body += &format!("<table:table-cell{attrs} table:style-name=\"C{id}\"");
+                body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
                 if let Some(i) = cell.get_formula() {
                     let (node, _) = m.parsed_formulas[index]
                         .get(i as usize)
@@ -756,7 +780,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 let value = m.get_cell_value_by_index(s, r, c)?;
                 let display = match value {
                     CellValue::None => {
-                        body += &format!(">{frame}</table:table-cell>");
+                        body += &format!(">{frame}</table:{tag}>");
                         continue;
                     }
                     CellValue::Number(v) => {
@@ -788,10 +812,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                         v
                     }
                 };
-                body += &format!(
-                    ">{frame}<text:p>{}</text:p></table:table-cell>",
-                    text(&display)
-                );
+                body += &format!(">{frame}<text:p>{}</text:p></table:{tag}>", text(&display));
             }
             body += "</table:table-row>"
         }
