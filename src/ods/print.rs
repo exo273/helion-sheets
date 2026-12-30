@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Default)]
 pub(crate) struct Page {
     master_name: String,
+    fonts: [Option<(String, String)>; 2],
     lengths: Vec<(&'static str, String)>,
     landscape: bool,
     hide_header: bool,
@@ -61,6 +62,17 @@ fn running_text(master: Node, tag: &str) -> Option<String> {
 }
 impl Pages {
     pub(super) fn collect(&mut self, doc: &Document) {
+        let fonts: HashMap<_, _> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("style") && attr(*n, "family") == "text")
+            .filter_map(|n| {
+                let t = n.children().find(|c| c.has_tag_name("text-properties"))?;
+                let name = attr(t, "font-name");
+                let size = attr(t, "font-size");
+                (!name.is_empty() && name.len() <= 128 && length(size))
+                    .then_some((attr(n, "name"), (name.to_owned(), size.to_owned())))
+            })
+            .collect();
         let layouts: HashMap<_, _> = doc
             .descendants()
             .filter(|n| n.has_tag_name("page-layout"))
@@ -129,6 +141,19 @@ impl Pages {
                 page.hide_header = hidden("header");
                 page.hide_footer = hidden("footer");
                 page.master_name = attr(n, "name").to_owned();
+                page.fonts = ["header", "footer"].map(|tag| {
+                    let area = n.children().find(|c| c.has_tag_name(tag))?;
+                    let p = area.children().find(|c| c.has_tag_name("p"))?;
+                    let first = p.first_element_child()?;
+                    let name = attr(first, "style-name");
+                    if !p
+                        .children()
+                        .all(|v| v.has_tag_name("span") && attr(v, "style-name") == name)
+                    {
+                        return None;
+                    }
+                    fonts.get(name).cloned()
+                });
                 page.header = running_text(n, "header");
                 page.footer = running_text(n, "footer");
                 if page.header.is_some()
@@ -196,14 +221,27 @@ impl Output {
         self.masters += &format!(
             r#"<style:master-page style:name="Print{s}" style:page-layout-name="Layout{s}">"#
         );
-        for (tag, hidden, field, value) in [
+        for (i, (tag, hidden, field, value)) in [
             ("header", page.hide_header, "sheet-name", &page.header),
             ("footer", page.hide_footer, "page-number", &page.footer),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             self.masters += &if hidden {
                 format!(r#"<style:{tag} style:display="false"/>"#)
             } else if let Some(value) = value {
-                format!("<style:{tag}><text:p>{value}</text:p></style:{tag}>")
+                if let Some((name, size)) = &page.fonts[i] {
+                    self.layouts += &format!(
+                        r#"<style:style style:name="Band{s}_{i}" style:family="text"><style:text-properties fo:font-family="{}" fo:font-size="{size}"/></style:style>"#,
+                        esc(name)
+                    );
+                    format!(
+                        r#"<style:{tag}><text:p><text:span text:style-name="Band{s}_{i}">{value}</text:span></text:p></style:{tag}>"#
+                    )
+                } else {
+                    format!("<style:{tag}><text:p>{value}</text:p></style:{tag}>")
+                }
             } else {
                 format!("<style:{tag}><text:p><text:{field}/></text:p></style:{tag}>")
             };
