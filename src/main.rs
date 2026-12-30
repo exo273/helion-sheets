@@ -614,6 +614,11 @@ mod welcome;
 use welcome::welcome;
 fn main() {
     i18n::configure();
+    helion_core::appearance::register(
+        "io.github.exo273.HelionSheets",
+        include_bytes!("../helion-sheets.svg"),
+        include_bytes!("../helion-sheets-sticker.svg"),
+    );
     match std::env::args().nth(1).as_deref() {
         Some("--version") => return println!("Helion Sheets {}", env!("CARGO_PKG_VERSION")),
         Some("--mcp") => return helion_core::mcp::desktop("sheets", ID, env!("CARGO_PKG_VERSION")),
