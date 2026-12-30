@@ -83,7 +83,7 @@ pub(super) fn register(m: &Book, s: u32, b: Block, parts: &mut Parts) -> Option<
 
 #[test]
 fn source_table_reuse_and_fixed_opt_out() {
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
     p.fixed_range = true;
     let sheet = publish(&mut m, p.clone(), None).unwrap();

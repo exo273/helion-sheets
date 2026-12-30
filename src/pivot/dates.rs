@@ -130,7 +130,7 @@ pub(super) fn label(a: &Axes, m: &Book, s: u32, r: i32, c: i32) -> String {
 fn mixed_hours_and_blanks() {
     assert!(text_date("31/02/2024").is_none());
     assert!(text_date("2024-03-01 24:00").is_none());
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     m.set_user_input(0, 1, 1, "Fecha").unwrap();
 
     let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
@@ -286,7 +286,7 @@ fn mixed_hours_and_blanks() {
 
 #[test]
 fn time_buckets() {
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     m.set_user_input(0, 1, 1, "Fecha").unwrap();
 
     let mut p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));

@@ -655,7 +655,7 @@ mod tests {
         m.settings_mut(0).filter = Some(Filter {
             block: Block::from(&area(0, 2, 1, 5, 5)),
             keep: BTreeMap::from([
-                (1, BTreeSet::from(["Alquiler".into(), "Servicios".into()])),
+                (1, BTreeSet::from([tr("Alquiler").into(), tr("Servicios").into()])),
                 (2, BTreeSet::from(["850,00".into()])),
             ]),
         });

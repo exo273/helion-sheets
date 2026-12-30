@@ -314,14 +314,24 @@ pub fn sample() -> Res<Book> {
     decode(&encode(&m)?)
 }
 pub fn orders() -> Res<Book> {
+    orders_with(template_label, template_cells)
+}
+
+// Pivot fixtures refer to Spanish field names in literal Excel formulas.
+#[cfg(test)]
+pub fn spanish_orders() -> Res<Book> {
+    orders_with(|label| label, |tsv| tsv.to_owned())
+}
+
+fn orders_with(label: fn(&str) -> &str, cells: fn(&str) -> String) -> Res<Book> {
     let mut m = empty();
-    m.rename_sheet(0, crate::tr("Pedidos"))?;
+    m.rename_sheet(0, label("Pedidos"))?;
     paste(
         &mut m,
         0,
         1,
         1,
-        &template_cells(
+        &cells(
             "Pedido\tZona\tProducto\tCantidad\tPrecio\tImporte\tEstado\nP-101\tCentro\tLámpara\t3\t32\t=D2*E2\tEnviado\nP-102\tNorte\tSilla\t6\t75\t=D3*E3\tPendiente\nP-103\tSur\tEscritorio\t2\t180\t=D4*E4\tListo\nP-104\tNorte\tLámpara\t8\t32\t=D5*E5\tEnviado\nP-105\tCentro\tEstante\t2\t94\t=D6*E6\tListo\nP-106\tSur\tSilla\t12\t75\t=D7*E7\tPendiente\nP-107\tNorte\tEstante\t5\t94\t=D8*E8\tListo\nP-108\tCentro\tEscritorio\t3\t180\t=D9*E9\tEnviado",
         ),
         b'\t',
@@ -342,9 +352,9 @@ pub fn orders() -> Res<Book> {
     m.set_rule(
         &area(0, 2, 7, 8, 1),
         Some(crate::records::Rule::List(vec![
-            template_label("Pendiente").into(),
-            template_label("Listo").into(),
-            template_label("Enviado").into(),
+            label("Pendiente").into(),
+            label("Listo").into(),
+            label("Enviado").into(),
         ])),
     );
     m.set_rule(

@@ -545,7 +545,7 @@ impl Ui {
 
 #[cfg(test)]
 pub(crate) fn sample() -> Book {
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     m.set_user_input(0, 1, 1, "Fecha").unwrap();
     for (i, month) in [1, 2, 2, 4, 4, 4, 6, 7].iter().enumerate() {
         m.set_user_input(

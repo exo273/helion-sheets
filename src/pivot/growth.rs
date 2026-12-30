@@ -93,7 +93,7 @@ pub(crate) fn appended(m: &mut Book, edits: usize) -> Res<usize> {
 
 #[test]
 fn append_and_undo() {
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     let p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
     let a = publish(&mut m, p.clone(), None).unwrap();
     let mut fixed = p.clone();
@@ -134,7 +134,7 @@ fn append_and_undo() {
 
 #[test]
 fn blocked_growth_preserves_source_and_all_reports() {
-    let mut m = orders().unwrap();
+    let mut m = crate::book::spanish_orders().unwrap();
     let p = Spec::new(&m, 0, Block::from(&area(0, 1, 1, 9, 7)));
     let first = publish(&mut m, p.clone(), None).unwrap();
     let second = publish(&mut m, p, None).unwrap();

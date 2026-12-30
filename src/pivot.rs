@@ -1833,7 +1833,7 @@ mod tests {
     }
     #[test]
     fn percentages_and_ranking() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.sort = 1;
         p.totals = false;
@@ -1863,7 +1863,7 @@ mod tests {
     }
     #[test]
     fn aggregate() {
-        let m = orders().unwrap();
+        let m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         for (op, total) in [3260., 8., 407.5, 96., 900.].into_iter().enumerate() {
             p.op = op;
@@ -1876,7 +1876,7 @@ mod tests {
     }
     #[test]
     fn shared_filters_roundtrip_and_rollback() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.column = None;
         let first = publish(&mut m, p.clone(), None).unwrap();
@@ -1949,7 +1949,7 @@ mod tests {
     }
     #[test]
     fn two_native_slicers_without_chart() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.floating.insert(2, (100, 150));
         p.floating.insert(7, (400, 200));
@@ -1969,7 +1969,7 @@ mod tests {
 
     #[test]
     fn calculated_slices_and_linked_chart() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.column = Some(7);
         p.measures.push(Measure {
@@ -2083,7 +2083,7 @@ mod tests {
     }
     #[test]
     fn native_four_levels() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.column = None;
         p.detail = Some(7);
@@ -2131,7 +2131,7 @@ mod tests {
     }
     #[test]
     fn nested_summary_roundtrip() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         p.detail = Some(3);
         p.column = Some(7);
@@ -2168,7 +2168,7 @@ mod tests {
     }
     #[test]
     fn summary_reference_roundtrip() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let p = spec(&m);
         let s = publish(&mut m, p, None).unwrap();
         for (i, suffix) in [
@@ -2199,13 +2199,13 @@ mod tests {
         let mut m = overview().unwrap();
         let p = spec(&m);
         let s = publish(&mut m, p, None).unwrap();
-        assert_eq!(value(&m, s, 2, 1), "Centro");
-        assert_eq!(value(&m, s, 1, 1), "Zona");
+        assert_eq!(value(&m, s, 2, 1), tr("Centro"));
+        assert_eq!(value(&m, s, 1, 1), tr("Zona"));
         assert_eq!(m.get_cell_content(s, 5, 6).unwrap(), "3260");
         m.travel(true).unwrap();
         assert_eq!(m.get_worksheets_properties().len(), 1);
         m.travel(false).unwrap();
-        assert_eq!(value(&m, s, 2, 1), "Centro");
+        assert_eq!(value(&m, s, 2, 1), tr("Centro"));
         assert!(m.settings(s).unwrap().pivot.is_some());
         let mut m = decode(&encode(&m).unwrap()).unwrap();
         let p = m.settings(s).unwrap().pivot.clone().unwrap();
@@ -2224,7 +2224,7 @@ mod tests {
 
     #[test]
     fn source_filter_and_structure() {
-        let mut m = orders().unwrap();
+        let mut m = crate::book::spanish_orders().unwrap();
         let mut p = spec(&m);
         m.settings_mut(0)
             .filter

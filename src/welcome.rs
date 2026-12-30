@@ -97,7 +97,7 @@ fn templates_with_calculations() {
     assert_eq!(value(&workbook(0).unwrap(), 0, 1, 1), "");
     assert_eq!(
         value(&workbook(1).unwrap(), 0, 1, 1),
-        "Presupuesto trimestral"
+        tr("Presupuesto trimestral")
     );
     assert!(value(&workbook(2).unwrap(), 0, 2, 6).contains("96"));
     assert!(workbook(3).is_ok());
