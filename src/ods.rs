@@ -473,6 +473,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     ranges::load_names(&mut model, root, &sheets);
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
+    let mut runs = Vec::new();
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
@@ -576,8 +577,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         "1" | "true" => "true".into(),
                         "0" | "false" => "false".into(),
                         // Some Calc files store a nonzero integer alongside a TRUE label.
-                        raw if raw.parse::<i64>().is_ok_and(|v|v!=0)
-                            && string(cell)?.trim().eq_ignore_ascii_case("true") => "true".into(),
+                        raw if raw.parse::<i64>().is_ok_and(|v| v != 0)
+                            && string(cell)?.trim().eq_ignore_ascii_case("true") =>
+                        {
+                            "true".into()
+                        }
                         _ => return Err("ODS · boolean".into()),
                     }
                 } else if matches!(ty, "float" | "currency" | "percentage") {
@@ -651,6 +655,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             if let Some(&(height, optimal)) = heights.get(attr(row, "style-name"))
                 && (populated || !optimal)
             {
+                if !populated && h > 256 {
+                    runs.push((s, crate::records::Block::from(&area(s, r, 1, h, 1)), height));
+                    r += h;
+                    continue;
+                }
                 // IronCalc stores row heights in points. Append in document order, avoiding a linear lookup per row.
                 budget -= i64::from(h) * 40;
                 if budget < 0 {
@@ -675,6 +684,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_language("es")?;
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
+    for (s, b, height) in runs {
+        book.settings_mut(s).odf_heights.push((b, height));
+    }
     for (i, sheet) in sheets.iter().enumerate() {
         if let Some(page) = pages.page(*sheet) {
             book.settings_mut(i as u32).odf_page = Some(page);
@@ -872,6 +884,18 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         let mut rows = BTreeSet::from([1, 2]);
         layout.rows(&mut rows);
         let mut row_styles = HashMap::new();
+        let mut runs = Vec::new();
+        if let Some(settings) = book.settings(s) {
+            for (b, height) in &settings.odf_heights {
+                let id = row_ids.len();
+                let style=row_ids.entry((height.to_bits(),true)).or_insert_with(||{
+                    styles+=&format!(r#"<style:style style:name="Row{id}" style:family="table-row"><style:table-row-properties style:row-height="{height}pt" style:use-optimal-row-height="false"/></style:style>"#);
+                    id
+                });
+                rows.extend([b.top, b.bottom + 1]);
+                runs.push((b, *style));
+            }
+        }
         for row in &sheet.rows {
             if !row.height.is_finite() || row.height <= 0. {
                 continue;
@@ -903,6 +927,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             let Some(&next) = rows.peek() else { break };
             let row_style = row_styles
                 .get(&r)
+                .or_else(|| {
+                    runs.get(runs.partition_point(|(b, _)| b.bottom < r))
+                        .filter(|(b, _)| b.top <= r)
+                        .map(|(_, id)| id)
+                })
                 .map_or_else(String::new, |id| format!(r#" table:style-name="Row{id}""#));
             body += &format!(
                 r#"<table:table-row{row_style} table:number-rows-repeated="{}">"#,
@@ -1130,7 +1159,7 @@ fn styled_blanks_and_boolean_literals() {
                 Color::from_rgb("#123456").unwrap()
             );
         }
-        for (c, expected) in [(3, true), (4, false),(5,true)] {
+        for (c, expected) in [(3, true), (4, false), (5, true)] {
             assert!(
                 matches!(m.get_cell_value_by_index(0,1,c).unwrap(), CellValue::Boolean(v) if v==expected)
             );
@@ -1483,4 +1512,20 @@ fn row_heights_and_fixed_number_alignment() {
     assert_eq!(st.font.sz, 11);
     assert_eq!(st.alignment.unwrap().horizontal, HorizontalAlignment::Left);
     assert_eq!(m.workbook.worksheets[0].rows[1].height, 18.);
+}
+
+#[test]
+fn sparse_fixed_heights_survive_edit() {
+    let styles = r#"<style:style style:name="Tall" style:family="table-row"><style:table-row-properties style:row-height="32pt" style:use-optimal-row-height="false"/></style:style>"#;
+    let body = r#"<table:table table:name="Data"><table:table-row table:style-name="Tall" table:number-rows-repeated="1048576"><table:table-cell/></table:table-row></table:table>"#;
+    let bytes = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let mut b = read(&bytes, &|_| Ok(())).unwrap();
+    assert!(b.get_model().workbook.worksheets[0].rows.len() < 5);
+    b.set_user_input(0, 512, 1, "abc").unwrap();
+    let data = encode(&b).unwrap();
+    assert!(data.len() < 100000);
+    let copy = read(&data, &|_| Ok(())).unwrap();
+    for i in [1, 512, 513, 1048576] {
+        assert_eq!(copy.get_row_height(0, i).unwrap(), 50.);
+    }
 }

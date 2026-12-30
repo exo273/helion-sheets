@@ -166,6 +166,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub(crate) odf_heights: Vec<(Block, f64)>,
     pub(crate) odf_page: Option<crate::ods::print::Page>,
     pub pivot: Option<crate::pivot::Spec>,
     pub charts: Vec<crate::charts::Chart>,
@@ -263,6 +264,22 @@ impl Book {
     }
     pub fn id(&self, s: u32) -> u32 {
         self.get_model().workbook.worksheets[s as usize].sheet_id
+    }
+    pub fn get_row_height(&self, s: u32, row: i32) -> Res<f64> {
+        if let Some(settings) = self.settings(s) {
+            let ranges = &settings.odf_heights;
+            let i = ranges.partition_point(|(b, _)| b.bottom < row);
+            if let Some((b, height)) = ranges.get(i)
+                && row >= b.top
+                && !self.get_model().workbook.worksheets[s as usize]
+                    .rows
+                    .iter()
+                    .any(|r| r.r == row)
+            {
+                return Ok(*height * ironcalc::base::ROW_HEIGHT_FACTOR);
+            }
+        }
+        self.get_model().get_row_height(s, row)
     }
     pub fn settings(&self, s: u32) -> Option<&Settings> {
         self.meta.get(
@@ -468,6 +485,10 @@ impl Book {
             }
         }
         let d = self.settings_mut(s);
+        if rows {
+            d.odf_heights
+                .retain_mut(|(b, _)| b.adjust(true, insert, at, n, limit));
+        }
         if d.pivot.as_ref().is_some_and(|p| {
             at <= if rows {
                 p.height + p.offset.0
@@ -656,7 +677,10 @@ mod tests {
         m.settings_mut(0).filter = Some(Filter {
             block: Block::from(&area(0, 2, 1, 5, 5)),
             keep: BTreeMap::from([
-                (1, BTreeSet::from([tr("Alquiler").into(), tr("Servicios").into()])),
+                (
+                    1,
+                    BTreeSet::from([tr("Alquiler").into(), tr("Servicios").into()]),
+                ),
                 (2, BTreeSet::from(["850,00".into()])),
             ]),
         });
