@@ -69,15 +69,24 @@ impl Appearance {
             );
             names.insert(attr(s, "name"), key);
         }
+        let secondary = root
+            .descendants()
+            .filter(|n| n.has_tag_name("axis") && attr(*n, "dimension") == "y")
+            .nth(1);
         let mut series = 0;
         for n in root.descendants().filter(Node::is_element) {
             let role = match n.tag_name().name() {
                 "chart" | "legend" | "wall" | "floor" | "plot-area" | "title" => {
                     n.tag_name().name().to_string()
                 }
+                "axis" if Some(n) == secondary => "axis2y".into(),
                 "axis" => format!("axis{}", attr(n, "dimension")),
                 "grid" if attr(n, "class") == "major" => {
-                    format!("grid{}", attr(n.parent().unwrap(), "dimension"))
+                    if n.parent() == secondary {
+                        "grid2y".into()
+                    } else {
+                        format!("grid{}", attr(n.parent().unwrap(), "dimension"))
+                    }
                 }
                 "series" => {
                     series += 1;

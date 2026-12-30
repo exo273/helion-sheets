@@ -155,13 +155,21 @@ pub(crate) struct SheetChart {
     borderless: bool,
     appearance: appearance::Appearance,
     // Index of each values range and its optional label in the editable range list.
-    series: Vec<(usize, Option<usize>)>,
+    series: Vec<Series>,
     pub ranges: Vec<(u32, Block)>,
     rect: [f64; 4],
     canvas: [f64; 2],
     legend: Option<String>,
     title: String,
     kind: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Series {
+    values: usize,
+    label: Option<usize>,
+    class: &'static str,
+    secondary: bool,
 }
 
 impl SheetChart {
@@ -177,7 +185,7 @@ impl SheetChart {
             .descendants()
             .find(|n| n.has_tag_name("chart") && !attr(*n, "class").is_empty())?;
         let class = attr(root, "class").split(':').next_back()?;
-        let kind = TYPES.into_iter().find(|v| *v == class)?;
+        let kind = TYPES.into_iter().chain(["area"]).find(|v| *v == class)?;
         let categories = root.descendants().find(|n| n.has_tag_name("categories"))?;
         let mut ranges = Vec::new();
         let mut add = |raw: &str| {
@@ -186,22 +194,43 @@ impl SheetChart {
             Some(ranges.len() - 1)
         };
         add(attr(categories, "cell-range-address"))?;
+        let mut axes = root
+            .descendants()
+            .filter(|n| n.has_tag_name("axis") && attr(*n, "dimension") == "y");
+        let primary = axes.next().map(|n| attr(n, "name"));
+        let secondary = axes.next().map(|n| attr(n, "name"));
         let mut series = Vec::new();
         for n in root.descendants().filter(|n| n.has_tag_name("series")) {
             let class = attr(n, "class").rsplit(':').next()?;
-            if series.len() >= 256 || (!class.is_empty() && class != kind) {
+            let class = if class.is_empty() || class == kind {
+                kind
+            } else if matches!(kind, "bar" | "line" | "area") {
+                match class {
+                    "bar" => "bar",
+                    "line" => "line",
+                    "area" => "area",
+                    _ => return None,
+                }
+            } else {
+                return None;
+            };
+            let axis = attr(n, "attached-axis");
+            let second = !axis.is_empty() && Some(axis) != primary && Some(axis) == secondary;
+            if series.len() >= 256 {
                 return None;
             }
             let values = add(attr(n, "values-cell-range-address"))?;
             let label = attr(n, "label-cell-address");
-            series.push((
+            series.push(Series {
                 values,
-                if label.is_empty() {
+                label: if label.is_empty() {
                     None
                 } else {
                     Some(add(label)?)
                 },
-            ));
+                class,
+                secondary: second,
+            });
         }
         if series.is_empty() {
             return None;
@@ -292,7 +321,21 @@ impl SheetChart {
             })
             .unwrap_or_default();
         let mut entries = String::new();
-        for (i, &(v, l)) in self.series.iter().enumerate() {
+        for (
+            i,
+            &Series {
+                values: v,
+                label: l,
+                class,
+                secondary,
+            },
+        ) in self.series.iter().enumerate()
+        {
+            let axis = if secondary {
+                r#" chart:attached-axis="secondary-y""#
+            } else {
+                ""
+            };
             let range = self.ranges.get(v)?.1;
             let count = (range.right - range.left).max(range.bottom - range.top) + 1;
             let label = if let Some(j) = l {
@@ -301,7 +344,7 @@ impl SheetChart {
                 String::new()
             };
             entries += &format!(
-                r#"<chart:series chart:class="chart:{kind}" chart:values-cell-range-address="{}"{label}{}><chart:data-point chart:repeated="{count}"/></chart:series>"#,
+                r#"<chart:series chart:class="chart:{class}"{axis} chart:values-cell-range-address="{}"{label}{}><chart:data-point chart:repeated="{count}"/></chart:series>"#,
                 refs.get(v)?,
                 a.attrs(&format!("s{}", i + 1))
             );
@@ -336,6 +379,13 @@ impl SheetChart {
             axes += &a.extra(&format!("grid{dim}"), "grid", r#" chart:class="major""#);
             axes += "</chart:axis>";
         }
+        if self.series.iter().any(|s| s.secondary) {
+            axes += &format!(
+                r#"<chart:axis chart:dimension="y" chart:name="secondary-y"{}>{}</chart:axis>"#,
+                a.attrs("axis2y"),
+                a.extra("grid2y", "grid", r#" chart:class="major""#)
+            );
+        }
         let chart = format!(
             r#"<chart:chart chart:class="chart:{kind}"{} svg:width="{cw}pt" svg:height="{ch}pt" xlink:type="simple" xlink:href="..">{title}{legend}<chart:plot-area{plot} table:cell-range-address="{data}" chart:data-source-has-labels="both" svg:x="12pt" svg:y="20pt" svg:width="{}pt" svg:height="{}pt">{axes}{entries}{}{}</chart:plot-area></chart:chart>"#,
             a.attrs("chart"),
@@ -366,6 +416,29 @@ impl SheetChart {
 
 #[test]
 fn sheet_chart_links_follow_edits() {
+    check_series("bar", false);
+}
+#[test]
+fn mixed_chart_links_follow_edits() {
+    check_series("line", true);
+    check_series("area", false);
+}
+#[cfg(test)]
+fn check_series(class: &'static str, secondary: bool) {
+    let expected = [
+        Series {
+            values: 1,
+            label: None,
+            class: "bar",
+            secondary: false,
+        },
+        Series {
+            values: 2,
+            label: Some(3),
+            class,
+            secondary,
+        },
+    ];
     let mut b = orders().unwrap();
     let sheet = b.id(0);
     let range = |c| {
@@ -382,7 +455,7 @@ fn sheet_chart_links_follow_edits() {
     b.settings_mut(0).odf_charts.push(SheetChart {
         borderless: true,
         appearance: Default::default(),
-        series: vec![(1, None), (2, Some(3))],
+        series: expected.to_vec(),
         ranges: vec![range(1), range(6), range(7), range(8)],
         rect: [4., 4., 300., 200.],
         canvas: [301., 201.],
@@ -397,7 +470,7 @@ fn sheet_chart_links_follow_edits() {
     assert_eq!(chart.ranges[1].1.bottom, 10);
     assert!(chart.borderless);
     assert_eq!(chart.canvas, [301., 201.]);
-    assert_eq!(chart.series, [(1, None), (2, Some(3))]);
+    assert_eq!(chart.series, expected);
     assert_eq!(chart.ranges[2].1.bottom, 10);
     assert_eq!(chart.title, "Sales & costs");
     assert_eq!(chart.legend.as_deref(), Some("bottom"));
