@@ -1360,3 +1360,6 @@ fn editor_smoke() {
 
 #[cfg(test)]
 mod audit;
+
+#[cfg(test)]
+mod odf_editor_snapshot;
