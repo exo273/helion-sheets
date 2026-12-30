@@ -2,6 +2,7 @@ mod checks;
 mod conditional;
 mod graphs;
 mod layout;
+mod masks;
 pub(crate) mod print;
 pub(crate) mod ranges;
 use super::*;
@@ -10,7 +11,7 @@ use ironcalc::base::{
     Model, UserModel,
     expressions::{parser::stringify::to_english_string, types::CellReferenceRC},
     formatter::dates::{date_to_serial_number, from_excel_date},
-    types::{Color, HorizontalAlignment, Style},
+    types::{Color, HorizontalAlignment, Style, VerticalAlignment},
 };
 use regex::Regex;
 use roxmltree::{Document, Node};
@@ -232,11 +233,20 @@ fn string(n: Node) -> Res<String> {
 fn styles(
     xml: &Document,
     shared: &HashMap<String, Style>,
-    compact: &mut std::collections::HashSet<String>,
+    compact: &mut HashMap<String, String>,
 ) -> HashMap<String, Style> {
-    for n in xml.descendants().filter(|n| n.has_tag_name("date-style")) {
+    for n in xml
+        .descendants()
+        .filter(|n| n.has_tag_name("date-style") || n.has_tag_name("time-style"))
+    {
         let name = attr(n, "name");
         compact.remove(name);
+        if attr(n, "truncate-on-overflow") != "false"
+            && let Some(mask) = masks::read(n)
+        {
+            compact.insert(name.to_string(), mask);
+            continue;
+        }
         // Match the complete short-date pattern, not dates with a time suffix.
         let mut parts = n.children().filter(Node::is_element);
         let short = |v: Node| attr(v, "style") != "long";
@@ -254,7 +264,7 @@ fn styles(
                 .is_some_and(|v| v.has_tag_name("year") && short(v))
             && parts.next().is_none()
         {
-            compact.insert(name.to_string());
+            compact.insert(name.to_string(), "d-mmm-yy".into());
         }
     }
     let nodes: HashMap<_, _> = xml
@@ -281,8 +291,8 @@ fn styles(
         for n in chain.into_iter().rev() {
             let data = attr(n, "data-style-name");
             if !data.is_empty() {
-                style.num_fmt = if compact.contains(data) {
-                    "d-mmm-yy".into()
+                style.num_fmt = if let Some(mask) = compact.get(data) {
+                    mask.clone()
                 } else {
                     Style::default().num_fmt
                 };
@@ -292,6 +302,18 @@ fn styles(
                 .any(|child| attr(child, "text-align-source") == "fix");
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
+                    "vertical-align" => {
+                        let v = match a.value() {
+                            "middle" => VerticalAlignment::Center,
+                            "top" => VerticalAlignment::Top,
+                            "bottom" if style.alignment.is_some() => VerticalAlignment::Bottom,
+                            _ => continue,
+                        };
+                        style
+                            .alignment
+                            .get_or_insert_with(Default::default)
+                            .vertical = v;
+                    }
                     "text-align" if fixed || matches!(a.value(), "left" | "right" | "center") => {
                         let align = match a.value() {
                             "start" | "left" => HorizontalAlignment::Left,
@@ -413,7 +435,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
-    let mut compact = std::collections::HashSet::new();
+    let mut compact = HashMap::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
@@ -514,7 +536,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 populated = true;
                 match ty {
-                    "time" => {
+                    "time" if !style.num_fmt.starts_with("hh:mm:ss.") => {
                         let raw = attr(cell, "time-value");
                         let elapsed = duration(raw).is_ok_and(|d| d.abs() >= 1. || d < 0.);
                         style.num_fmt = match (elapsed, raw.contains('.')) {
@@ -525,7 +547,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         }
                         .into()
                     }
-                    "date" if style.num_fmt != "d-mmm-yy" => {
+                    "date" if style.num_fmt != "d-mmm-yy" && !style.num_fmt.contains("/yyyy") => {
                         style.num_fmt = if attr(cell, "date-value").contains('.') {
                             "yyyy-mm-dd hh:mm:ss.000000"
                         } else if attr(cell, "date-value").contains('T') {
@@ -605,7 +627,10 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         let effective = if let Some(base) = inherited {
                             resolved = base.clone();
                             if style.num_fmt != Style::default().num_fmt
-                                && !(ty == "date" && base.num_fmt == "d-mmm-yy")
+                                && !(ty == "date"
+                                    && (base.num_fmt == "d-mmm-yy"
+                                        || base.num_fmt.contains("/yyyy")))
+                                && !(ty == "time" && base.num_fmt.starts_with("hh:mm:ss."))
                             {
                                 resolved.num_fmt.clone_from(&style.num_fmt);
                             }
@@ -753,8 +778,16 @@ fn make_style(index: i32, style: &Style) -> String {
         }
         _ => kind,
     };
+    let vertical = match style.alignment.as_ref().map(|a| &a.vertical) {
+        Some(VerticalAlignment::Center) => r#" style:vertical-align="middle""#,
+        Some(VerticalAlignment::Top) => r#" style:vertical-align="top""#,
+        _ => "",
+    };
     let mut number_style = String::new();
-    let data = if let Some((code, places)) = money(style) {
+    let data = if let Some(mask) = masks::write(&style.num_fmt) {
+        number_style = mask.replace("MASK", &format!("Mask{index}"));
+        format!(r#" style:data-style-name="Mask{index}""#)
+    } else if let Some((code, places)) = money(style) {
         number_style = format!(
             r#"<number:currency-style style:name="Money{index}"><number:currency-symbol>{code}</number:currency-symbol><number:text> </number:text><number:number number:decimal-places="{places}" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>"#
         );
@@ -765,7 +798,7 @@ fn make_style(index: i32, style: &Style) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}/>{paragraph}<style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}/>{paragraph}<style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
