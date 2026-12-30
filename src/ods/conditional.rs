@@ -2,9 +2,10 @@
 use super::*;
 use ironcalc::base::{
     cf_types::{
-        CfRule as Stored, CfRuleInput as Input, Cfvo, ColorScaleThreshold, ValueOperator as Op,
+        CfRule as Stored, CfRuleInput as Input, Cfvo, ColorScaleThreshold, TextOperator,
+        ValueOperator as Op,
     },
-    types::Dxf,
+    types::{Dxf, DxfFont},
 };
 const OPS: [(&str, Op); 6] = [
     (">=", Op::GreaterThanOrEqual),
@@ -27,15 +28,32 @@ fn number(s: &str) -> Option<f64> {
         .ok()
         .filter(|v| v.is_finite())
 }
-fn stop(v: &Cfvo) -> Option<(&'static str, f64)> {
-    Some(match v {
+fn stop(v: &Cfvo) -> Option<(&'static str, String)> {
+    let (kind, number) = match v {
         Cfvo::Min => ("minimum", 0.),
         Cfvo::Max => ("maximum", 0.),
         Cfvo::Number(x) => ("number", *x),
         Cfvo::Percent(x) => ("percent", *x),
         Cfvo::Percentile(x) => ("percentile", *x),
-        _ => return None,
-    })
+        Cfvo::Formula(raw) => {
+            let of = formula(raw, true).ok()?;
+            return Some(("formula", esc(of.strip_prefix("of:")?)));
+        }
+    };
+    Some((kind, number.to_string()))
+}
+const TEXT_OPS: [(&str, TextOperator); 4] = [
+    ("contains-text", TextOperator::Contains),
+    ("not-contains-text", TextOperator::DoesNotContain),
+    ("begins-with", TextOperator::BeginsWith),
+    ("ends-with", TextOperator::EndsWith),
+];
+fn text_rule(v: &str) -> Option<(TextOperator, String)> {
+    let (name, rest) = v.split_once('(')?;
+    let op = TEXT_OPS.iter().find(|(k, _)| *k == name)?.1.clone();
+    let body = rest.strip_prefix('"')?.strip_suffix("\")")?;
+    let value = body.replace("\"\"", "\"");
+    (value.replace('"', "\"\"") == body).then_some((op, value))
 }
 fn rule_xml(
     book: &Book,
@@ -75,7 +93,7 @@ fn rule_xml(
                 let (ty, v) = if let Some(x) = limit {
                     stop(x)?
                 } else {
-                    (auto, 0.)
+                    (auto, "0".into())
                 };
                 xml += &format!(
                     r#"<calcext:formatting-entry calcext:type="{ty}" calcext:value="{v}"/>"#
@@ -83,24 +101,41 @@ fn rule_xml(
             }
             Some(xml + "</calcext:data-bar>")
         }
-        Stored::CellIs { .. } | Stored::DuplicateValues { .. } => {
+        Stored::CellIs { .. } | Stored::DuplicateValues { .. } | Stored::Text { .. } => {
             let condition = if let Stored::CellIs {
                 operator, formula, ..
             } = rule
             {
                 let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
                 format!("{sign}{}", number(formula)?)
+            } else if let Stored::Text {
+                operator, value, ..
+            } = rule
+            {
+                let op = TEXT_OPS.iter().find(|(_, o)| o == operator)?.0;
+                format!(r#"{op}("{}")"#, value.replace('"', "\"\""))
             } else {
                 "duplicate".into()
             };
-            let fill = book
+            let dxf = book
                 .get_dxf_for_conditional_formatting(s, i as u32)
-                .ok()??
-                .fill?;
+                .ok()??;
+            let mut props = String::new();
+            if let Some(bg) = dxf.fill.as_ref().and_then(|f| color(&f.color)) {
+                props += &format!(
+                    r#"<style:table-cell-properties fo:background-color="{}"/>"#,
+                    esc(bg)
+                );
+            }
+            if let Some(ink) = dxf.font.as_ref().and_then(|f| color(&f.color)) {
+                props += &format!(r#"<style:text-properties fo:color="{}"/>"#, esc(ink));
+            }
+            if props.is_empty() {
+                return None;
+            }
             let style = format!("Cond{s}x{i}");
             *defs += &format!(
-                r#"<style:style style:name="{style}" style:family="table-cell"><style:table-cell-properties fo:background-color="{}"/></style:style>"#,
-                esc(color(&fill.color)?)
+                r#"<style:style style:name="{style}" style:family="table-cell">{props}</style:style>"#
             );
             Some(format!(
                 r#"<calcext:condition calcext:apply-style-name="{style}" calcext:value="{}" calcext:base-cell-address="{base}"/>"#,
@@ -125,7 +160,15 @@ pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
                 book,
                 s,
                 view.index,
-                &view.cf_rule,
+                match &view.cf_rule {
+                    // OpenFormula needs internal function names and decimal points.
+                    Stored::ColorScale { .. } | Stored::DataBar { .. } => {
+                        &book.get_model().workbook.worksheets[s as usize].conditional_formatting
+                            [view.index]
+                            .cf_rule
+                    }
+                    v => v,
+                },
                 target.split(':').next().unwrap(),
                 defs,
             ) else {
@@ -161,6 +204,7 @@ fn threshold(n: Node) -> Option<Cfvo> {
         "number" => Cfvo::Number(v()?),
         "percent" => Cfvo::Percent(v()?),
         "percentile" => Cfvo::Percentile(v()?),
+        "formula" => Cfvo::Formula(formula(attr(n, "value"), false).ok()?),
         _ => return None,
     })
 }
@@ -203,10 +247,22 @@ fn decode(n: Node, formats: &HashMap<String, Style>) -> Option<Input> {
         "condition" => {
             let style = formats.get(attr(n, "apply-style-name"))?;
             let format = Dxf {
-                fill: Some(style.fill.clone()),
+                fill: color(&style.fill.color).map(|_| style.fill.clone()),
+                font: color(&style.font.color).map(|_| DxfFont {
+                    color: style.font.color.clone(),
+                    ..Default::default()
+                }),
                 ..Default::default()
             };
             let v = attr(n, "value");
+            if let Some((operator, value)) = text_rule(v) {
+                return Some(Input::Text {
+                    operator,
+                    value,
+                    format,
+                    stop_if_true: false,
+                });
+            }
             if v == "duplicate" {
                 return Some(Input::DuplicateValues {
                     format,
@@ -255,7 +311,25 @@ pub(super) fn load(
             .into_iter()
             .rev()
         {
-            if let Some(rule) = decode(entry, formats) {
+            if let Some(mut rule) = decode(entry, formats) {
+                let localize = |v: &mut Cfvo| {
+                    if let Cfvo::Formula(raw) = v {
+                        *raw = crate::formulas::translate(book, s, (1, 1), raw);
+                    }
+                };
+                match &mut rule {
+                    Input::ColorScale { thresholds } => {
+                        for stop in thresholds {
+                            localize(&mut stop.cfvo)
+                        }
+                    }
+                    Input::DataBar { min, max, .. } => {
+                        for v in min.iter_mut().chain(max) {
+                            localize(v)
+                        }
+                    }
+                    _ => (),
+                }
                 book.add_conditional_formatting(s, &span, rule)?;
             } else {
                 missing = true;
@@ -312,4 +386,79 @@ fn dynamic_styles() {
         style(&copy, 5).style.fill,
         copy.get_cell_style(0, 2, 5).unwrap().fill
     );
+}
+
+#[test]
+fn text_conditions_keep_literal_and_color() {
+    let mut b = orders().unwrap();
+    let literal = "Tea & \"mint\"";
+    let ink = Color::from_rgb("#006600").unwrap();
+    let format = Dxf {
+        font: Some(DxfFont {
+            color: ink.clone(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    b.add_conditional_formatting(
+        0,
+        "A1:A4",
+        Input::Text {
+            operator: TextOperator::Contains,
+            value: literal.into(),
+            format,
+            stop_if_true: false,
+        },
+    )
+    .unwrap();
+    let mut copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    copy.set_user_input(0, 2, 1, literal).unwrap();
+    let current = copy
+        .get_model()
+        .get_extended_style_for_cell(0, 2, 1)
+        .unwrap();
+    assert_eq!(current.style.font.color, ink);
+    copy.set_user_input(0, 2, 1, "Coffee").unwrap();
+    assert_ne!(
+        copy.get_model()
+            .get_extended_style_for_cell(0, 2, 1)
+            .unwrap()
+            .style
+            .font
+            .color,
+        ink
+    );
+    for (key, op) in TEXT_OPS {
+        let (actual, value) = text_rule(&format!("{key}(\"X\")")).unwrap();
+        assert_eq!(actual, op);
+        assert_eq!(value, "X");
+    }
+}
+
+#[test]
+fn scale_formula_survives_localized_roundtrip() {
+    let mut b = orders().unwrap();
+    let rule = Input::ColorScale {
+        thresholds: vec![
+            ColorScaleThreshold {
+                cfvo: Cfvo::Min,
+                color: Color::from_rgb("#000000").unwrap(),
+            },
+            ColorScaleThreshold {
+                cfvo: Cfvo::Formula("=2*A1+3".into()),
+                color: Color::from_rgb("#0000ff").unwrap(),
+            },
+        ],
+    };
+    b.add_conditional_formatting(0, "B2:B5", rule).unwrap();
+    for _ in 0..2 {
+        let bytes = encode(&b).unwrap();
+        assert!(
+            unpack(&bytes, "spreadsheet")
+                .unwrap()
+                .1
+                .contains("=2*[.A1]+3")
+        );
+        b = read(&bytes, &|_| Ok(())).unwrap();
+    }
 }
