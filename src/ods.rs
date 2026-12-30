@@ -332,6 +332,12 @@ fn styles(
                 .any(|child| attr(child, "text-align-source") == "fix");
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
+                    "wrap-option" if matches!(a.value(), "wrap" | "no-wrap") => {
+                        style
+                            .alignment
+                            .get_or_insert_with(Default::default)
+                            .wrap_text = a.value() == "wrap";
+                    }
                     "vertical-align" => {
                         let v = match a.value() {
                             "middle" => VerticalAlignment::Center,
@@ -965,6 +971,11 @@ fn make_style(index: i32, style: &Style) -> String {
         }
         _ => kind,
     };
+    let wrap = if style.alignment.as_ref().is_some_and(|a| a.wrap_text) {
+        r#" fo:wrap-option="wrap""#
+    } else {
+        ""
+    };
     let vertical = match style.alignment.as_ref().map(|a| &a.vertical) {
         Some(VerticalAlignment::Center) => r#" style:vertical-align="middle""#,
         Some(VerticalAlignment::Top) => r#" style:vertical-align="top""#,
@@ -985,7 +996,7 @@ fn make_style(index: i32, style: &Style) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}/>{paragraph}<style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}/>{paragraph}<style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -1736,7 +1747,7 @@ fn abbreviated_date_in_column_survives_export() {
 
 #[test]
 fn row_heights_and_fixed_number_alignment() {
-    let styles = r#"<style:style style:name="row" style:family="table-row"><style:table-row-properties style:row-height="0.25in"/></style:style><style:style style:name="cell" style:family="table-cell"><style:table-cell-properties style:text-align-source="fix"/><style:paragraph-properties fo:text-align="start"/><style:text-properties fo:font-family="Calibri" fo:font-size="11pt"/></style:style>"#;
+    let styles = r#"<style:style style:name="row" style:family="table-row"><style:table-row-properties style:row-height="0.25in"/></style:style><style:style style:name="cell" style:family="table-cell"><style:table-cell-properties fo:wrap-option="wrap" style:text-align-source="fix"/><style:paragraph-properties fo:text-align="start"/><style:text-properties fo:font-family="Calibri" fo:font-size="11pt"/></style:style>"#;
     let body = r#"<table:table table:name="A"><table:table-row table:style-name="row" table:number-rows-repeated="2"><table:table-cell table:style-name="cell" office:value-type="float" office:value="10"/></table:table-row></table:table>"#;
     let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
     let b = read(&data, &|_| Ok(())).unwrap();
@@ -1745,6 +1756,7 @@ fn row_heights_and_fixed_number_alignment() {
     let st = m.get_style_for_cell(0, 2, 1).unwrap();
     assert_eq!(st.font.name, "Calibri");
     assert_eq!(st.font.sz, 11);
+    assert!(st.alignment.as_ref().unwrap().wrap_text);
     assert_eq!(st.alignment.unwrap().horizontal, HorizontalAlignment::Left);
     assert_eq!(m.workbook.worksheets[0].rows[1].height, 18.);
 }
