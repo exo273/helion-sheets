@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC5
+
+ODS exports declare column widths before rows, including on empty sheets. Compatibility notices identify features at risk, including currency, merged cells and named ranges. Saving over a hard link to the imported original is blocked.
+
 ODS expands repeated formulas with relative and fixed references and preserves inherited cell colors and font styles.
 
 New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
