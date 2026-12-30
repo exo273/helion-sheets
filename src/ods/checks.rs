@@ -101,26 +101,30 @@ pub(super) fn apply(book: &mut Book, doc: &Document, spans: Vec<(u32, Block, &st
         .filter(|n| n.has_tag_name("content-validation"))
         .map(|n| (attr(n, "name"), attr(n, "condition")))
         .collect::<HashMap<_, _>>();
+    // Row-major input interleaves validation columns. Coalesce contiguous
+    // spans before cloning list items or scanning them during a later save.
+    let mut spans = spans;
+    spans.sort_unstable_by_key(|(s, b, _)| (*s, b.left, b.right, b.top));
     let mut budget = 16_000_000usize;
+    let mut previous = None;
     for (s, b, name) in spans {
-        let Some(condition) = defs.get(name) else {
+        if previous == Some((s, name))
+            && let Some((last, _)) = book.settings_mut(s).rules.last_mut()
+            && last.bottom + 1 == b.top
+            && last.left == b.left
+            && last.right == b.right
+        {
+            last.bottom = b.bottom;
             continue;
-        };
+        }
+        previous = None;
+        let condition = defs.get(name).copied().unwrap_or_default();
         budget = budget
             .checked_sub(condition.len() + 64)
             .ok_or("ODS · validations")?;
         if let Some(rule) = decode(book, s, condition) {
-            let rules = &mut book.settings_mut(s).rules;
-            if let Some((last, existing)) = rules.last_mut()
-                && existing == &rule
-                && last.bottom + 1 == b.top
-                && last.left == b.left
-                && last.right == b.right
-            {
-                last.bottom = b.bottom;
-            } else {
-                rules.push((b, rule));
-            }
+            book.settings_mut(s).rules.push((b, rule));
+            previous = Some((s, name));
         } else if !book.compatibility.contains(&tr("Validación de datos")) {
             book.compatibility.push(tr("Validación de datos"));
         }
@@ -149,4 +153,16 @@ fn blank_ranges_and_lists() {
     if let Some(d) = std::env::var_os("HELION_INTEROP") {
         std::fs::write(std::path::Path::new(&d).join("checks.ods"), bytes).unwrap();
     }
+}
+
+#[test]
+fn adjacent_ranges_in_reverse_order() {
+    let mut b = orders().unwrap();
+    b.set_rule(&area(0, 6, 12, 2, 1), Some(Rule::Between(true, 5., 10.)));
+    b.set_rule(&area(0, 4, 12, 2, 1), Some(Rule::Between(true, 1., 4.)));
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    assert!(copy.validate(0, 5, 12, "6").is_err());
+    assert!(copy.validate(0, 6, 12, "3").is_err());
+    assert!(copy.validate(0, 6, 12, "6").is_ok());
+    assert!(copy.rule(0, 8, 12).is_none());
 }

@@ -675,7 +675,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         for r in sheet.sheet_data.rows() {
             rows.extend([r, r + 1]);
         }
-        for (b, _) in rules {
+        let mut events = std::collections::BTreeMap::<i32, Vec<(usize, bool)>>::new();
+        let mut active = std::collections::BTreeMap::new();
+        for (id, (b, _)) in rules.iter().enumerate() {
+            events.entry(b.top).or_default().push((id, true));
+            events.entry(b.bottom + 1).or_default().push((id, false));
             rows.extend([b.top, b.bottom + 1]);
         }
         let mut rows = rows.into_iter().peekable();
@@ -693,16 +697,27 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             for (c, _) in sheet.sheet_data.cells_in_row(r) {
                 cuts.extend([c, c + 1]);
             }
-            for (b, _) in rules {
-                if r >= b.top && r <= b.bottom {
-                    cuts.extend([b.left, b.right + 1]);
+            for &(id, enter) in events.get(&r).into_iter().flatten() {
+                let b = rules[id].0;
+                if enter {
+                    active.insert(b.left, (id, b.right));
+                } else if active
+                    .get(&b.left)
+                    .is_some_and(|&(current, _)| current == id)
+                {
+                    active.remove(&b.left);
                 }
+            }
+            for (&left, &(_, right)) in &active {
+                cuts.extend([left, right + 1]);
             }
             let mut cuts = cuts.into_iter().peekable();
             while let Some(c) = cuts.next() {
                 let Some(&end) = cuts.peek() else { break };
                 let mut attrs = String::new();
-                if let Some(i) = rules.iter().position(|(b, _)| b.contains(r, c)) {
+                if let Some((_, &(i, right))) = active.range(..=c).next_back()
+                    && c <= right
+                {
                     attrs = format!(r#" table:content-validation-name="v{s}_{i}""#);
                 }
                 let frame = frames.get(&(r, c)).map(String::as_str).unwrap_or("");
