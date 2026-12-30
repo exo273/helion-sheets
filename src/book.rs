@@ -249,15 +249,50 @@ pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
     }
     w.into_inner().map_err(|e| e.to_string())
 }
+// Only translate built-in labels. Formulas, numbers and IDs must stay intact.
+fn template_label(cell: &str) -> &str {
+    let key = match cell {
+        "Pendiente" => "Pedido pendiente",
+        "Listo" => "Pedido listo",
+        "Enviado" => "Pedido enviado",
+        _ => return crate::tr(cell),
+    };
+    let text = crate::tr(key);
+    if text == key { cell } else { text }
+}
+
+pub fn template_cells(source: &str) -> String {
+    source
+        .lines()
+        .map(|row| {
+            row.split('\t')
+                .map(|cell| {
+                    if cell.starts_with('=')
+                        || cell.starts_with("P-")
+                        || cell.parse::<f64>().is_ok()
+                    {
+                        cell
+                    } else {
+                        template_label(cell)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 pub fn sample() -> Res<Book> {
     let mut m = empty();
-    m.rename_sheet(0, "Presupuesto")?;
+    m.rename_sheet(0, crate::tr("Presupuesto"))?;
     paste(
         &mut m,
         0,
         1,
         1,
-        "Presupuesto trimestral\t\t\t\t\nConcepto\tEnero\tFebrero\tMarzo\tTotal\nAlquiler\t850\t850\t850\t=SUMA(B3:D3)\nTransporte\t95\t120\t84\t=SUMA(B4:D4)\nMateriales\t165\t130\t230\t=SUMA(B5:D5)\nServicios\t112\t135\t112\t=SUMA(B6:D6)\nTotal\t=SUMA(B3:B6)\t=SUMA(C3:C6)\t=SUMA(D3:D6)\t=SUMA(E3:E6)",
+        &template_cells(
+            "Presupuesto trimestral\t\t\t\t\nConcepto\tEnero\tFebrero\tMarzo\tTotal\nAlquiler\t850\t850\t850\t=SUMA(B3:D3)\nTransporte\t95\t120\t84\t=SUMA(B4:D4)\nMateriales\t165\t130\t230\t=SUMA(B5:D5)\nServicios\t112\t135\t112\t=SUMA(B6:D6)\nTotal\t=SUMA(B3:B6)\t=SUMA(C3:C6)\t=SUMA(D3:D6)\t=SUMA(E3:E6)",
+        ),
         b'\t',
     )?;
     m.set_columns_width(0, 1, 1, 214.)?;
@@ -280,13 +315,15 @@ pub fn sample() -> Res<Book> {
 }
 pub fn orders() -> Res<Book> {
     let mut m = empty();
-    m.rename_sheet(0, "Pedidos")?;
+    m.rename_sheet(0, crate::tr("Pedidos"))?;
     paste(
         &mut m,
         0,
         1,
         1,
-        "Pedido\tZona\tProducto\tCantidad\tPrecio\tImporte\tEstado\nP-101\tCentro\tLámpara\t3\t32\t=D2*E2\tEnviado\nP-102\tNorte\tSilla\t6\t75\t=D3*E3\tPendiente\nP-103\tSur\tEscritorio\t2\t180\t=D4*E4\tListo\nP-104\tNorte\tLámpara\t8\t32\t=D5*E5\tEnviado\nP-105\tCentro\tEstante\t2\t94\t=D6*E6\tListo\nP-106\tSur\tSilla\t12\t75\t=D7*E7\tPendiente\nP-107\tNorte\tEstante\t5\t94\t=D8*E8\tListo\nP-108\tCentro\tEscritorio\t3\t180\t=D9*E9\tEnviado",
+        &template_cells(
+            "Pedido\tZona\tProducto\tCantidad\tPrecio\tImporte\tEstado\nP-101\tCentro\tLámpara\t3\t32\t=D2*E2\tEnviado\nP-102\tNorte\tSilla\t6\t75\t=D3*E3\tPendiente\nP-103\tSur\tEscritorio\t2\t180\t=D4*E4\tListo\nP-104\tNorte\tLámpara\t8\t32\t=D5*E5\tEnviado\nP-105\tCentro\tEstante\t2\t94\t=D6*E6\tListo\nP-106\tSur\tSilla\t12\t75\t=D7*E7\tPendiente\nP-107\tNorte\tEstante\t5\t94\t=D8*E8\tListo\nP-108\tCentro\tEscritorio\t3\t180\t=D9*E9\tEnviado",
+        ),
         b'\t',
     )?;
     m.set_columns_width(0, 1, 7, 145.)?;
@@ -305,9 +342,9 @@ pub fn orders() -> Res<Book> {
     m.set_rule(
         &area(0, 2, 7, 8, 1),
         Some(crate::records::Rule::List(vec![
-            "Pendiente".into(),
-            "Listo".into(),
-            "Enviado".into(),
+            template_label("Pendiente").into(),
+            template_label("Listo").into(),
+            template_label("Enviado").into(),
         ])),
     );
     m.set_rule(
@@ -333,7 +370,7 @@ pub fn overview() -> Res<Book> {
     ] {
         m.settings_mut(0).charts.push(Chart {
             pivot: None,
-            title: title.into(),
+            title: crate::tr(title).into(),
             kind,
             palette,
             finish,
@@ -398,4 +435,15 @@ mod tests {
             CellValue::Number(1.5)
         );
     }
+}
+
+#[test]
+fn localized_template() {
+    let budget = sample().unwrap();
+    assert_eq!(value(&budget, 0, 1, 1), crate::tr("Presupuesto trimestral"));
+    let orders = orders().unwrap();
+    assert_eq!(value(&orders, 0, 2, 7), template_label("Enviado"));
+    assert_eq!(value(&orders, 0, 3, 7), template_label("Pendiente"));
+    let data = "P-101\t3.25\t=D2*E2\t=SUMA(B3:D3)";
+    assert_eq!(template_cells(data), data);
 }

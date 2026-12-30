@@ -98,14 +98,21 @@ pub const DESIGNS: [Design; 6] = [
 pub fn create(index: usize) -> Res<Book> {
     let d = &DESIGNS[index];
     let mut m = empty();
-    m.rename_sheet(0, d.name)?;
+    m.rename_sheet(0, tr(d.name))?;
     let mut lines = vec![d.headers.to_owned()];
     for (i, row) in d.rows.lines().enumerate() {
         let [a, b] = d.formulas.map(|f| f.replace('@', &(i + 4).to_string()));
         lines.push(format!("{row}\t{a}\t{b}"));
     }
     lines.push(format!("Total\t{}", d.totals.join("\t")));
-    paste(&mut m, 0, 3, 1, &lines.join("\n"), b'\t')?;
+    paste(
+        &mut m,
+        0,
+        3,
+        1,
+        &crate::book::template_cells(&lines.join("\n")),
+        b'\t',
+    )?;
     m.set_columns_width(0, 1, 1, 207.)?;
     m.set_columns_width(0, 2, 5, 156.)?;
     m.set_rows_height(0, 1, 1, 48.)?;
@@ -118,7 +125,7 @@ pub fn create(index: usize) -> Res<Book> {
             "Datos sobre fondo blanco     /     Resultados en color     •     Datos de ejemplo",
         ),
     ] {
-        m.set_user_input(0, r, 1, label)?;
+        m.set_user_input(0, r, 1, tr(label))?;
         m.merge_cells(&area(0, r, 1, 1, 5))?;
     }
     for (row, fill, ink, size) in [
@@ -151,7 +158,7 @@ pub fn create(index: usize) -> Res<Book> {
     m.set_frozen_rows_count(0, 3)?;
     m.settings_mut(0).charts.push(Chart {
         pivot: None,
-        title: d.chart.into(),
+        title: tr(d.chart).into(),
         kind: d.kind,
         palette: d.palette,
         finish: 1,
