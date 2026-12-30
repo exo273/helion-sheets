@@ -382,7 +382,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
-        layout::widths(&mut model, s, *sheet, &widths)?;
+        let defaults = layout::widths(&mut model, s, *sheet, &widths)?;
         let mut r = 1;
         for row in sheet.descendants().filter(|n| {
             n.has_tag_name("table-row")
@@ -428,10 +428,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 let ty = attr(cell, "value-type");
                 let f = attr(cell, "formula");
-                let mut style = formats
-                    .get(attr(cell, "style-name"))
-                    .cloned()
-                    .unwrap_or_default();
+                let mut name = attr(cell, "style-name");
+                if name.is_empty() {
+                    name = attr(row, "default-cell-style-name");
+                }
+                let mut style = formats.get(name).cloned().unwrap_or_default();
                 let blank =
                     ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
                 if blank && style == Style::default() {
@@ -521,8 +522,23 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             }
                             model.update_cell_with_number(s, y, x, num)?
                         }
-                        if style != Style::default() {
-                            model.set_cell_style(s, y, x, &style)?
+                        // A repeated cell can straddle several column defaults.
+                        let inherited = name
+                            .is_empty()
+                            .then(|| defaults.get(x as usize).and_then(|v| formats.get(*v)))
+                            .flatten();
+                        let mut resolved;
+                        let effective = if let Some(base) = inherited {
+                            resolved = base.clone();
+                            if style.num_fmt != Style::default().num_fmt {
+                                resolved.num_fmt.clone_from(&style.num_fmt);
+                            }
+                            &resolved
+                        } else {
+                            &style
+                        };
+                        if effective != &Style::default() {
+                            model.set_cell_style(s, y, x, effective)?
                         }
                     }
                 }
@@ -1219,4 +1235,27 @@ fn audit_odf_corpus() {
         count += 1;
     }
     assert!(count > 0);
+}
+
+#[test]
+fn repeated_cells_use_column_then_row_then_cell_defaults() {
+    let local = r##"<style:style style:name="Blue" style:family="table-cell"><style:table-cell-properties fo:background-color="#123456"/></style:style>
+    <style:style style:name="Bold" style:family="table-cell"><style:text-properties fo:font-weight="bold"/></style:style>"##;
+    let body = r#"<table:table table:name="Data">
+    <table:table-column table:default-cell-style-name="Blue"/><table:table-column table:default-cell-style-name="Bold"/>
+    <table:table-row><table:table-cell table:number-columns-repeated="2" office:value-type="float" office:value="2"/></table:table-row>
+    <table:table-row table:default-cell-style-name="Bold"><table:table-cell office:value-type="float" office:value="3"/><table:table-cell table:style-name="Blue" office:value-type="float" office:value="4"/></table:table-row>
+    </table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", local, body), "", &[]).unwrap();
+    let book = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&book).unwrap(), &|_| Ok(())).unwrap();
+    for b in [&book, &copy] {
+        let m = b.get_model();
+        for (r, c) in [(1, 1), (2, 2)] {
+            let style = m.get_style_for_cell(0, r, c).unwrap();
+            assert_eq!(style.fill.color, Color::from_rgb("#123456").unwrap());
+            assert!(!style.font.b);
+            assert!(m.get_style_for_cell(0, r, 3 - c).unwrap().font.b);
+        }
+    }
 }

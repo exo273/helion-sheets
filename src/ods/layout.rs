@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn columns(doc: &Document) -> HashMap<String, f64> {
     let mut widths = HashMap::new();
-    for style in doc
-        .descendants()
-        .filter(|n| n.has_tag_name("style") && attr(*n, "family") == "table-column")
-    {
+    for style in doc.descendants().filter(|n| {
+        (n.has_tag_name("style") || n.has_tag_name("default-style"))
+            && attr(*n, "family") == "table-column"
+    }) {
         if let Some(prop) = style
             .children()
             .find(|n| n.has_tag_name("table-column-properties"))
@@ -33,12 +33,13 @@ pub(super) fn columns(doc: &Document) -> HashMap<String, f64> {
     }
     widths
 }
-pub(super) fn widths(
+pub(super) fn widths<'a>(
     model: &mut Model,
     s: u32,
-    sheet: Node,
+    sheet: Node<'a, 'a>,
     defs: &HashMap<String, f64>,
-) -> Res<()> {
+) -> Res<Vec<&'a str>> {
+    let mut defaults = vec![""];
     let mut col = 1;
     for n in sheet.descendants().filter(|n| {
         n.has_tag_name("table-column")
@@ -48,14 +49,22 @@ pub(super) fn widths(
         if end > COLS + 1 {
             return Err("ODS · columns".into());
         }
-        if let Some(w) = defs.get(attr(n, "style-name")) {
+        let name = attr(n, "default-cell-style-name");
+        defaults.resize(end as usize, name);
+        // Calc uses 64 pt for columns with no assigned width.
+        if let Some(w) = defs
+            .get(attr(n, "style-name"))
+            .or_else(|| defs.get(""))
+            .copied()
+            .or_else(|| attr(n, "style-name").is_empty().then_some(64. / 0.75))
+        {
             for c in col..end {
-                model.set_column_width(s, c, *w)?;
+                model.set_column_width(s, c, w)?;
             }
         }
         col = end;
     }
-    Ok(())
+    Ok(defaults)
 }
 
 pub(super) fn cell(model: &mut Model, s: u32, n: Node, r: i32, c: i32, h: i32, w: i32) -> Res<()> {
