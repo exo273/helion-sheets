@@ -166,6 +166,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub(crate) odf_charts: Vec<crate::ods::graphs::SheetChart>,
     pub(crate) odf_heights: Vec<(Block, f64)>,
     pub(crate) odf_page: Option<crate::ods::print::Page>,
     pub pivot: Option<crate::pivot::Spec>,
@@ -473,6 +474,12 @@ impl Book {
         }
         let id = self.id(s);
         for d in Arc::make_mut(&mut self.meta).values_mut() {
+            d.odf_charts.retain_mut(|chart| {
+                chart
+                    .ranges
+                    .iter_mut()
+                    .all(|(source, b)| *source != id || b.adjust(rows, insert, at, n, limit))
+            });
             d.rules.retain_mut(|(_, rule)| match rule {
                 Rule::Range(source, b) if *source == id => b.adjust(rows, insert, at, n, limit),
                 _ => true,

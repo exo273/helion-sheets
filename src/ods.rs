@@ -1,6 +1,6 @@
 mod checks;
 mod conditional;
-mod graphs;
+pub(crate) mod graphs;
 mod layout;
 mod masks;
 pub(crate) mod print;
@@ -697,6 +697,42 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     checks::apply(&mut book, &doc, spans)?;
     crate::pivot::odf::load(&mut book, &doc);
     let mut graph_budget = 64 * 1024 * 1024usize;
+    let mut remaining = 256usize.saturating_sub(graphs.len());
+    for (s, sheet) in sheets.iter().enumerate() {
+        let s = s as u32;
+        for frame in sheet
+            .children()
+            .filter(|v| v.has_tag_name("shapes"))
+            .flat_map(|v| v.children())
+            .filter(|v| v.has_tag_name("frame"))
+        {
+            let Some(obj) = frame.children().find(|v| v.has_tag_name("object")) else {
+                continue;
+            };
+            let path = attr(obj, "href")
+                .trim_start_matches("./")
+                .trim_end_matches('/');
+            if path.is_empty()
+                || path.contains(['/', ':', '\\'])
+                || path.contains("..")
+                || remaining == 0
+            {
+                continue;
+            }
+            remaining -= 1;
+            let key = format!("{path}/content.xml");
+            let Ok(size) = zip.by_name(&key).map(|f| f.size() as usize) else {
+                continue;
+            };
+            graph_budget = graph_budget.checked_sub(size).ok_or("ODS · charts")?;
+            let bytes = part(&mut zip, &key)?;
+            if let Ok(xml) = std::str::from_utf8(&bytes)
+                && let Some(chart) = graphs::SheetChart::parse(&book, s, frame, xml)
+            {
+                book.settings_mut(s).odf_charts.push(chart);
+            }
+        }
+    }
     for (s, anchor, path) in graphs {
         if let Ok(bytes) = part(&mut zip, &path) {
             graph_budget = graph_budget
@@ -846,6 +882,16 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             &mut styles,
         );
         body += &format!("<table:table table:name=\"{}\"{print}>", esc(&sheet.name));
+        if let Some(settings) = book.settings(s) {
+            let shapes: String = settings
+                .odf_charts
+                .iter()
+                .filter_map(|chart| chart.write(book, &mut objects))
+                .collect();
+            if !shapes.is_empty() {
+                body += &format!("<table:shapes>{shapes}</table:shapes>");
+            }
+        }
         // ODF requires column declarations before rows, even on a blank sheet.
         let rules = book
             .settings(s)
