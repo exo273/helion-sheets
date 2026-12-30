@@ -1,3 +1,4 @@
+mod borders;
 mod checks;
 mod conditional;
 pub(crate) mod graphs;
@@ -256,8 +257,9 @@ fn string(n: Node) -> Res<String> {
     Ok(value)
 }
 // ODF presentation metadata outside IronCalc's alignment and number models.
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
+#[derive(Default, Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CellExtra {
+    edges: Option<std::sync::Arc<borders::Detail>>,
     rotation: u16,
     thai: bool,
     explicit_size: bool,
@@ -348,7 +350,7 @@ fn styles(
                 break;
             }
         }
-        let mut extra = extras.get(parent).copied().unwrap_or_default();
+        let mut extra = extras.get(parent).cloned().unwrap_or_default();
         let mut style = shared.get(parent).cloned().unwrap_or_default();
         for n in chain.into_iter().rev() {
             let data = attr(n, "data-style-name");
@@ -364,6 +366,12 @@ fn styles(
             let fixed = n
                 .children()
                 .any(|child| attr(child, "text-align-source") == "fix");
+            if let Some(props) = n
+                .children()
+                .find(|p| p.has_tag_name("table-cell-properties"))
+            {
+                borders::read(props, &mut style.border, &mut extra);
+            }
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
                     "rotation-angle" => {
@@ -437,7 +445,7 @@ fn styles(
         }
         let display = attr(nodes[name], "display-name");
         if !display.is_empty() {
-            extras.insert(display.into(), extra);
+            extras.insert(display.into(), extra.clone());
             styles.insert(display.into(), style.clone());
         }
         extras.insert(name.into(), extra);
@@ -763,10 +771,10 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         } else {
                             name
                         };
-                        if let Some(&extra) = extras.get(key)
-                            && extra != CellExtra::default()
+                        if let Some(extra) = extras.get(key)
+                            && *extra != CellExtra::default()
                         {
-                            metadata.insert((s, y, x), extra);
+                            metadata.insert((s, y, x), extra.clone());
                         }
                         if blank {
                             model.set_cell_style(s, y, x, &style)?;
@@ -1059,6 +1067,7 @@ fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
         }
         _ => kind,
     };
+    let edges = borders::write(&style.border, &extra);
     let rotation = if extra.rotation > 0 {
         format!(r#" style:rotation-angle="{}""#, extra.rotation)
     } else {
@@ -1099,7 +1108,7 @@ fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}{rotation}/>{paragraph}<style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}{rotation}{edges}/>{paragraph}<style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -1322,7 +1331,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 let style = m.get_style_for_cell(s, r, c)?;
                 let extra = extras
                     .and_then(|map| map.get(&(r, c)))
-                    .copied()
+                    .cloned()
                     .unwrap_or_default();
                 if extra.auto_formula.is_some_and(|(style, formula)| {
                     id == style && cell.get_formula() == Some(formula)
@@ -1333,29 +1342,16 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                         auto_formula: None,
                         ..extra
                     };
-                    let id = used
-                        .entry((
-                            id,
-                            extra.rotation,
-                            extra.thai,
-                            extra.explicit_size,
-                            extra.us_dollar,
-                        ))
-                        .or_insert_with(|| {
-                            let key = if extra == CellExtra::default() {
-                                id.to_string()
-                            } else {
-                                format!(
-                                    "{id}r{}t{}s{}u{}",
-                                    extra.rotation,
-                                    u8::from(extra.thai),
-                                    u8::from(extra.explicit_size),
-                                    u8::from(extra.us_dollar)
-                                )
-                            };
-                            styles += &make_style(&key, &style, extra);
-                            key
-                        });
+                    let next = used.len();
+                    let id = used.entry((id, extra.clone())).or_insert_with(|| {
+                        let key = if extra == CellExtra::default() {
+                            id.to_string()
+                        } else {
+                            format!("{id}x{next}")
+                        };
+                        styles += &make_style(&key, &style, extra);
+                        key
+                    });
                     body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
                 }
                 if let ironcalc::base::types::Cell::ArrayFormula { r: (w, h), .. } = &*cell {
@@ -2000,7 +1996,8 @@ fn rotated_and_localized_numbers_stay_distinct() {
             thai: true,
             explicit_size: false,
             us_dollar: false,
-            auto_formula: None
+            auto_formula: None,
+            edges: None
         }
     );
 }
@@ -2023,7 +2020,7 @@ fn dollar_symbol_does_not_change_currency() {
         us_dollar: true,
         ..Default::default()
     };
-    assert!(make_style("1", &style, extra).contains(">$</number:currency-symbol>"));
+    assert!(make_style("1", &style, extra.clone()).contains(">$</number:currency-symbol>"));
     style.num_fmt = currency_mask("CAD");
     assert!(make_style("1", &style, extra).contains(">CAD</number:currency-symbol>"));
 }
