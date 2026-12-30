@@ -334,5 +334,9 @@
   "registros": "Datensätze",
   "Área": "Fläche",
   "↑  Ascendente": "↑  Aufsteigend",
-  "↓  Descendente": "↓  Absteigend"
+  "↓  Descendente": "↓  Absteigend",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Schließe die App und öffne sie erneut, um die neue Sprache zu verwenden.",
+  "Personalizado": "Eigene",
+  "Elegir icono…": "Symbol auswählen…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Wähle eine gültige PNG- oder SVG-Datei bis 5 MB."
 }

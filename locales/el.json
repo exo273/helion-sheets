@@ -334,5 +334,9 @@
   "registros": "εγγραφές",
   "Área": "Περιοχή",
   "↑  Ascendente": "↑  Αύξουσα",
-  "↓  Descendente": "↓  Φθίνουσα"
+  "↓  Descendente": "↓  Φθίνουσα",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Κλείστε και ανοίξτε ξανά την εφαρμογή για να χρησιμοποιήσετε τη νέα γλώσσα.",
+  "Personalizado": "Προσαρμοσμένο",
+  "Elegir icono…": "Επιλογή εικονιδίου…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Επιλέξτε έγκυρο αρχείο PNG ή SVG έως 5 MB."
 }

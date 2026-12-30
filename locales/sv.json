@@ -334,5 +334,9 @@
   "registros": "poster",
   "Área": "Yta",
   "↑  Ascendente": "↑  Stigande",
-  "↓  Descendente": "↓  Fallande"
+  "↓  Descendente": "↓  Fallande",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Stäng och öppna appen igen för att använda det nya språket.",
+  "Personalizado": "Anpassad",
+  "Elegir icono…": "Välj ikon…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Välj en giltig PNG- eller SVG-fil på högst 5 MB."
 }

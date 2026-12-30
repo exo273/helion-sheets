@@ -334,5 +334,9 @@
   "registros": "записи",
   "Área": "С областями",
   "↑  Ascendente": "↑  По возрастанию",
-  "↓  Descendente": "↓  По убыванию"
+  "↓  Descendente": "↓  По убыванию",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Закройте и снова откройте приложение, чтобы использовать новый язык.",
+  "Personalizado": "Свой",
+  "Elegir icono…": "Выбрать значок…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Выберите корректный файл PNG или SVG размером до 5 МБ."
 }

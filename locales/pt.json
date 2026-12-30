@@ -334,5 +334,9 @@
   "registros": "registos",
   "Área": "Área",
   "↑  Ascendente": "↑  Ascendente",
-  "↓  Descendente": "↓  Descendente"
+  "↓  Descendente": "↓  Descendente",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Feche e volte a abrir a aplicação para usar o novo idioma.",
+  "Personalizado": "Personalizado",
+  "Elegir icono…": "Escolher ícone…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Escolha um ficheiro PNG ou SVG válido até 5 MB."
 }

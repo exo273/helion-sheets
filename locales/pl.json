@@ -334,5 +334,9 @@
   "registros": "rekordy",
   "Área": "Warstwowy",
   "↑  Ascendente": "↑  Rosnąco",
-  "↓  Descendente": "↓  Malejąco"
+  "↓  Descendente": "↓  Malejąco",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Zamknij i otwórz ponownie aplikację, aby użyć nowego języka.",
+  "Personalizado": "Własna",
+  "Elegir icono…": "Wybierz ikonę…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Wybierz prawidłowy plik PNG lub SVG do 5 MB."
 }
