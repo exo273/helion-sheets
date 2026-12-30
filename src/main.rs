@@ -613,6 +613,7 @@ fn build(app: &adw::Application, book: Book, source: Option<PathBuf>) -> Rc<Ui> 
 mod welcome;
 use welcome::welcome;
 fn main() {
+    i18n::configure();
     match std::env::args().nth(1).as_deref() {
         Some("--version") => return println!("Helion Sheets {}", env!("CARGO_PKG_VERSION")),
         Some("--mcp") => return helion_core::mcp::desktop("sheets", ID, env!("CARGO_PKG_VERSION")),

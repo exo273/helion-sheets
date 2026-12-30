@@ -271,5 +271,7 @@
   "Configurar impresoras del sistema": "Configurează imprimantele sistemului",
   "Aquí aparecerán los archivos que abras o guardes.": "Fișierele deschise sau salvate vor apărea aici.",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Deschide un fișier pentru a configura permisiunile și sincronizarea.",
-  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS salvează date, formule compatibile și stiluri de bază. Verifică rezultatele și păstrează o copie XLSX pentru grafice și tabele pivot."
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS salvează date, formule compatibile și stiluri de bază. Verifică rezultatele și păstrează o copie XLSX pentru grafice și tabele pivot.",
+  "Idioma de la interfaz": "Limba interfeței",
+  "Reinicia la aplicación para aplicar el idioma.": "Repornește Helion pentru a schimba limba."
 }

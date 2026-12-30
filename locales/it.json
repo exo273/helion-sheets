@@ -271,5 +271,7 @@
   "Configurar impresoras del sistema": "Configura stampanti di sistema",
   "Aquí aparecerán los archivos que abras o guardes.": "Qui appariranno i file aperti o salvati.",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Apri un file per impostare i permessi e la sincronizzazione.",
-  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS salva dati, formule compatibili e stili di base. Verifica i calcoli e conserva una copia XLSX per grafici e tabelle pivot."
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS salva dati, formule compatibili e stili di base. Verifica i calcoli e conserva una copia XLSX per grafici e tabelle pivot.",
+  "Idioma de la interfaz": "Lingua dell’interfaccia",
+  "Reinicia la aplicación para aplicar el idioma.": "Riavvia Helion per cambiare lingua."
 }

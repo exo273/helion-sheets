@@ -111,3 +111,30 @@ fn catalogs() {
         }
     }
 }
+
+pub fn configure() {
+    helion_core::localize(tr);
+    helion_core::home::register_language(helion_core::home::Language {
+        choices: &LANGUAGES,
+        current: || {
+            fs::read_to_string(path())
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        },
+        write: |code| {
+            let p = path();
+            fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+            gio::File::for_path(p)
+                .replace_contents(
+                    code.as_bytes(),
+                    None,
+                    false,
+                    gio::FileCreateFlags::PRIVATE,
+                    gio::Cancellable::NONE,
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        },
+    });
+}

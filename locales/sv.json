@@ -271,5 +271,7 @@
   "Configurar impresoras del sistema": "Konfigurera systemskrivare",
   "Aquí aparecerán los archivos que abras o guardes.": "Filer som du öppnar eller sparar visas här.",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Öppna en fil för att ställa in behörigheter och synkronisering.",
-  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS sparar data, kompatibla formler och grundläggande format. Kontrollera beräkningarna och behåll en XLSX-kopia för diagram och pivottabeller."
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS sparar data, kompatibla formler och grundläggande format. Kontrollera beräkningarna och behåll en XLSX-kopia för diagram och pivottabeller.",
+  "Idioma de la interfaz": "Gränssnittsspråk",
+  "Reinicia la aplicación para aplicar el idioma.": "Starta om Helion för att byta språk."
 }

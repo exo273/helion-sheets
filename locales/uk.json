@@ -271,5 +271,7 @@
   "Configurar impresoras del sistema": "Налаштувати системні принтери",
   "Aquí aparecerán los archivos que abras o guardes.": "Тут з’являться відкриті або збережені файли.",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Відкрийте файл, щоб налаштувати дозволи й синхронізацію.",
-  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS зберігає дані, сумісні формули й основні стилі. Перевірте обчислення та збережіть копію XLSX із діаграмами й зведеними таблицями."
+  "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS зберігає дані, сумісні формули й основні стилі. Перевірте обчислення та збережіть копію XLSX із діаграмами й зведеними таблицями.",
+  "Idioma de la interfaz": "Мова інтерфейсу",
+  "Reinicia la aplicación para aplicar el idioma.": "Перезапустіть Helion, щоб змінити мову."
 }
