@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC22
+
+Preserve visible ODS comment placement, alignment, fill and padding. Three more pages match the reference, bringing the total to 51 of 65. All 42 spreadsheets kept their page counts.
+
 ### Helion Suite RC21
 
 Preserve automatic Calc formats for direct references and date/time formulas, regional date masks, 12-hour clocks and double border dimensions. All 42 ODS files kept their page counts. Identical pages increased from 45 to 48 of 65.
