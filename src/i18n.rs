@@ -20,6 +20,11 @@ pub const LANGUAGES: [(&str, &str); 14] = [
 fn path() -> PathBuf {
     glib::user_config_dir().join("helion-sheets/language")
 }
+fn current_language() -> &'static str {
+    let saved = fs::read_to_string(path()).unwrap_or_default();
+    LANGUAGES.iter().find(|(code, _)| *code == saved.trim()).map_or("en", |(code, _)| *code)
+}
+
 type Catalog = HashMap<String, String>;
 fn catalog(code: &str) -> Catalog {
     let src = match code {
@@ -43,14 +48,14 @@ fn catalog(code: &str) -> Catalog {
 }
 pub fn tr(s: &str) -> &str {
     static M: OnceLock<Catalog> = OnceLock::new();
-    M.get_or_init(|| catalog(fs::read_to_string(path()).unwrap_or_default().trim()))
+    M.get_or_init(|| catalog(current_language()))
         .get(s)
         .map_or(s, String::as_str)
 }
 impl Ui {
     pub fn language_dialog(&self) {
         let (w, body) = tools::dialog(self, "Idioma");
-        let current = fs::read_to_string(path()).unwrap_or_default();
+        let current = current_language();
         let dd = gtk::DropDown::from_strings(&LANGUAGES.map(|(_, n)| n));
         dd.set_selected(
             LANGUAGES
@@ -125,12 +130,7 @@ pub fn configure() {
     helion_core::localize(tr);
     helion_core::home::register_language(helion_core::home::Language {
         choices: &LANGUAGES,
-        current: || {
-            fs::read_to_string(path())
-                .unwrap_or_default()
-                .trim()
-                .to_owned()
-        },
+        current: || current_language().to_owned(),
         write: |code| {
             let p = path();
             fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
