@@ -515,12 +515,13 @@ impl Ui {
                     .book
                     .borrow()
                     .settings(self.sheet.get())
-                    .is_none_or(|d| d.filter.is_none()) =>
+                    .is_none_or(|d| d.filter.is_none() && d.odf_filtered.is_empty()) =>
             {
                 self.error("No hay filtros activos")
             }
             "Quitar filtros" => self.modify(0, |m, a| {
                 m.settings_mut(a.sheet).filter = None;
+                m.settings_mut(a.sheet).odf_filtered.clear();
                 Ok(())
             }),
             "Lista" | "Validación" => self.validation_window(k == "Lista"),

@@ -167,6 +167,9 @@ pub struct Filter {
 #[derive(Default, Clone)]
 pub struct Settings {
     pub(crate) odf_charts: Vec<crate::ods::graphs::SheetChart>,
+    pub(crate) odf_filtered: Vec<Block>,
+    pub(crate) odf_visible_notes: Vec<Block>,
+    pub(crate) odf_skip_print: bool,
     pub(crate) odf_heights: Vec<(Block, f64)>,
     pub(crate) odf_page: Option<crate::ods::print::Page>,
     pub pivot: Option<crate::pivot::Spec>,
@@ -412,6 +415,14 @@ impl Book {
         let mut filters = std::collections::BTreeMap::new();
         for (s, ws) in self.get_model().workbook.worksheets.iter().enumerate() {
             let s = s as u32;
+            if let Some(settings) = self.settings(s) {
+                for range in &settings.odf_filtered {
+                    filters
+                        .entry(ws.sheet_id)
+                        .or_insert_with(BTreeSet::new)
+                        .extend(range.top..=range.bottom);
+                }
+            }
             if let Some(f) = self.settings(s).and_then(|d| d.filter.as_ref())
                 && !f.keep.is_empty()
             {
@@ -423,7 +434,7 @@ impl Book {
                     })
                     .collect();
                 if !excluded.is_empty() {
-                    filters.insert(ws.sheet_id, excluded);
+                    filters.entry(ws.sheet_id).or_default().extend(excluded);
                 }
             }
         }
@@ -492,7 +503,11 @@ impl Book {
             }
         }
         let d = self.settings_mut(s);
+        d.odf_visible_notes
+            .retain_mut(|b| b.adjust(rows, insert, at, n, limit));
         if rows {
+            d.odf_filtered
+                .retain_mut(|b| b.adjust(true, insert, at, n, limit));
             d.odf_heights
                 .retain_mut(|(b, _)| b.adjust(true, insert, at, n, limit));
         }

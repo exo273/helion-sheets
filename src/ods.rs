@@ -474,6 +474,8 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut runs = Vec::new();
+    let mut filtered = Vec::new();
+    let mut visible_notes = Vec::new();
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
@@ -489,6 +491,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             let h = repeats(row, "number-rows-repeated", ROWS)?;
             if r + h - 1 > ROWS {
                 return Err("ODS · rows".into());
+            }
+            if matches!(attr(row, "visibility"), "filter" | "collapse") {
+                budget -= i64::from(h) * 48;
+                if budget < 0 {
+                    return Err("ODS · filtered rows".into());
+                }
+                filtered.push((s, crate::records::Block::from(&area(s, r, 1, h, 1))));
             }
             let mut populated = false;
             let mut c = 1;
@@ -514,6 +523,12 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     }
                 }
                 layout::cell(&mut model, s, cell, r, c, h, w)?;
+                if cell
+                    .children()
+                    .any(|a| a.has_tag_name("annotation") && attr(a, "display") == "true")
+                {
+                    visible_notes.push((s, crate::records::Block::from(&area(s, r, c, 1, 1))));
+                }
                 let validation = attr(cell, "content-validation-name");
                 if !validation.is_empty() {
                     spans.push((
@@ -684,10 +699,19 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_language("es")?;
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
+    for (s, b) in filtered {
+        book.settings_mut(s).odf_filtered.push(b);
+    }
+    for (s, b) in visible_notes {
+        book.settings_mut(s).odf_visible_notes.push(b);
+    }
     for (s, b, height) in runs {
         book.settings_mut(s).odf_heights.push((b, height));
     }
     for (i, sheet) in sheets.iter().enumerate() {
+        if attr(*sheet, "print") == "false" {
+            book.settings_mut(i as u32).odf_skip_print = true;
+        }
         if let Some(page) = pages.page(*sheet) {
             book.settings_mut(i as u32).odf_page = Some(page);
         }
@@ -876,11 +900,14 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
-        let print = pages.table(
+        let mut print = pages.table(
             s,
             book.settings(s).and_then(|v| v.odf_page.as_ref()),
             &mut styles,
         );
+        if book.settings(s).is_some_and(|v| v.odf_skip_print) {
+            print += r#" table:print="false""#;
+        }
         body += &format!("<table:table table:name=\"{}\"{print}>", esc(&sheet.name));
         if let Some(settings) = book.settings(s) {
             let shapes: String = settings
@@ -932,6 +959,18 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         let mut row_styles = HashMap::new();
         let mut runs = Vec::new();
         if let Some(settings) = book.settings(s) {
+            for b in &settings.odf_filtered {
+                rows.extend([b.top, b.bottom + 1]);
+            }
+            for b in &settings.odf_visible_notes {
+                if let Some(note) = layout.notes.get_mut(&(b.top, b.left)) {
+                    *note = note.replacen(
+                        "<office:annotation>",
+                        r#"<office:annotation office:display="true">"#,
+                        1,
+                    );
+                }
+            }
             for (b, height) in &settings.odf_heights {
                 let id = row_ids.len();
                 let style=row_ids.entry((height.to_bits(),true)).or_insert_with(||{
@@ -971,6 +1010,16 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         let mut rows = rows.into_iter().peekable();
         while let Some(r) = rows.next() {
             let Some(&next) = rows.peek() else { break };
+            let visibility = if book.settings(s).is_some_and(|v| {
+                let ranges = &v.odf_filtered;
+                ranges
+                    .get(ranges.partition_point(|b| b.bottom < r))
+                    .is_some_and(|b| b.top <= r)
+            }) {
+                r#" table:visibility="collapse""#
+            } else {
+                ""
+            };
             let row_style = row_styles
                 .get(&r)
                 .or_else(|| {
@@ -980,7 +1029,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 })
                 .map_or_else(String::new, |id| format!(r#" table:style-name="Row{id}""#));
             body += &format!(
-                r#"<table:table-row{row_style} table:number-rows-repeated="{}">"#,
+                r#"<table:table-row{row_style}{visibility} table:number-rows-repeated="{}">"#,
                 next - r
             );
             let mut cells = sheet.sheet_data.cells_in_row(r).into_iter().peekable();
@@ -1574,4 +1623,23 @@ fn sparse_fixed_heights_survive_edit() {
     for i in [1, 512, 513, 1048576] {
         assert_eq!(copy.get_row_height(0, i).unwrap(), 50.);
     }
+}
+
+#[test]
+fn filtered_rows_and_visible_comments_after_edit() {
+    let body = r#"<table:table table:name="Data" table:print="false">
+    <table:table-row><table:table-cell office:value-type="string"><text:p>Label</text:p></table:table-cell></table:table-row>
+    <table:table-row table:visibility="filter" table:number-rows-repeated="2"><table:table-cell/></table:table-row>
+    <table:table-row><table:table-cell><office:annotation office:display="true"><text:p>Note</text:p></office:annotation></table:table-cell></table:table-row></table:table>"#;
+    let bytes = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let mut b = read(&bytes, &|_| Ok(())).unwrap();
+    b.set_user_input(0, 1, 1, "Edited").unwrap();
+    let mut copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    assert_eq!(copy.hidden, std::collections::BTreeSet::from([2, 3]));
+    let settings = copy.settings(0).unwrap();
+    assert!(settings.odf_skip_print);
+    assert_eq!(settings.odf_visible_notes[0].top, 4);
+    copy.settings_mut(0).odf_filtered.clear();
+    copy.refilter();
+    assert!(copy.hidden.is_empty());
 }
