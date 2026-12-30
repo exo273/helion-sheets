@@ -575,6 +575,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     match attr(cell, "boolean-value") {
                         "1" | "true" => "true".into(),
                         "0" | "false" => "false".into(),
+                        // Some Calc files store a nonzero integer alongside a TRUE label.
+                        raw if raw.parse::<i64>().is_ok_and(|v|v!=0)
+                            && string(cell)?.trim().eq_ignore_ascii_case("true") => "true".into(),
                         _ => return Err("ODS · boolean".into()),
                     }
                 } else if matches!(ty, "float" | "currency" | "percentage") {
@@ -1110,6 +1113,7 @@ fn styled_blanks_and_boolean_literals() {
       <table:table-cell table:style-name="accent" table:number-columns-repeated="2"/>
       <table:table-cell office:value-type="boolean" office:boolean-value="1"/>
       <table:table-cell office:value-type="boolean" office:boolean-value="0"/>
+      <table:table-cell office:value-type="boolean" office:boolean-value="8"><text:p>TRUE</text:p></table:table-cell>
     </table:table-row></table:table>"#;
     let bytes = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
     let book = read(&bytes, &|_| Ok(())).unwrap();
@@ -1126,7 +1130,7 @@ fn styled_blanks_and_boolean_literals() {
                 Color::from_rgb("#123456").unwrap()
             );
         }
-        for (c, expected) in [(3, true), (4, false)] {
+        for (c, expected) in [(3, true), (4, false),(5,true)] {
             assert!(
                 matches!(m.get_cell_value_by_index(0,1,c).unwrap(), CellValue::Boolean(v) if v==expected)
             );
