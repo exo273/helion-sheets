@@ -712,6 +712,7 @@ version = "1.0.0-rc.23.3"
 dependencies = [
  "cairo-rs",
  "calamine",
+ "chrono",
  "csv",
  "encoding_rs",
  "gtk4",

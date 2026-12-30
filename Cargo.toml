@@ -5,6 +5,7 @@ edition="2024"
 version="1.0.0-rc.23.3"
 
 [dependencies]
+chrono={version="0.4",default-features=false,features=["std"]}
 helion-core={path="vendor/helion-core"}
 gtk={package="gtk4",version="0.10",features=["v4_14"]}
 adw={package="libadwaita",version="0.8",features=["v1_5"]}

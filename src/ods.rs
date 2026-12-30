@@ -101,25 +101,82 @@ fn formula(s: &str, export: bool) -> Res<String> {
 }
 
 fn date(v: &str) -> Res<f64> {
-    let (d, t) = v.split_once('T').unwrap_or((v, "00:00:00"));
-    let nums = d
-        .split('-')
-        .map(str::parse::<u32>)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(err)?;
-    let [y, m, d] = nums.as_slice() else {
-        return Err("ODS · date".into());
+    use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike};
+    // Unzoned spreadsheet dates are wall times. Normalize explicit offsets before
+    // converting to serial days so a midnight crossing changes the date too.
+    let dt = if !v.contains('T') {
+        NaiveDate::parse_from_str(v, "%Y-%m-%d")
+            .map_err(err)?
+            .and_hms_opt(0, 0, 0)
+            .ok_or("ODS · date")?
+    } else if let Ok(dt) = DateTime::parse_from_rfc3339(v) {
+        dt.naive_utc()
+    } else {
+        NaiveDateTime::parse_from_str(v, "%Y-%m-%dT%H:%M:%S%.f").map_err(err)?
     };
-    let day = date_to_serial_number(*d, *m, *y as i32)?;
-    let mut parts = t.trim_end_matches('Z').split(':');
-    let mut part = || parts.next().unwrap_or("0").parse::<f64>().map_err(err);
-    Ok(day as f64 + (part()? * 3600. + part()? * 60. + part()?) / 86400.)
+    let day = date_to_serial_number(dt.day(), dt.month(), dt.year())?;
+    if day < 1 || dt.year() > 9999 || dt.nanosecond() >= 1_000_000_000 {
+        return Err("ODS · date".into());
+    }
+    Ok(f64::from(day)
+        + (f64::from(dt.num_seconds_from_midnight()) + f64::from(dt.nanosecond()) / 1e9) / 86400.)
+}
+
+const DAY_US: i64 = 86_400_000_000;
+fn temporal_value(kind: &str, v: f64) -> Res<String> {
+    let split = |days: f64| {
+        let us = (days * DAY_US as f64).round() as i64;
+        let fraction = format!(".{:06}", us % 1_000_000);
+        (
+            us / 1_000_000,
+            fraction
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned(),
+        )
+    };
+    if kind == "Time" {
+        if !v.is_finite() || v.abs() >= i64::MAX as f64 / DAY_US as f64 {
+            return Err("ODS · duration".into());
+        }
+        let (secs, frac) = split(v.abs());
+        let sign = if v < 0. { "-" } else { "" };
+        return Ok(format!(
+            r#" office:value-type="time" office:time-value="{sign}PT{}H{}M{}{frac}S""#,
+            secs / 3600,
+            secs / 60 % 60,
+            secs % 60
+        ));
+    }
+    let (secs, frac) = split(v.fract());
+    let serial = v as i64 + secs / 86400;
+    // Excel serial 60 has no Gregorian representation.
+    if serial == 60 {
+        return Err("ODS · 1900-02-29".into());
+    }
+    let day = from_excel_date(serial)?;
+    let time = if kind == "Date" && secs % 86400 == 0 && frac.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "T{:02}:{:02}:{:02}{frac}",
+            secs / 3600 % 24,
+            secs / 60 % 60,
+            secs % 60
+        )
+    };
+    Ok(format!(
+        r#" office:value-type="date" office:date-value="{day}{time}""#
+    ))
 }
 fn duration(v: &str) -> Res<f64> {
     static TIME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(-?)P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$").unwrap()
+        Regex::new(r"^(-?)P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$").unwrap()
     });
     let parts = TIME.captures(v).ok_or("ODS · time")?;
+    if v.ends_with('T') || v.ends_with('P') {
+        return Err("ODS · time".into());
+    }
     let num = |i| {
         parts
             .get(i)
@@ -315,9 +372,21 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     continue;
                 }
                 match ty {
-                    "time" => style.num_fmt = "hh:mm:ss".into(),
+                    "time" => {
+                        let raw = attr(cell, "time-value");
+                        let elapsed = duration(raw).is_ok_and(|d| d.abs() >= 1. || d < 0.);
+                        style.num_fmt = match (elapsed, raw.contains('.')) {
+                            (true, true) => "[h]:mm:ss.000000",
+                            (true, false) => "[h]:mm:ss",
+                            (false, true) => "hh:mm:ss.000000",
+                            (false, false) => "hh:mm:ss",
+                        }
+                        .into()
+                    }
                     "date" => {
-                        style.num_fmt = if attr(cell, "date-value").contains('T') {
+                        style.num_fmt = if attr(cell, "date-value").contains('.') {
+                            "yyyy-mm-dd hh:mm:ss.000000"
+                        } else if attr(cell, "date-value").contains('T') {
                             "yyyy-mm-dd hh:mm:ss"
                         } else {
                             "yyyy-mm-dd"
@@ -406,7 +475,7 @@ fn numeric_style(style: &Style) -> &'static str {
         } else {
             "Date"
         }
-    } else if fmt.contains("h:") {
+    } else if fmt.contains("h:") || fmt.contains("[h]:") {
         "Time"
     } else if fmt.contains('%') {
         "Percent"
@@ -431,6 +500,20 @@ fn make_style(index: i32, style: &Style) -> String {
         String::new()
     };
     let kind = numeric_style(style);
+    let kind = match kind {
+        "Time" | "DateTime" => {
+            let elapsed = style.num_fmt.starts_with("[h]");
+            let precise = style.num_fmt.contains("ss.0");
+            match (kind, elapsed, precise) {
+                ("DateTime", _, true) => "DateTimeUs",
+                ("Time", true, true) => "ElapsedUs",
+                ("Time", true, false) => "Elapsed",
+                ("Time", false, true) => "TimeUs",
+                _ => kind,
+            }
+        }
+        _ => kind,
+    };
     let data = if kind.is_empty() {
         String::new()
     } else {
@@ -447,6 +530,13 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let time = r#"<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>"#;
     let mut styles = format!(
         r#"<number:date-style style:name="Date">{date}</number:date-style><number:date-style style:name="DateTime">{date}<number:text> </number:text>{time}</number:date-style><number:time-style style:name="Time">{time}</number:time-style><number:percentage-style style:name="Percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#
+    );
+    let precise = time.replace(
+        "<number:seconds ",
+        r#"<number:seconds number:decimal-places="6" "#,
+    );
+    styles += &format!(
+        r#"<number:date-style style:name="DateTimeUs">{date}<number:text> </number:text>{precise}</number:date-style><number:time-style style:name="TimeUs">{precise}</number:time-style><number:time-style style:name="Elapsed" number:truncate-on-overflow="false">{time}</number:time-style><number:time-style style:name="ElapsedUs" number:truncate-on-overflow="false">{precise}</number:time-style>"#
     );
     let mut used = std::collections::HashSet::new();
     let mut widths = HashMap::new();
@@ -522,30 +612,8 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     }
                     CellValue::Number(v) => {
                         let kind = numeric_style(&style);
-                        if matches!(kind, "Date" | "DateTime") && v >= 1. {
-                            let secs = (v * 86400.).round() as i64;
-                            let day = from_excel_date(secs / 86400)?;
-                            let time = if kind == "Date" && secs % 86400 == 0 {
-                                String::new()
-                            } else {
-                                format!(
-                                    "T{:02}:{:02}:{:02}",
-                                    secs / 3600 % 24,
-                                    secs / 60 % 60,
-                                    secs % 60
-                                )
-                            };
-                            body += &format!(
-                                r#" office:value-type="date" office:date-value="{day}{time}""#
-                            );
-                        } else if kind == "Time" && v >= 0. {
-                            let secs = (v * 86400.).round() as i64;
-                            body += &format!(
-                                r#" office:value-type="time" office:time-value="PT{}H{}M{}S""#,
-                                secs / 3600,
-                                secs / 60 % 60,
-                                secs % 60
-                            );
+                        if kind == "Time" || (matches!(kind, "Date" | "DateTime") && v >= 1.) {
+                            body += &temporal_value(kind, v)?;
                         } else {
                             let ty = if kind == "Percent" {
                                 "percentage"
@@ -770,5 +838,69 @@ fn literal_arrays() {
     }
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         std::fs::write(std::path::Path::new(&dir).join("arrays.ods"), bytes).unwrap();
+    }
+}
+
+#[test]
+fn offsets_and_elapsed_time() {
+    assert_eq!(
+        date("2026-05-01T10:30:00+02:00"),
+        date("2026-05-01T08:30:00Z")
+    );
+    assert_eq!(
+        date("2024-03-01T00:30:00+02:00").unwrap(),
+        date("2024-02-29T22:30:00").unwrap()
+    );
+    assert_eq!(
+        date("2025-12-31T23:30:00-02:00").unwrap(),
+        date("2026-01-01T01:30:00").unwrap()
+    );
+    for bad in [
+        "2026-02-29",
+        "2026-01-01T25:00:00",
+        "2026-01-01T10:00:00+24:00",
+    ] {
+        assert!(date(bad).is_err());
+    }
+    assert!(temporal_value("Date", 60.).is_err());
+    for bad in ["P", "PT", "P2DT"] {
+        assert!(duration(bad).is_err());
+    }
+    assert_eq!(duration("P2D").unwrap(), 2.);
+    assert!(
+        temporal_value("Time", duration("-P1DT2H3M4.125S").unwrap())
+            .unwrap()
+            .contains("-PT26H3M4.125S")
+    );
+}
+
+#[test]
+fn temporal_roundtrip() {
+    let body = r#"<table:table table:name="Data"><table:table-column table:number-columns-repeated="4"/><table:table-row>
+    <table:table-cell office:value-type="date" office:date-value="2026-05-01T10:30:00+02:00"/>
+    <table:table-cell office:value-type="time" office:time-value="PT1H2M3.75S"/>
+    <table:table-cell office:value-type="date" office:date-value="2024-03-01T00:30:01.125+02:00"/>
+    <table:table-cell office:value-type="time" office:time-value="-P1DT2H3M4.125S"/>
+    </table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let bytes = encode(&b).unwrap();
+    let (_, xml) = unpack(&bytes, "spreadsheet").unwrap();
+    for key in [
+        "2026-05-01T08:30:00",
+        "PT1H2M3.75S",
+        "2024-02-29T22:30:01.125",
+        "-PT26H3M4.125S",
+    ] {
+        assert!(xml.contains(key), "{key}: {xml}");
+    }
+    let copy = read(&bytes, &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        assert_eq!(value(book, 0, 1, 2), "01:02:03,750000");
+        assert_eq!(value(book, 0, 1, 3), "2024-02-29 22:30:01,125000");
+        assert_eq!(value(book, 0, 1, 4), "-26:03:04,125000");
+    }
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(std::path::Path::new(&dir).join("temporal.ods"), bytes).unwrap();
     }
 }
