@@ -16,7 +16,7 @@ jobs:
         run: |
           export HELION_INTEROP="$(mktemp -d)"
           export SLIDES_TEST="$HELION_INTEROP"
-          cargo test --locked -- ods:: save_format:: --test-threads=1
+          cargo test --locked -- ods:: pivot::odf:: save_format:: --test-threads=1
           cd "$HELION_INTEROP"
           base=https://docs.oasis-open.org/office/OpenDocument/v1.3/os/schemas/OpenDocument-v1.3
           curl -fsSL --retry 3 "$base-schema.rng" -o schema.rng
@@ -29,7 +29,7 @@ jobs:
           schema = xml.RelaxNG(file="schema.rng")
           manifest = xml.RelaxNG(file="manifest.rng")
           ns = "{urn:oasis:names:tc:opendocument:xmlns:manifest:1.0}"
-          for path in "test.ods expanded.ods arrays.ods temporal.ods money.ods".split():
+          for path in "test.ods expanded.ods arrays.ods temporal.ods money.ods checks.ods graphs.ods pilot.ods conditional.ods".split():
               print(path, flush=True)
               with ZipFile(path) as archive:
                   first = archive.infolist()[0]
@@ -46,11 +46,20 @@ jobs:
                           continue
                       assert name in entries, name
                       if name.endswith(".xml"):
-                          schema.assertValid(xml.fromstring(archive.read(name)))
+                          doc = xml.fromstring(archive.read(name))
+                          # Validate Calc's extension separately from the ODF core.
+                          if path == "conditional.ods" and name == "content.xml":
+                              ext = "{urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0}"
+                              groups = doc.findall(".//" + ext + "conditional-formats")
+                              assert len(groups) == 1
+                              assert len(groups[0].findall(ext + "conditional-format")) == 4
+                              groups[0].getparent().remove(groups[0])
+                          schema.assertValid(doc)
           PY
 
           mkdir external
-          libreoffice -env:UserInstallation="file://$HELION_INTEROP/profile" --headless --convert-to ods --outdir external arrays.ods temporal.ods money.ods
-          for sample in arrays temporal money; do test -s "external/$sample.ods"; done
+          libreoffice -env:UserInstallation="file://$HELION_INTEROP/profile" --headless --convert-to ods --outdir external arrays.ods temporal.ods money.ods checks.ods graphs.ods pilot.ods conditional.ods
+          for sample in arrays temporal money checks graphs pilot conditional; do test -s "external/$sample.ods"; done
           cd "$GITHUB_WORKSPACE"
           cargo test --locked ods::external_odf_precision -- --ignored --exact
+          cargo test --locked pivot::odf::calc_reports -- --ignored --exact
