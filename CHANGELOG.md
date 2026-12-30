@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC23
+
+Verified all 42 ODS round trips with unchanged page counts and 51 of 65 identical pages. No spreadsheet behavior changes in this suite milestone.
+
 ### Helion Suite RC22
 
 Preserve visible ODS comment placement, alignment, fill and padding. Three more pages match the reference, bringing the total to 51 of 65. All 42 spreadsheets kept their page counts.
