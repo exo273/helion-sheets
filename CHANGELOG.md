@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+ODS expands repeated formulas with relative and fixed references and preserves inherited cell colors and font styles.
+
 New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
 
 Sample workbooks translate sheet names, chart titles and order status options while preserving formulas. Open OTS templates as new workbooks. ODS import retains formatted empty cells and Boolean values.
 
 ## Cambios pendientes de publicación
+
+ODS expande fórmulas repetidas con referencias relativas y fijas y conserva los colores y estilos de fuente heredados de las celdas.
 
 Las instalaciones nuevas se inician en inglés. Se conserva el idioma elegido anteriormente. Configuración permite elegir entre 14 idiomas y previsualizar los iconos incluidos o personalizados en PNG o SVG. El aviso de reinicio usa el idioma activo.
 

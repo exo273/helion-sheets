@@ -152,31 +152,51 @@ fn string(n: Node) -> Res<String> {
     }
     Ok(value)
 }
-fn styles(xml: &Document) -> HashMap<String, Style> {
-    let mut styles = HashMap::new();
-    for n in xml
+fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, Style> {
+    let nodes: HashMap<_, _> = xml
         .descendants()
         .filter(|x| x.has_tag_name("style") && attr(*x, "family") == "table-cell")
-    {
-        let mut style = Style::default();
-        for a in n.children().flat_map(|child| child.attributes()) {
-            match a.name() {
-                "font-weight" => style.font.b = a.value() == "bold",
-                "font-style" => style.font.i = a.value() == "italic",
-                "color" => {
-                    if let Ok(c) = Color::from_rgb(a.value()) {
-                        style.font.color = c
-                    }
-                }
-                "background-color" => {
-                    if let Ok(c) = Color::from_rgb(a.value()) {
-                        style.fill.color = c
-                    }
-                }
-                _ => (),
+        .map(|n| (attr(n, "name"), n))
+        .collect();
+    let mut styles = HashMap::new();
+    for &name in nodes.keys() {
+        let mut chain = Vec::new();
+        let mut parent = name;
+        // Walk from the cell to its ancestors, even when parents follow children.
+        while let Some(&node) = nodes.get(parent) {
+            if chain.len() == 32 || chain.contains(&node) {
+                break;
+            }
+            chain.push(node);
+            parent = attr(node, "parent-style-name");
+            if parent.is_empty() {
+                break;
             }
         }
-        styles.insert(attr(n, "name").into(), style);
+        let mut style = shared.get(parent).cloned().unwrap_or_default();
+        for n in chain.into_iter().rev() {
+            for a in n.children().flat_map(|child| child.attributes()) {
+                match a.name() {
+                    "font-weight" => style.font.b = a.value() == "bold",
+                    "font-style" => style.font.i = a.value() == "italic",
+                    "color" => {
+                        if let Ok(c) = Color::from_rgb(a.value()) {
+                            style.font.color = c
+                        }
+                    }
+                    "background-color" if a.value() == "transparent" => {
+                        style.fill.color = Style::default().fill.color
+                    }
+                    "background-color" => {
+                        if let Ok(c) = Color::from_rgb(a.value()) {
+                            style.fill.color = c
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
+        styles.insert(name.into(), style);
     }
     styles
 }
@@ -186,9 +206,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut formats = HashMap::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
-        formats = styles(&Document::parse(&xml).map_err(err)?);
+        formats = styles(&Document::parse(&xml).map_err(err)?, &HashMap::new());
     }
-    formats.extend(styles(&doc));
+    formats.extend(styles(&doc, &formats));
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -607,5 +627,30 @@ fn repeated_relative_and_fixed_references() {
         for (r, c, n) in [(2, 2, "18"), (2, 3, "22"), (3, 2, "33"), (3, 3, "39")] {
             assert_eq!(value(book, 0, r, c), n);
         }
+    }
+}
+
+#[test]
+fn inherited_cell_colors_and_overrides() {
+    let shared = r##"<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles>
+ <style:style style:name="Base" style:family="table-cell"><style:table-cell-properties fo:background-color="#123456"/><style:text-properties fo:font-weight="bold" fo:color="#abcdef"/></style:style>
+ </office:styles></office:document-styles>"##;
+    let local = r#"<style:style style:name="Child" style:family="table-cell" style:parent-style-name="Middle"><style:text-properties fo:font-weight="normal"/></style:style>
+ <style:style style:name="Middle" style:family="table-cell" style:parent-style-name="Base"><style:text-properties fo:font-style="italic"/></style:style>"#;
+    let body = r#"<table:table table:name="Data"><table:table-row><table:table-cell table:style-name="Child" office:value-type="float" office:value="1"/></table:table-row></table:table>"#;
+    let data = package(
+        "spreadsheet",
+        content("spreadsheet", local, body),
+        shared,
+        &[],
+    )
+    .unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        let style = book.get_model().get_style_for_cell(0, 1, 1).unwrap();
+        assert_eq!(style.fill.color, Color::from_rgb("#123456").unwrap());
+        assert_eq!(style.font.color, Color::from_rgb("#abcdef").unwrap());
+        assert!(style.font.i && !style.font.b);
     }
 }
