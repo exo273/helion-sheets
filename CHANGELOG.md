@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
+
+Sample workbooks translate sheet names, chart titles and order status options while preserving formulas. Open OTS templates as new workbooks. ODS import retains formatted empty cells and Boolean values.
+
+## Cambios pendientes de publicación
+
+Las instalaciones nuevas se inician en inglés. Se conserva el idioma elegido anteriormente. Configuración permite elegir entre 14 idiomas y previsualizar los iconos incluidos o personalizados en PNG o SVG. El aviso de reinicio usa el idioma activo.
+
+Los ejemplos traducen nombres de hojas, títulos de gráficos y estados de pedidos sin cambiar las fórmulas. Las plantillas OTS se abren como libros nuevos. La importación ODS conserva celdas vacías con formato y valores booleanos.
+
 ## Helion Sheets 1.0.0-rc.23.3 · Linux x86_64
 
 Open and save XLSX and ODS workbooks. Explore pivot tables, timelines, ETS forecasts and 3D charts.
