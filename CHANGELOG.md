@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC17
+
+ODS exchange retains visible comments, sheets excluded from printing and single-series sheet charts with local range references. Filter results are saved as collapsed rows without their criteria. Sheet-level charts are preserved for exchange, with visual editing still pending.
+
 ### Helion Suite RC16
 
 ODS import keeps repeated blank row heights in compact ranges, including edits within a million-row sheet. The reader handles a malformed numeric boolean with corroborating TRUE text. Added an opt-in GTK grid capture test.
