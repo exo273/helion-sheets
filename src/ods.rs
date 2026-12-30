@@ -261,9 +261,11 @@ pub(crate) struct CellExtra {
     rotation: u16,
     thai: bool,
     explicit_size: bool,
+    us_dollar: bool,
 }
 fn styles(
     extras: &mut HashMap<String, CellExtra>,
+    dollars: &mut std::collections::HashSet<String>,
     thai: &mut std::collections::HashSet<String>,
     xml: &Document,
     shared: &HashMap<String, Style>,
@@ -272,10 +274,24 @@ fn styles(
     for n in xml.descendants().filter(|n| {
         matches!(
             n.tag_name().name(),
-            "date-style" | "time-style" | "number-style" | "percentage-style"
+            "date-style" | "time-style" | "number-style" | "percentage-style" | "currency-style"
         )
     }) {
         let name = attr(n, "name");
+        dollars.remove(name);
+        if n.has_tag_name("currency-style") {
+            let mut fields = n
+                .children()
+                .filter(|c| c.has_tag_name("currency-symbol") || c.has_tag_name("number"));
+            if fields.next().is_some_and(|v| {
+                v.has_tag_name("currency-symbol")
+                    && attr(v, "country") == "US"
+                    && v.text() == Some("$")
+            }) && fields.next().is_some_and(|v| v.has_tag_name("number"))
+            {
+                dollars.insert(name.to_owned());
+            }
+        }
         thai.remove(name);
         if attr(n, "transliteration-format") == "๑" && attr(n, "transliteration-language") == "th"
         {
@@ -336,6 +352,7 @@ fn styles(
         for n in chain.into_iter().rev() {
             let data = attr(n, "data-style-name");
             if !data.is_empty() {
+                extra.us_dollar = dollars.contains(data);
                 extra.thai = thai.contains(data);
                 style.num_fmt = if let Some(mask) = compact.get(data) {
                     mask.clone()
@@ -496,8 +513,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
     let mut extras = HashMap::new();
+    let mut dollars = std::collections::HashSet::new();
     let mut thai = std::collections::HashSet::new();
-    let mut metadata = Vec::new();
+    let mut metadata = HashMap::new();
     let mut compact = HashMap::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
@@ -507,6 +525,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         widths = layout::columns(&shared);
         formats = styles(
             &mut extras,
+            &mut dollars,
             &mut thai,
             &shared,
             &HashMap::new(),
@@ -516,7 +535,14 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     pages.collect(&doc);
     heights.extend(layout::heights(&doc));
     widths.extend(layout::columns(&doc));
-    formats.extend(styles(&mut extras, &mut thai, &doc, &formats, &mut compact));
+    formats.extend(styles(
+        &mut extras,
+        &mut dollars,
+        &mut thai,
+        &doc,
+        &formats,
+        &mut compact,
+    ));
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -728,7 +754,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         if let Some(&extra) = extras.get(key)
                             && extra != CellExtra::default()
                         {
-                            metadata.push((s, (y, x), extra));
+                            metadata.insert((s, y, x), extra);
                         }
                         if blank {
                             model.set_cell_style(s, y, x, &style)?;
@@ -836,6 +862,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         let source = model.get_style_for_cell(s, row, col)?;
         if source.num_fmt != Style::default().num_fmt {
             let mut style = model.get_style_for_cell(s, r, c)?;
+            if metadata.get(&(s, row, col)).is_some_and(|v| v.us_dollar) {
+                metadata.entry((s, r, c)).or_default().us_dollar = true;
+            }
             style.num_fmt = source.num_fmt;
             model.set_cell_style(s, r, c, &style)?;
         }
@@ -862,7 +891,8 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     for (s, b) in filtered {
         book.settings_mut(s).odf_filtered.push(b);
     }
-    for (s, key, extra) in metadata {
+    for ((s, r, c), extra) in metadata {
+        let key = (r, c);
         book.settings_mut(s).odf_extra.insert(key, extra);
     }
     for (s, b) in visible_notes {
@@ -1040,8 +1070,15 @@ fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
         }
         format!(r#" style:data-style-name="Mask{index}""#)
     } else if let Some((code, places)) = money(style) {
+        let symbol = if code == "USD" && extra.us_dollar {
+            r#"<number:currency-symbol number:language="en" number:country="US">$</number:currency-symbol>"#.to_owned()
+        } else {
+            format!(
+                "<number:currency-symbol>{code}</number:currency-symbol><number:text> </number:text>"
+            )
+        };
         number_style = format!(
-            r#"<number:currency-style style:name="Money{index}"><number:currency-symbol>{code}</number:currency-symbol><number:text> </number:text><number:number number:decimal-places="{places}" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>"#
+            r#"<number:currency-style style:name="Money{index}">{symbol}<number:number number:decimal-places="{places}" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>"#
         );
         format!(r#" style:data-style-name="Money{index}""#)
     } else if kind.is_empty() {
@@ -1276,16 +1313,23 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     .copied()
                     .unwrap_or_default();
                 let id = used
-                    .entry((id, extra.rotation, extra.thai, extra.explicit_size))
+                    .entry((
+                        id,
+                        extra.rotation,
+                        extra.thai,
+                        extra.explicit_size,
+                        extra.us_dollar,
+                    ))
                     .or_insert_with(|| {
                         let key = if extra == CellExtra::default() {
                             id.to_string()
                         } else {
                             format!(
-                                "{id}r{}t{}s{}",
+                                "{id}r{}t{}s{}u{}",
                                 extra.rotation,
                                 u8::from(extra.thai),
-                                u8::from(extra.explicit_size)
+                                u8::from(extra.explicit_size),
+                                u8::from(extra.us_dollar)
                             )
                         };
                         styles += &make_style(&key, &style, extra);
@@ -1932,7 +1976,8 @@ fn rotated_and_localized_numbers_stay_distinct() {
         CellExtra {
             rotation: 90,
             thai: true,
-            explicit_size: false
+            explicit_size: false,
+            us_dollar: false
         }
     );
 }
@@ -1945,4 +1990,17 @@ fn explicit_default_font_in_column() {
     let b = read(&data, &|_| Ok(())).unwrap();
     let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
     assert!(copy.settings(0).unwrap().odf_extra[&(1, 1)].explicit_size);
+}
+
+#[test]
+fn dollar_symbol_does_not_change_currency() {
+    let mut style = Style::default();
+    style.num_fmt = currency_mask("USD");
+    let extra = CellExtra {
+        us_dollar: true,
+        ..Default::default()
+    };
+    assert!(make_style("1", &style, extra).contains(">$</number:currency-symbol>"));
+    style.num_fmt = currency_mask("CAD");
+    assert!(make_style("1", &style, extra).contains(">CAD</number:currency-symbol>"));
 }
