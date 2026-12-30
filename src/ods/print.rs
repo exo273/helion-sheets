@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Default)]
 pub(crate) struct Page {
+    master_name: String,
     lengths: Vec<(&'static str, String)>,
     landscape: bool,
     hide_header: bool,
@@ -127,6 +128,7 @@ impl Pages {
                 };
                 page.hide_header = hidden("header");
                 page.hide_footer = hidden("footer");
+                page.master_name = attr(n, "name").to_owned();
                 page.header = running_text(n, "header");
                 page.footer = running_text(n, "footer");
                 if page.header.is_some()
@@ -152,6 +154,7 @@ impl Pages {
 }
 #[derive(Default)]
 pub(super) struct Output {
+    shared: HashMap<String, u32>,
     layouts: String,
     masters: String,
 }
@@ -160,6 +163,13 @@ impl Output {
         let Some(page) = page else {
             return String::new();
         };
+        // Changing master page between sheets restarts numbering in Calc.
+        if !page.master_name.is_empty() {
+            if let Some(id) = self.shared.get(&page.master_name) {
+                return format!(r#" table:style-name="Sheet{id}""#);
+            }
+            self.shared.insert(page.master_name.clone(), s);
+        }
         let orientation = if page.landscape {
             "landscape"
         } else {
@@ -235,4 +245,18 @@ fn localized_footer_keeps_live_page_numbers() {
         running_text(doc.root_element(), "footer").as_deref(),
         Some("Страница &amp; <text:page-number/> / <text:page-count/>")
     );
+}
+
+#[test]
+fn sheets_share_print_style_for_continuous_numbering() {
+    let mut output = Output::default();
+    let mut styles = String::new();
+    let page = Page {
+        master_name: "Report".into(),
+        ..Default::default()
+    };
+    let first = output.table(0, Some(&page), &mut styles);
+    assert_eq!(output.table(1, Some(&page), &mut styles), first);
+    assert_eq!(styles.matches("<style:style ").count(), 1);
+    assert_eq!(output.xml().matches("<style:master-page ").count(), 1);
 }
