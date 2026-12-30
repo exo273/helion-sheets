@@ -4,7 +4,7 @@ use crate::records::Block;
 pub(crate) fn address(book: &Book, s: u32, b: Block) -> String {
     let sheet = &book.get_model().workbook.worksheets[s as usize].name;
     format!(
-        "'{}'.{}:{}",
+        "'{0}'.{1}:'{0}'.{2}",
         sheet.replace('\'', "''"),
         addr(b.top, b.left),
         addr(b.bottom, b.right)

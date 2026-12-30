@@ -510,6 +510,8 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     book.compatibility.push(tr(WARNING));
     book.compatibility.extend(risks(&doc));
     checks::apply(&mut book, &doc, spans)?;
+    crate::pivot::odf::load(&mut book, &doc);
+    book.refilter();
     book.loaded();
     Ok(book)
 }
@@ -726,6 +728,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         }
         body += "</table:table>";
     }
+    body += &crate::pivot::odf::write(book);
     package(
         "spreadsheet",
         content("spreadsheet", &styles, &body),
