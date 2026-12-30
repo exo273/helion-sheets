@@ -17,7 +17,7 @@ fn formula(s: &str, export: bool) -> Res<String> {
         Regex::new(r#"(?x)"(?:[^"]|"")*"|(?:(?:'(?:[^']|'')+'|[\w.]+)!)?\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|[,;{}\[\]]"#).unwrap()
     });
     static ODF: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#""(?:[^"]|"")*"|\[[^\]]+\]|[;{}]"#).unwrap());
+        LazyLock::new(|| Regex::new(r#""(?:[^"]|"")*"|\[[^\]]+\]|[;{}|]"#).unwrap());
     let mut out = String::from(if export { "of:=" } else { "=" });
     let s = if export {
         s.strip_prefix('=').unwrap_or(s)
@@ -27,15 +27,26 @@ fn formula(s: &str, export: bool) -> Res<String> {
             .or_else(|| s.strip_prefix('='))
             .ok_or("OpenFormula")?
     };
+    let mut array = false;
     let mut start = 0;
     for m in (if export { &EXCEL } else { &ODF }).find_iter(s) {
         out += &s[start..m.start()];
         let token = m.as_str();
         start = m.end();
         match token {
+            "{" if !array => {
+                array = true;
+                out.push('{');
+            }
+            "}" if array => {
+                array = false;
+                out.push('}');
+            }
+            "|" if array && !export => out.push(';'),
+            ";" if array && export => out.push('|'),
             "," => out.push(';'),
             ";" if !export => out.push(','),
-            "{" | "}" | "[" | "]" | ";" => return Err(format!("OpenFormula · {s}")),
+            "|" | "{" | "}" | "[" | "]" | ";" => return Err(format!("OpenFormula · {s}")),
             _ if token.starts_with('"') => out += token,
             _ if export => {
                 let ident = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
@@ -81,6 +92,9 @@ fn formula(s: &str, export: bool) -> Res<String> {
                 }
             }
         }
+    }
+    if array {
+        return Err("OpenFormula · array".into());
     }
     out += &s[start..];
     Ok(out)
@@ -729,4 +743,32 @@ fn columns_before_rows_even_when_empty() {
         })
         .collect::<Vec<_>>();
     assert_eq!(counts, ["7", "1"]);
+}
+
+#[test]
+fn literal_arrays() {
+    let of = r#"of:=IF(1;SUM({1;2|3;4});"A1;|{}")"#;
+    let xl = r#"=IF(1,SUM({1,2;3,4}),"A1;|{}")"#;
+    assert_eq!(formula(of, false).unwrap(), xl);
+    assert_eq!(formula(xl, true).unwrap(), of);
+    for invalid in ["of:={1;2", "of:=1|2", "of:={{1}}"] {
+        assert!(formula(invalid, false).is_err());
+    }
+    let body = r#"<table:table table:name="Data"><table:table-column table:number-columns-repeated="2"/><table:table-row>
+    <table:table-cell table:formula="of:=SUM({1;2|3;4})" office:value-type="float" office:value="999"/>
+    <table:table-cell table:formula="of:=INDEX({1;2|3;4};2;1)" office:value-type="float" office:value="999"/>
+    </table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let bytes = encode(&b).unwrap();
+    let (_, xml) = unpack(&bytes, "spreadsheet").unwrap();
+    assert!(xml.contains("SUM({1;2|3;4})"), "{xml}");
+    let copy = read(&bytes, &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        assert_eq!(value(book, 0, 1, 1), "10");
+        assert_eq!(value(book, 0, 1, 2), "3");
+    }
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(std::path::Path::new(&dir).join("arrays.ods"), bytes).unwrap();
+    }
 }
