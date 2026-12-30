@@ -260,16 +260,21 @@ fn styles(
     shared: &HashMap<String, Style>,
     compact: &mut HashMap<String, String>,
 ) -> HashMap<String, Style> {
-    for n in xml
-        .descendants()
-        .filter(|n| n.has_tag_name("date-style") || n.has_tag_name("time-style"))
-    {
+    for n in xml.descendants().filter(|n| {
+        matches!(
+            n.tag_name().name(),
+            "date-style" | "time-style" | "number-style" | "percentage-style"
+        )
+    }) {
         let name = attr(n, "name");
         compact.remove(name);
         if attr(n, "truncate-on-overflow") != "false"
             && let Some(mask) = masks::read(n)
         {
             compact.insert(name.to_string(), mask);
+            continue;
+        }
+        if !n.has_tag_name("date-style") {
             continue;
         }
         // Match the complete short-date pattern, not dates with a time suffix.
@@ -499,6 +504,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut runs = Vec::new();
+    let mut inherited_masks = Vec::new();
     let mut matrices = Vec::new();
     let mut filtered = Vec::new();
     let mut visible_notes = Vec::new();
@@ -587,6 +593,19 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     name = attr(row, "default-cell-style-name");
                 }
                 let mut style = formats.get(name).cloned().unwrap_or_default();
+                if name.is_empty()
+                    && w == 1
+                    && h == 1
+                    && defaults
+                        .get(c as usize)
+                        .and_then(|key| formats.get(*key))
+                        .is_none_or(|v| v.num_fmt == Style::default().num_fmt)
+                    && let Some(reference) =
+                        f.strip_prefix("of:=[.").and_then(|v| v.strip_suffix(']'))
+                    && let Some((row, col)) = parse(&reference.replace('$', ""))
+                {
+                    inherited_masks.push((s, r, c, row, col));
+                }
                 let blank =
                     ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
                 if blank && (name == "Default" || style == Style::default()) {
@@ -595,7 +614,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 populated = true;
                 match ty {
-                    "time" if !style.num_fmt.starts_with("hh:mm:ss.") => {
+                    "time"
+                        if style.num_fmt != "hh:mm" && !style.num_fmt.starts_with("hh:mm:ss.") =>
+                    {
                         let raw = attr(cell, "time-value");
                         let elapsed = duration(raw).is_ok_and(|d| d.abs() >= 1. || d < 0.);
                         style.num_fmt = match (elapsed, raw.contains('.')) {
@@ -606,7 +627,12 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         }
                         .into()
                     }
-                    "date" if style.num_fmt != "d-mmm-yy" && !style.num_fmt.contains("/yyyy") => {
+                    "date"
+                        if !matches!(
+                            style.num_fmt.as_str(),
+                            "d-mmm-yy" | "mmm, yy" | "m/d/yy" | "mm-dd"
+                        ) && !style.num_fmt.contains("/yyyy") =>
+                    {
                         style.num_fmt = if attr(cell, "date-value").contains('.') {
                             "yyyy-mm-dd hh:mm:ss.000000"
                         } else if attr(cell, "date-value").contains('T') {
@@ -621,7 +647,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             style.num_fmt = currency_mask(code);
                         }
                     }
-                    "percentage" => style.num_fmt = "0.00%".into(),
+                    "percentage" if !style.num_fmt.ends_with('%') => style.num_fmt = "0.00%".into(),
                     _ => (),
                 }
                 let value = if !f.is_empty() {
@@ -707,9 +733,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             resolved = base.clone();
                             if style.num_fmt != Style::default().num_fmt
                                 && !(ty == "date"
-                                    && (base.num_fmt == "d-mmm-yy"
-                                        || base.num_fmt.contains("/yyyy")))
-                                && !(ty == "time" && base.num_fmt.starts_with("hh:mm:ss."))
+                                    && (matches!(
+                                        base.num_fmt.as_str(),
+                                        "d-mmm-yy" | "mmm, yy" | "m/d/yy" | "mm-dd"
+                                    ) || base.num_fmt.contains("/yyyy")))
+                                && !(ty == "time"
+                                    && (base.num_fmt == "hh:mm"
+                                        || base.num_fmt.starts_with("hh:mm:ss.")))
                             {
                                 resolved.num_fmt.clone_from(&style.num_fmt);
                             }
@@ -751,6 +781,15 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             r += h;
         }
         layout::Layout::new(&model.workbook.worksheets[index].merged_cells, &[])?.validate()?;
+    }
+    // Calc inherits the number format of an unstyled direct reference.
+    for (s, r, c, row, col) in inherited_masks {
+        let source = model.get_style_for_cell(s, row, col)?;
+        if source.num_fmt != Style::default().num_fmt {
+            let mut style = model.get_style_for_cell(s, r, c)?;
+            style.num_fmt = source.num_fmt;
+            model.set_cell_style(s, r, c, &style)?;
+        }
     }
     // Replace cached descendants only after reading their individual styles.
     for (sheet, row, col, width, height, expression) in matrices {
@@ -852,7 +891,8 @@ fn numeric_style(style: &Style) -> &'static str {
     let fmt = style.num_fmt.to_lowercase();
     if fmt == "d-mmm-yy" {
         "ShortDate"
-    } else if fmt.contains("yy") && fmt.contains('d') {
+    } else if matches!(fmt.as_str(), "mmm, yy" | "mm-dd") || fmt.contains("yy") && fmt.contains('d')
+    {
         if fmt.contains('h') {
             "DateTime"
         } else {
