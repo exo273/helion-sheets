@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC13
+
+ODS exchange preserves populated row heights, font names and sizes, underline, strikethrough and explicit alignment for numeric cells, including dates.
+
 ### Helion Suite RC12
 
 ODS exchange retains per-sheet print margins, page dimensions, orientation and explicitly hidden headers and footers. Custom header and footer contents are not reproduced. Font and row metrics can differ in Calc.
