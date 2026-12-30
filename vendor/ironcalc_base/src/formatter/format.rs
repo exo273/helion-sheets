@@ -108,8 +108,59 @@ fn mixed_fraction(value: f64, format: &str) -> Option<String> {
     Some(format!("{sign}{integer} {numerator}/{denominator}"))
 }
 
+// Round the entire clock once, including any carry into the next day.
+// Restrict this path to unambiguous clock masks used for interchange.
+fn precise_clock(value: f64, format: &str, locale: &Locale) -> Option<String> {
+    let (clock, digits) = format.split_once('.').unwrap_or((format, ""));
+    let elapsed = clock == "[h]:mm:ss";
+    if !(elapsed || matches!(clock, "hh:mm:ss" | "yyyy-mm-dd hh:mm:ss"))
+        || digits.len() > 6
+        || !digits.bytes().all(|b| b == b'0')
+        || !value.is_finite()
+        || (!elapsed && value < 0.0)
+    {
+        return None;
+    }
+    let scale = 10_i64.pow(digits.len() as u32);
+    let ticks =
+        (if elapsed { value.abs() } else { value.fract() } * (86400 * scale) as f64).round();
+    if ticks >= i64::MAX as f64 {
+        return None;
+    }
+    let ticks = ticks as i64;
+    let seconds = ticks / scale;
+    let mut text = String::new();
+    if clock.starts_with("yyyy") {
+        let serial = (value.floor() as i64).checked_add(seconds / 86400)?;
+        if serial == 60 {
+            return None;
+        }
+        text = format!("{} ", from_excel_date(serial).ok()?);
+    }
+    if elapsed {
+        if value < 0.0 {
+            text.push('-');
+        }
+        text.push_str(&(seconds / 3600).to_string());
+    } else {
+        text.push_str(&format!("{:02}", seconds / 3600 % 24));
+    }
+    text.push_str(&format!(":{:02}:{:02}", seconds / 60 % 60, seconds % 60));
+    if !digits.is_empty() {
+        text.push_str(&format!(
+            "{}{:0width$}",
+            locale.numbers.symbols.decimal,
+            ticks % scale,
+            width = digits.len()
+        ));
+    }
+    Some(text)
+}
+
 pub fn format_number(value_original: f64, format: &str, locale: &Locale) -> Formatted {
-    if let Some(text) = mixed_fraction(value_original, format) {
+    if let Some(text) = precise_clock(value_original, format, locale)
+        .or_else(|| mixed_fraction(value_original, format))
+    {
         return Formatted {
             text,
             color: None,
