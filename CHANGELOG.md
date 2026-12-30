@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC25
+
+Preserve mixed bar, line and area series with shared categories and secondary Y axes in sheet level ODS charts. Verify range updates after row insertion.
+
 ### Helion Suite RC24
 
 Keep native chart formatting, distinct frame and canvas dimensions, and up to 256 linked series of one type with shared categories in sheet-level ODS charts. The chart import sample now matches all three pages. Identical pages increased to 52 of 65.
