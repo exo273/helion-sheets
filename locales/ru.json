@@ -421,5 +421,11 @@
   "Sur": "Южный",
   "Pedido listo": "Готов",
   "Pedido enviado": "Отправлен",
-  "Pedido pendiente": "В ожидании"
+  "Pedido pendiente": "В ожидании",
+  "Guarda una copia con otro nombre para proteger el original.": "Сохраните копию под другим именем, чтобы защитить оригинал.",
+  "Puede perderse al guardar": "При сохранении могут быть потеряны",
+  "Comentarios": "Комментарии",
+  "Celdas combinadas": "Объединённые ячейки",
+  "Rangos con nombre": "Именованные диапазоны",
+  "Gráficos": "Диаграммы"
 }

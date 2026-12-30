@@ -421,5 +421,11 @@
   "Sur": "Südosten",
   "Pedido listo": "Bereit",
   "Pedido enviado": "Versandt",
-  "Pedido pendiente": "Ausstehend"
+  "Pedido pendiente": "Ausstehend",
+  "Guarda una copia con otro nombre para proteger el original.": "Speichern Sie zum Schutz des Originals eine Kopie unter einem anderen Namen.",
+  "Puede perderse al guardar": "Möglicher Verlust beim Speichern",
+  "Comentarios": "Kommentare",
+  "Celdas combinadas": "Verbundene Zellen",
+  "Rangos con nombre": "Benannte Bereiche",
+  "Gráficos": "Diagramme"
 }

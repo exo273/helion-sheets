@@ -200,6 +200,39 @@ fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, St
     }
     styles
 }
+fn risks(doc: &Document) -> Vec<&'static str> {
+    let mut found = std::collections::BTreeSet::new();
+    for node in doc.descendants().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "table-cell" => {
+                if !attr(node, "currency").is_empty() {
+                    found.insert("Moneda");
+                }
+                if ["number-columns-spanned", "number-rows-spanned"]
+                    .iter()
+                    .any(|key| attr(node, key).parse::<u32>().unwrap_or(1) > 1)
+                {
+                    found.insert("Celdas combinadas");
+                }
+                continue;
+            }
+            "covered-table-cell" => found.insert("Celdas combinadas"),
+            "annotation" => found.insert("Comentarios"),
+            "named-range" | "named-expression" => found.insert("Rangos con nombre"),
+            "data-pilot-table" => found.insert("Tablas dinámicas"),
+            "chart" | "object" => found.insert("Gráficos"),
+            "content-validation" => found.insert("Validación de datos"),
+            _ => continue,
+        };
+    }
+    found.into_iter().map(tr).collect()
+}
+#[test]
+fn warn_about_ods_losses_once_per_feature() {
+    let doc = Document::parse(r#"<doc><table-cell currency="EUR" number-columns-spanned="2"/><covered-table-cell/><named-range/><annotation/></doc>"#).unwrap();
+    assert_eq!(risks(&doc).len(), 4);
+    assert!(risks(&Document::parse("<doc><table-cell/></doc>").unwrap()).is_empty());
+}
 pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let (mut zip, xml) = unpack(bytes, "spreadsheet")?;
     let doc = Document::parse(&xml).map_err(err)?;
@@ -348,6 +381,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
     book.compatibility.push(tr(WARNING));
+    book.compatibility.extend(risks(&doc));
     Ok(book)
 }
 fn numeric_style(style: &Style) -> &'static str {

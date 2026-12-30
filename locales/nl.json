@@ -421,5 +421,11 @@
   "Sur": "Zuid",
   "Pedido listo": "Gereed",
   "Pedido enviado": "Verzonden",
-  "Pedido pendiente": "In behandeling"
+  "Pedido pendiente": "In behandeling",
+  "Guarda una copia con otro nombre para proteger el original.": "Sla een kopie onder een andere naam op om het origineel te beschermen.",
+  "Puede perderse al guardar": "Kan bij opslaan verloren gaan",
+  "Comentarios": "Opmerkingen",
+  "Celdas combinadas": "Samengevoegde cellen",
+  "Rangos con nombre": "Benoemde bereiken",
+  "Gráficos": "Grafieken"
 }

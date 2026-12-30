@@ -421,5 +421,11 @@
   "Sur": "South",
   "Pedido listo": "Ready",
   "Pedido enviado": "Shipped",
-  "Pedido pendiente": "Pending"
+  "Pedido pendiente": "Pending",
+  "Guarda una copia con otro nombre para proteger el original.": "Save a copy under a different name to protect the original.",
+  "Puede perderse al guardar": "May be lost when saving",
+  "Comentarios": "Comments",
+  "Celdas combinadas": "Merged cells",
+  "Rangos con nombre": "Named ranges",
+  "Gráficos": "Charts"
 }

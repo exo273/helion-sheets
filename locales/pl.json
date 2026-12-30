@@ -421,5 +421,11 @@
   "Sur": "Południe",
   "Pedido listo": "Gotowe",
   "Pedido enviado": "Wysłane",
-  "Pedido pendiente": "Oczekujące"
+  "Pedido pendiente": "Oczekujące",
+  "Guarda una copia con otro nombre para proteger el original.": "Zapisz kopię pod inną nazwą, aby chronić oryginał.",
+  "Puede perderse al guardar": "Możliwa utrata podczas zapisywania",
+  "Comentarios": "Komentarze",
+  "Celdas combinadas": "Scalone komórki",
+  "Rangos con nombre": "Nazwane zakresy",
+  "Gráficos": "Wykresy"
 }

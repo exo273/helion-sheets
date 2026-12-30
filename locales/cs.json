@@ -421,5 +421,11 @@
   "Sur": "Jih",
   "Pedido listo": "Připraveno",
   "Pedido enviado": "Odesláno",
-  "Pedido pendiente": "Čeká na vyřízení"
+  "Pedido pendiente": "Čeká na vyřízení",
+  "Guarda una copia con otro nombre para proteger el original.": "Uložte kopii pod jiným názvem, abyste ochránili originál.",
+  "Puede perderse al guardar": "Při ukládání může dojít ke ztrátě",
+  "Comentarios": "Komentáře",
+  "Celdas combinadas": "Sloučené buňky",
+  "Rangos con nombre": "Pojmenované oblasti",
+  "Gráficos": "Grafy"
 }

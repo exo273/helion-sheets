@@ -421,5 +421,11 @@
   "Sur": "Νότια",
   "Pedido listo": "Έτοιμη",
   "Pedido enviado": "Απεστάλη",
-  "Pedido pendiente": "Σε αναμονή"
+  "Pedido pendiente": "Σε αναμονή",
+  "Guarda una copia con otro nombre para proteger el original.": "Αποθηκεύστε ένα αντίγραφο με άλλο όνομα για να προστατεύσετε το πρωτότυπο.",
+  "Puede perderse al guardar": "Πιθανή απώλεια κατά την αποθήκευση",
+  "Comentarios": "Σχόλια",
+  "Celdas combinadas": "Συγχωνευμένα κελιά",
+  "Rangos con nombre": "Ονομασμένες περιοχές",
+  "Gráficos": "Γραφήματα"
 }

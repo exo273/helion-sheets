@@ -421,5 +421,11 @@
   "Sur": "Söder",
   "Pedido listo": "Klar",
   "Pedido enviado": "Skickad",
-  "Pedido pendiente": "Väntande"
+  "Pedido pendiente": "Väntande",
+  "Guarda una copia con otro nombre para proteger el original.": "Spara en kopia med ett annat namn för att skydda originalet.",
+  "Puede perderse al guardar": "Kan gå förlorat när du sparar",
+  "Comentarios": "Kommentarer",
+  "Celdas combinadas": "Sammanfogade celler",
+  "Rangos con nombre": "Namngivna områden",
+  "Gráficos": "Diagram"
 }

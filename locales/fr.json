@@ -421,5 +421,11 @@
   "Sur": "Sud",
   "Pedido listo": "Prête",
   "Pedido enviado": "Expédiée",
-  "Pedido pendiente": "En attente"
+  "Pedido pendiente": "En attente",
+  "Guarda una copia con otro nombre para proteger el original.": "Enregistrez une copie sous un autre nom pour protéger l’original.",
+  "Puede perderse al guardar": "Risque de perte à l’enregistrement",
+  "Comentarios": "Commentaires",
+  "Celdas combinadas": "Cellules fusionnées",
+  "Rangos con nombre": "Plages nommées",
+  "Gráficos": "Graphiques"
 }

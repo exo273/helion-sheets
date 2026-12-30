@@ -421,5 +421,11 @@
   "Sur": "П'ятниця",
   "Pedido listo": "Готово",
   "Pedido enviado": "Відправлено",
-  "Pedido pendiente": "В очікуванні"
+  "Pedido pendiente": "В очікуванні",
+  "Guarda una copia con otro nombre para proteger el original.": "Збережіть копію під іншим іменем, щоб захистити оригінал.",
+  "Puede perderse al guardar": "Під час збереження можна втратити",
+  "Comentarios": "Коментарі",
+  "Celdas combinadas": "Об’єднані клітинки",
+  "Rangos con nombre": "Іменовані діапазони",
+  "Gráficos": "Діаграми"
 }

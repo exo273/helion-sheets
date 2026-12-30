@@ -207,8 +207,16 @@ impl Ui {
     }
     fn compatibility_summary(&self) -> String {
         let book = self.book.borrow();
-        if book.macros.is_none() && book.compatibility.as_slice() == [tr(ods::WARNING)] {
-            return tr(ods::WARNING).into();
+        if book.macros.is_none() && book.compatibility.first() == Some(&tr(ods::WARNING)) {
+            let mut detail = tr(ods::WARNING).to_string();
+            if book.compatibility.len() > 1 {
+                detail.push_str(&format!(
+                    "\n\n{}\n• {}",
+                    tr("Puede perderse al guardar"),
+                    book.compatibility[1..].join("\n• ")
+                ));
+            }
+            return detail;
         }
         let mut lines = Vec::new();
         match &book.macros{
@@ -336,9 +344,9 @@ impl Ui {
         if self
             .original
             .as_ref()
-            .is_some_and(|p| p.canonicalize().ok() == path.canonicalize().ok() && path.exists())
+            .is_some_and(|p| save_format::same_file(p, &path))
         {
-            return Err("Guarda con otro nombre. El original puede contener funciones que aún no se conservan.".into());
+            return Err(tr("Guarda una copia con otro nombre para proteger el original.").into());
         }
         let file = gio::File::for_path(&path);
         let expected = if self.path.borrow().as_ref() == Some(&path) {
@@ -349,7 +357,7 @@ impl Ui {
         let ods = !csv && save_format::extension(&path, &["ods"]).is_some();
         let macros = self.book.borrow().macros.is_some();
         let risks = macros || !self.book.borrow().compatibility.is_empty();
-        if (risks || ods) && (ask || csv || self.path.borrow().is_none()) {
+        if ods || risks && (ask || csv || self.path.borrow().is_none()) {
             let mut detail = if risks {
                 self.compatibility_summary()
             } else {
@@ -365,7 +373,7 @@ impl Ui {
                 .message(if macros {
                     "Guardar una copia sin macros"
                 } else {
-                    "Revisar compatibilidad"
+                    tr("Guardar como")
                 })
                 .detail(detail)
                 .buttons([

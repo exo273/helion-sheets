@@ -421,5 +421,11 @@
   "Sur": "Sud",
   "Pedido listo": "Pregătită",
   "Pedido enviado": "Expediată",
-  "Pedido pendiente": "În așteptare"
+  "Pedido pendiente": "În așteptare",
+  "Guarda una copia con otro nombre para proteger el original.": "Salvează o copie cu alt nume pentru a proteja originalul.",
+  "Puede perderse al guardar": "Se poate pierde la salvare",
+  "Comentarios": "Comentarii",
+  "Celdas combinadas": "Celule îmbinate",
+  "Rangos con nombre": "Intervale denumite",
+  "Gráficos": "Diagrame"
 }

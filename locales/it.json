@@ -421,5 +421,11 @@
   "Sur": "Sud sud-est",
   "Pedido listo": "Pronto",
   "Pedido enviado": "Spedito",
-  "Pedido pendiente": "In attesa"
+  "Pedido pendiente": "In attesa",
+  "Guarda una copia con otro nombre para proteger el original.": "Salva una copia con un altro nome per proteggere l’originale.",
+  "Puede perderse al guardar": "Possibile perdita al salvataggio",
+  "Comentarios": "Commenti",
+  "Celdas combinadas": "Celle unite",
+  "Rangos con nombre": "Intervalli denominati",
+  "Gráficos": "Grafici"
 }
