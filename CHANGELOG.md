@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC16
+
+ODS import keeps repeated blank row heights in compact ranges, including edits within a million-row sheet. The reader handles a malformed numeric boolean with corroborating TRUE text. Added an opt-in GTK grid capture test.
+
 ### Helion Suite RC15
 
 ODS exchange retains supported slash dates, twelve-hour timestamps, fractional second masks, vertical cell alignment and uniform header and footer fonts. Display precision is separate from the stored time value.
