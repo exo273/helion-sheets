@@ -82,8 +82,12 @@ impl Ui {
 }
 #[test]
 fn catalogs() {
+    let reference = catalog("en");
     for (code, _) in &LANGUAGES[1..] {
         let d = catalog(code);
+        for key in reference.keys() {
+            assert!(d.get(key).is_some_and(|v| !v.trim().is_empty()), "{code} {key}");
+        }
         for key in [
             "Módulo",
             "Abrir código…",
