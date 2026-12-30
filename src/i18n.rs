@@ -60,10 +60,12 @@ impl Ui {
         );
         dd.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
         body.append(&dd);
-        let note = Label::new(Some(tr("Reinicia Helion Sheets para aplicar el idioma.")));
+        let note = Label::new(Some(tr("Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.")));
         note.set_wrap(true);
         note.set_max_width_chars(44);
         body.append(&note);
+        let initial = dd.selected();
+        let window = self.win.downgrade();
         tools::apply(&w, &body, "Aceptar", move || {
             let p = path();
             fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -76,6 +78,9 @@ impl Ui {
                     gio::Cancellable::NONE,
                 )
                 .map_err(|e| e.to_string())?;
+            if dd.selected() != initial && let Some(win) = window.upgrade() {
+                helion_core::language_saved(&win);
+            }
             Ok(())
         })
     }
