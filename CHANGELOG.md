@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC20
+
+Keep explicitly assigned font sizes even when they equal the engine default. Retain the US dollar prefix on compatible ODS cells and direct references. Date, time and percentage display differences remain in cachedValue.ods.
+
 ### Helion Suite RC19
 
 Preserve text wrapping, rotation and Thai numeral formatting when saving populated ODS cells. Keep supplemental cell formats aligned when inserting or deleting rows and columns.
