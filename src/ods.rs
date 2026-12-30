@@ -990,3 +990,66 @@ fn monetary_values_stay_numeric() {
         std::fs::write(std::path::Path::new(&dir).join("money.ods"), bytes).unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires Calc re-exports in HELION_INTEROP/external"]
+fn external_odf_precision() {
+    let dir = std::env::var_os("HELION_INTEROP").expect("set HELION_INTEROP");
+    let dir = std::path::Path::new(&dir);
+    for (name, expected) in [
+        ("matrix", vec![10.]),
+        ("time", vec![date("2026-05-01T08:30:00").unwrap()]),
+        ("precision", vec![3723.75 / 86400.]),
+        ("functions", vec![2., 4., 7., 6.]),
+        ("input", vec![2., 125.67, 2.]),
+        ("arrays", vec![10., 3.]),
+        (
+            "temporal",
+            vec![
+                date("2026-05-01T08:30:00").unwrap(),
+                3723.75 / 86400.,
+                date("2024-02-29T22:30:01.125").unwrap(),
+                -93784.125 / 86400.,
+            ],
+        ),
+        (
+            "money",
+            vec![125.67, 8750., -0.123, 251.34, 0.123456789012345],
+        ),
+    ] {
+        let path = dir.join(format!("external/{name}.ods"));
+        if !path.is_file() {
+            assert!(
+                !matches!(name, "arrays" | "temporal" | "money"),
+                "missing {}",
+                path.display()
+            );
+            continue;
+        }
+        let book = read(&std::fs::read(&path).unwrap(), &|_| Ok(()))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let bytes = encode(&book).unwrap();
+        if name == "input" {
+            assert!(
+                unpack(&bytes, "spreadsheet")
+                    .unwrap()
+                    .1
+                    .contains("office:currency=\"EUR\"")
+            );
+        }
+        let copy = read(&bytes, &|_| Ok(())).unwrap();
+        for b in [&book, &copy] {
+            for (i, x) in expected.iter().enumerate() {
+                let v = b
+                    .get_model()
+                    .get_cell_value_by_index(0, 1, i as i32 + 1)
+                    .unwrap();
+                assert!(
+                    matches!(v, CellValue::Number(n) if (n-x).abs()<=1e-11),
+                    "{name} column {i}: expected {x}, got {}",
+                    value(b, 0, 1, i as i32 + 1)
+                );
+            }
+        }
+    }
+}
