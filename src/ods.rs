@@ -318,6 +318,8 @@ fn styles(
                     }
                     "font-weight" => style.font.b = a.value() == "bold",
                     "font-style" => style.font.i = a.value() == "italic",
+                    "text-underline-style" => style.font.u = a.value() != "none",
+                    "text-line-through-style" => style.font.strike = a.value() != "none",
                     "color" => {
                         if let Ok(c) = Color::from_rgb(a.value()) {
                             style.font.color = c
@@ -722,6 +724,12 @@ fn make_style(index: i32, style: &Style) -> String {
     if style.font.i {
         props += " fo:font-style=\"italic\""
     }
+    if style.font.u {
+        props += r#" style:text-underline-style="solid""#;
+    }
+    if style.font.strike {
+        props += r#" style:text-line-through-style="solid""#;
+    }
     if let Color::Rgb(color) = &style.font.color {
         props += &format!(" fo:color=\"{}\"", esc(color))
     }
@@ -1122,7 +1130,7 @@ fn inherited_cell_colors_and_overrides() {
  <style:style style:name="Base" style:family="table-cell"><style:table-cell-properties fo:background-color="#123456"/><style:text-properties fo:font-weight="bold" fo:color="#abcdef"/></style:style>
  </office:styles></office:document-styles>"##;
     let local = r#"<style:style style:name="Child" style:family="table-cell" style:parent-style-name="Middle"><style:text-properties fo:font-weight="normal"/></style:style>
- <style:style style:name="Middle" style:family="table-cell" style:parent-style-name="Base"><style:text-properties fo:font-style="italic"/></style:style>"#;
+ <style:style style:name="Middle" style:family="table-cell" style:parent-style-name="Base"><style:text-properties fo:font-style="italic" style:text-underline-style="solid" style:text-line-through-style="solid"/></style:style>"#;
     let body = r#"<table:table table:name="Data"><table:table-row><table:table-cell table:style-name="Child" office:value-type="float" office:value="1"/></table:table-row></table:table>"#;
     let data = package(
         "spreadsheet",
@@ -1137,7 +1145,7 @@ fn inherited_cell_colors_and_overrides() {
         let style = book.get_model().get_style_for_cell(0, 1, 1).unwrap();
         assert_eq!(style.fill.color, Color::from_rgb("#123456").unwrap());
         assert_eq!(style.font.color, Color::from_rgb("#abcdef").unwrap());
-        assert!(style.font.i && !style.font.b);
+        assert!(style.font.i && !style.font.b && style.font.u && style.font.strike);
     }
 }
 
