@@ -260,6 +260,7 @@ fn string(n: Node) -> Res<String> {
 pub(crate) struct CellExtra {
     rotation: u16,
     thai: bool,
+    explicit_size: bool,
 }
 fn styles(
     extras: &mut HashMap<String, CellExtra>,
@@ -384,6 +385,7 @@ fn styles(
                     }
                     "font-size" => {
                         if let Some(sz) = layout::points(a.value()) {
+                            extra.explicit_size = sz.round() as i32 == Style::default().font.sz;
                             style.font.sz = sz.round().clamp(1., 409.) as i32;
                         }
                     }
@@ -977,7 +979,7 @@ fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
     {
         props += &format!(r#" fo:font-family="{}""#, esc(&style.font.name));
     }
-    if style.font.sz != Style::default().font.sz {
+    if extra.explicit_size || style.font.sz != Style::default().font.sz {
         props += &format!(r#" fo:font-size="{}pt""#, style.font.sz);
     }
     if style.font.b {
@@ -1274,12 +1276,17 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     .copied()
                     .unwrap_or_default();
                 let id = used
-                    .entry((id, extra.rotation, extra.thai))
+                    .entry((id, extra.rotation, extra.thai, extra.explicit_size))
                     .or_insert_with(|| {
                         let key = if extra == CellExtra::default() {
                             id.to_string()
                         } else {
-                            format!("{id}r{}t{}", extra.rotation, u8::from(extra.thai))
+                            format!(
+                                "{id}r{}t{}s{}",
+                                extra.rotation,
+                                u8::from(extra.thai),
+                                u8::from(extra.explicit_size)
+                            )
                         };
                         styles += &make_style(&key, &style, extra);
                         key
@@ -1924,7 +1931,18 @@ fn rotated_and_localized_numbers_stay_distinct() {
         map[&(1, 1)],
         CellExtra {
             rotation: 90,
-            thai: true
+            thai: true,
+            explicit_size: false
         }
     );
+}
+
+#[test]
+fn explicit_default_font_in_column() {
+    let styles = r#"<style:style style:name="Size" style:family="table-cell"><style:text-properties fo:font-size="12pt"/></style:style>"#;
+    let body = r#"<table:table table:name="A"><table:table-column table:default-cell-style-name="Size"/><table:table-row><table:table-cell office:value-type="string"><text:p>Example</text:p></table:table-cell></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    assert!(copy.settings(0).unwrap().odf_extra[&(1, 1)].explicit_size);
 }
