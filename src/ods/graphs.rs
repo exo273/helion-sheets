@@ -152,38 +152,59 @@ fn editable_charts() {
 // Rebuild from typed references, never copy embedded XML or resolve external links.
 #[derive(Clone)]
 pub(crate) struct SheetChart {
+    borderless: bool,
+    appearance: appearance::Appearance,
+    // Index of each values range and its optional label in the editable range list.
+    series: Vec<(usize, Option<usize>)>,
     pub ranges: Vec<(u32, Block)>,
     rect: [f64; 4],
+    canvas: [f64; 2],
     legend: Option<String>,
     title: String,
     kind: &'static str,
 }
 
 impl SheetChart {
-    pub(super) fn parse(book: &Book, sheet: u32, frame: Node, xml: &str) -> Option<Self> {
+    pub(super) fn parse(
+        book: &Book,
+        sheet: u32,
+        frame: Node,
+        xml: &str,
+        frame_style: Option<Node>,
+    ) -> Option<Self> {
         let doc = Document::parse(xml).ok()?;
         let root = doc
             .descendants()
             .find(|n| n.has_tag_name("chart") && !attr(*n, "class").is_empty())?;
         let class = attr(root, "class").split(':').next_back()?;
         let kind = TYPES.into_iter().find(|v| *v == class)?;
-        let mut series = root.descendants().filter(|n| n.has_tag_name("series"));
-        let values = series.next()?;
-        if series.next().is_some() {
-            return None;
-        }
         let categories = root.descendants().find(|n| n.has_tag_name("categories"))?;
         let mut ranges = Vec::new();
-        for raw in [
-            attr(categories, "cell-range-address"),
-            attr(values, "values-cell-range-address"),
-            attr(values, "label-cell-address"),
-        ] {
-            if raw.is_empty() && ranges.len() == 2 {
-                break;
-            }
+        let mut add = |raw: &str| {
             let (s, b) = ranges::range(book, sheet, raw)?;
             ranges.push((book.id(s), b));
+            Some(ranges.len() - 1)
+        };
+        add(attr(categories, "cell-range-address"))?;
+        let mut series = Vec::new();
+        for n in root.descendants().filter(|n| n.has_tag_name("series")) {
+            let class = attr(n, "class").rsplit(':').next()?;
+            if series.len() >= 256 || (!class.is_empty() && class != kind) {
+                return None;
+            }
+            let values = add(attr(n, "values-cell-range-address"))?;
+            let label = attr(n, "label-cell-address");
+            series.push((
+                values,
+                if label.is_empty() {
+                    None
+                } else {
+                    Some(add(label)?)
+                },
+            ));
+        }
+        if series.is_empty() {
+            return None;
         }
         let rect =
             ["x", "y", "width", "height"].map(|key| layout::points(attr(frame, key)).unwrap_or(0.));
@@ -207,6 +228,19 @@ impl SheetChart {
             .filter(|p| matches!(*p, "bottom" | "top" | "start" | "end"))
             .map(String::from);
         Some(Self {
+            series,
+            canvas: [
+                layout::points(attr(root, "width")).unwrap_or(rect[2]),
+                layout::points(attr(root, "height")).unwrap_or(rect[3]),
+            ],
+            borderless: frame_style.is_some_and(|style| {
+                style.children().any(|p| {
+                    p.has_tag_name("graphic-properties")
+                        && attr(p, "stroke") == "none"
+                        && attr(p, "fill") == "none"
+                })
+            }),
+            appearance: appearance::Appearance::read(&doc, root),
             ranges,
             rect,
             title,
@@ -214,7 +248,12 @@ impl SheetChart {
             legend,
         })
     }
-    pub(super) fn write(&self, book: &Book, objects: &mut Vec<(String, String)>) -> Option<String> {
+    pub(super) fn write(
+        &self,
+        book: &Book,
+        objects: &mut Vec<(String, String)>,
+        styles: &mut String,
+    ) -> Option<String> {
         let refs = self
             .ranges
             .iter()
@@ -229,49 +268,97 @@ impl SheetChart {
             })
             .collect::<Option<Vec<_>>>()?;
         let [x, y, w, h] = self.rect;
+        // Calc stores the embedded chart size separately from its sheet frame.
+        let [cw, ch] = self.canvas;
         let kind = self.kind;
-        let label = refs
-            .get(2)
-            .map(|r| format!(r#" chart:label-cell-address="{r}""#))
-            .unwrap_or_default();
+        let a = &self.appearance;
         let title = if self.title.is_empty() {
             String::new()
         } else {
             format!(
-                "<chart:title><text:p>{}</text:p></chart:title>",
+                "<chart:title{}><text:p>{}</text:p></chart:title>",
+                a.attrs("title"),
                 esc(&self.title)
             )
         };
         let legend = self
             .legend
             .as_ref()
-            .map(|pos| format!(r#"<chart:legend chart:legend-position="{pos}"/>"#))
+            .map(|pos| {
+                format!(
+                    r#"<chart:legend chart:legend-position="{pos}"{}/>"#,
+                    a.attrs("legend")
+                )
+            })
             .unwrap_or_default();
-        let values = self.ranges[1].1;
-        let orientation = if values.left == values.right {
-            "columns"
-        } else {
-            "rows"
-        };
-        let count = (values.right - values.left).max(values.bottom - values.top) + 1;
-        let style = format!(
-            r#"<style:style style:name="plot" style:family="chart"><style:chart-properties chart:series-source="{orientation}" chart:auto-size="true" chart:auto-position="true"/></style:style><style:style style:name="axis" style:family="chart"><style:chart-properties chart:display-label="true"/></style:style>"#
-        );
+        let mut entries = String::new();
+        for (i, &(v, l)) in self.series.iter().enumerate() {
+            let range = self.ranges.get(v)?.1;
+            let count = (range.right - range.left).max(range.bottom - range.top) + 1;
+            let label = if let Some(j) = l {
+                format!(r#" chart:label-cell-address="{}""#, refs.get(j)?)
+            } else {
+                String::new()
+            };
+            entries += &format!(
+                r#"<chart:series chart:class="chart:{kind}" chart:values-cell-range-address="{}"{label}{}><chart:data-point chart:repeated="{count}"/></chart:series>"#,
+                refs.get(v)?,
+                a.attrs(&format!("s{}", i + 1))
+            );
+        }
+        let mut style = a.definitions().to_owned();
+        let mut plot = a.attrs("plot-area");
+        if plot.is_empty() {
+            let values = self.ranges.get(1)?.1;
+            let orientation = if values.left == values.right {
+                "columns"
+            } else {
+                "rows"
+            };
+            style += &format!(
+                r#"<style:style style:name="plot" style:family="chart"><style:chart-properties chart:series-source="{orientation}" chart:auto-size="true" chart:auto-position="true"/></style:style>"#
+            );
+            plot = r#" chart:style-name="plot""#;
+        }
         let data = refs.join(" ");
+        let mut axes = String::new();
+        for dim in ["x", "y"] {
+            let props = a.attrs(&format!("axis{dim}"));
+            axes += &format!(
+                r#"<chart:axis chart:dimension="{dim}"{props} chart:name="primary-{dim}">"#
+            );
+            if dim == "x" {
+                axes += &format!(
+                    r#"<chart:categories table:cell-range-address="{}"/>"#,
+                    refs.first()?
+                );
+            }
+            axes += &a.extra(&format!("grid{dim}"), "grid", r#" chart:class="major""#);
+            axes += "</chart:axis>";
+        }
         let chart = format!(
-            r#"<chart:chart chart:class="chart:{kind}" svg:width="{w}pt" svg:height="{h}pt" xlink:type="simple" xlink:href="..">{title}{legend}<chart:plot-area chart:style-name="plot" table:cell-range-address="{data}" chart:data-source-has-labels="both" svg:x="12pt" svg:y="20pt" svg:width="{}pt" svg:height="{}pt"><chart:axis chart:dimension="x" chart:style-name="axis" chart:name="primary-x"><chart:categories table:cell-range-address="{}"/></chart:axis><chart:axis chart:dimension="y" chart:style-name="axis" chart:name="primary-y"/><chart:series chart:class="chart:{kind}" chart:values-cell-range-address="{}"{label}><chart:data-point chart:repeated="{count}"/></chart:series></chart:plot-area></chart:chart>"#,
-            (w - 24.).max(1.),
-            (h - 40.).max(1.),
-            refs[0],
-            refs[1]
+            r#"<chart:chart chart:class="chart:{kind}"{} svg:width="{cw}pt" svg:height="{ch}pt" xlink:type="simple" xlink:href="..">{title}{legend}<chart:plot-area{plot} table:cell-range-address="{data}" chart:data-source-has-labels="both" svg:x="12pt" svg:y="20pt" svg:width="{}pt" svg:height="{}pt">{axes}{entries}{}{}</chart:plot-area></chart:chart>"#,
+            a.attrs("chart"),
+            (cw - 24.).max(1.),
+            (ch - 40.).max(1.),
+            a.extra("wall", "wall", ""),
+            a.extra("floor", "floor", "")
         );
         let path = format!("Chart{}", objects.len() + 1);
+        let frame = if self.borderless {
+            *styles += &format!(
+                r#"<style:style style:name="Frame{path}" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="none"/></style:style>"#
+            );
+            format!(r#" draw:style-name="Frame{path}""#)
+        } else {
+            String::new()
+        };
         objects.push((
             format!("{path}/content.xml"),
             content("chart", &style, &chart),
         ));
         Some(format!(
-            r#"<draw:frame draw:name="{path}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:object draw:notify-on-update-of-ranges="{}" xlink:href="./{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:name="{path}"{frame} svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:object draw:notify-on-update-of-ranges="{}" xlink:href="./{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             refs.join(" ")
         ))
     }
@@ -293,8 +380,12 @@ fn sheet_chart_links_follow_edits() {
         )
     };
     b.settings_mut(0).odf_charts.push(SheetChart {
-        ranges: vec![range(1), range(6)],
+        borderless: true,
+        appearance: Default::default(),
+        series: vec![(1, None), (2, Some(3))],
+        ranges: vec![range(1), range(6), range(7), range(8)],
         rect: [4., 4., 300., 200.],
+        canvas: [301., 201.],
         kind: "bar",
         title: "Sales & costs".into(),
         legend: Some("bottom".into()),
@@ -304,6 +395,10 @@ fn sheet_chart_links_follow_edits() {
     let copy = read(&encode(&copy).unwrap(), &|_| Ok(())).unwrap();
     let chart = &copy.settings(0).unwrap().odf_charts[0];
     assert_eq!(chart.ranges[1].1.bottom, 10);
+    assert!(chart.borderless);
+    assert_eq!(chart.canvas, [301., 201.]);
+    assert_eq!(chart.series, [(1, None), (2, Some(3))]);
+    assert_eq!(chart.ranges[2].1.bottom, 10);
     assert_eq!(chart.title, "Sales & costs");
     assert_eq!(chart.legend.as_deref(), Some("bottom"));
 }

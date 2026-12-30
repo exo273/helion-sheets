@@ -1,3 +1,4 @@
+mod appearance;
 mod borders;
 mod checks;
 mod conditional;
@@ -584,7 +585,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut matrices = Vec::new();
     let mut filtered = Vec::new();
     let mut visible_notes = Vec::new();
-    let note_styles: HashMap<_, _> = doc
+    let object_styles: HashMap<_, _> = doc
         .descendants()
         .filter(|n| {
             n.has_tag_name("style") && matches!(attr(*n, "family"), "graphic" | "paragraph")
@@ -646,7 +647,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         s,
                         (
                             crate::records::Block::from(&area(s, r, c, 1, 1)),
-                            notes::Note::read(a, &note_styles),
+                            notes::Note::read(a, &object_styles),
                         ),
                     ));
                 }
@@ -978,7 +979,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             graph_budget = graph_budget.checked_sub(size).ok_or("ODS · charts")?;
             let bytes = part(&mut zip, &key)?;
             if let Ok(xml) = std::str::from_utf8(&bytes)
-                && let Some(chart) = graphs::SheetChart::parse(&book, s, frame, xml)
+                && let Some(chart) = graphs::SheetChart::parse(
+                    &book,
+                    s,
+                    frame,
+                    xml,
+                    object_styles.get(attr(frame, "style-name")).copied(),
+                )
             {
                 book.settings_mut(s).odf_charts.push(chart);
             }
@@ -1166,7 +1173,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             let shapes: String = settings
                 .odf_charts
                 .iter()
-                .filter_map(|chart| chart.write(book, &mut objects))
+                .filter_map(|chart| chart.write(book, &mut objects, &mut styles))
                 .collect();
             if !shapes.is_empty() {
                 body += &format!("<table:shapes>{shapes}</table:shapes>");
