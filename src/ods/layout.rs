@@ -213,3 +213,40 @@ fn merged_notes() {
         assert!((ws.get_column_width(2).unwrap() - 140.).abs() < 1.);
     }
 }
+
+pub(super) fn points(raw: &str) -> Option<f64> {
+    [
+        ("pt", 1.),
+        ("in", 72.),
+        ("cm", 72. / 2.54),
+        ("mm", 72. / 25.4),
+        ("px", 0.75),
+        ("pc", 12.),
+    ]
+    .into_iter()
+    .find_map(|(suffix, k)| {
+        raw.strip_suffix(suffix)?
+            .parse::<f64>()
+            .ok()
+            .map(|n| n * k)
+            .filter(|n| (0.1..=4096.).contains(n))
+    })
+}
+
+pub(super) fn heights(doc: &Document) -> HashMap<String, (f64, bool)> {
+    doc.descendants()
+        .filter(|n| n.has_tag_name("style") && attr(*n, "family") == "table-row")
+        .filter_map(|n| {
+            let p = n
+                .children()
+                .find(|v| v.has_tag_name("table-row-properties"))?;
+            Some((
+                attr(n, "name").into(),
+                (
+                    points(attr(p, "row-height"))?,
+                    attr(p, "use-optimal-row-height") == "true",
+                ),
+            ))
+        })
+        .collect()
+}

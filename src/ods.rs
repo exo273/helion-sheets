@@ -10,7 +10,7 @@ use ironcalc::base::{
     Model, UserModel,
     expressions::{parser::stringify::to_english_string, types::CellReferenceRC},
     formatter::dates::{date_to_serial_number, from_excel_date},
-    types::{Color, Style},
+    types::{Color, HorizontalAlignment, Style},
 };
 use regex::Regex;
 use roxmltree::{Document, Node};
@@ -287,8 +287,35 @@ fn styles(
                     Style::default().num_fmt
                 };
             }
+            let fixed = n
+                .children()
+                .any(|child| attr(child, "text-align-source") == "fix");
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
+                    "text-align" if fixed || matches!(a.value(), "left" | "right" | "center") => {
+                        let align = match a.value() {
+                            "start" | "left" => HorizontalAlignment::Left,
+                            "end" | "right" => HorizontalAlignment::Right,
+                            "center" => HorizontalAlignment::Center,
+                            _ => continue,
+                        };
+                        style
+                            .alignment
+                            .get_or_insert_with(Default::default)
+                            .horizontal = align;
+                    }
+                    "font-size" => {
+                        if let Some(sz) = layout::points(a.value()) {
+                            style.font.sz = sz.round().clamp(1., 409.) as i32;
+                        }
+                    }
+                    "font-name" | "font-family" => {
+                        let face = a.value().trim_matches(['\'', '"']);
+                        if !face.is_empty() && face.len() <= 255 {
+                            style.font.name = face.into();
+                            style.font.scheme = ironcalc::base::types::FontScheme::None;
+                        }
+                    }
                     "font-weight" => style.font.b = a.value() == "bold",
                     "font-style" => style.font.i = a.value() == "italic",
                     "color" => {
@@ -382,16 +409,19 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
     let mut pages = print::Pages::default();
+    let mut heights = HashMap::new();
     let mut formats = HashMap::new();
     let mut compact = std::collections::HashSet::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
         pages.collect(&shared);
+        heights.extend(layout::heights(&shared));
         widths = layout::columns(&shared);
         formats = styles(&shared, &HashMap::new(), &mut compact);
     }
     pages.collect(&doc);
+    heights.extend(layout::heights(&doc));
     widths.extend(layout::columns(&doc));
     formats.extend(styles(&doc, &formats, &mut compact));
     let root = doc
@@ -435,6 +465,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             if r + h - 1 > ROWS {
                 return Err("ODS · rows".into());
             }
+            let mut populated = false;
             let mut c = 1;
             for cell in row
                 .children()
@@ -475,10 +506,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 let mut style = formats.get(name).cloned().unwrap_or_default();
                 let blank =
                     ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
-                if blank && style == Style::default() {
+                if blank && (name == "Default" || style == Style::default()) {
                     c += w;
                     continue;
                 }
+                populated = true;
                 match ty {
                     "time" => {
                         let raw = attr(cell, "time-value");
@@ -586,6 +618,25 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 c += w;
             }
+            if let Some(&(height, optimal)) = heights.get(attr(row, "style-name"))
+                && (populated || !optimal)
+            {
+                // IronCalc stores row heights in points. Append in document order, avoiding a linear lookup per row.
+                budget -= i64::from(h) * 40;
+                if budget < 0 {
+                    return Err("ODS · row metadata".into());
+                }
+                model.workbook.worksheets[index]
+                    .rows
+                    .extend((r..r + h).map(|r| ironcalc::base::types::Row {
+                        r,
+                        height,
+                        custom_height: !optimal,
+                        custom_format: false,
+                        s: 0,
+                        hidden: false,
+                    }));
+            }
             r += h;
         }
         layout::Layout::new(&model.workbook.worksheets[index].merged_cells, &[])?.validate()?;
@@ -642,7 +693,29 @@ fn numeric_style(style: &Style) -> &'static str {
     }
 }
 fn make_style(index: i32, style: &Style) -> String {
+    let align = style.alignment.as_ref().and_then(|a| match a.horizontal {
+        HorizontalAlignment::Left => Some("start"),
+        HorizontalAlignment::Right => Some("end"),
+        HorizontalAlignment::Center => Some("center"),
+        _ => None,
+    });
+    let fixed = if align.is_some() {
+        r#" style:text-align-source="fix""#
+    } else {
+        ""
+    };
+    let paragraph = align
+        .map(|key| format!(r#"<style:paragraph-properties fo:text-align="{key}"/>"#))
+        .unwrap_or_default();
     let mut props = String::new();
+    if style.font.name != Style::default().font.name
+        || style.font.scheme == ironcalc::base::types::FontScheme::None
+    {
+        props += &format!(r#" fo:font-family="{}""#, esc(&style.font.name));
+    }
+    if style.font.sz != Style::default().font.sz {
+        props += &format!(r#" fo:font-size="{}pt""#, style.font.sz);
+    }
     if style.font.b {
         props += " fo:font-weight=\"bold\""
     }
@@ -684,7 +757,7 @@ fn make_style(index: i32, style: &Style) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}/><style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}/>{paragraph}<style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -707,6 +780,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut objects = vec![];
     let mut widths = HashMap::new();
     let mut names = ranges::names(m);
+    let mut row_ids = HashMap::new();
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
@@ -753,6 +827,20 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         use std::collections::BTreeSet;
         let mut rows = BTreeSet::from([1, 2]);
         layout.rows(&mut rows);
+        let mut row_styles = HashMap::new();
+        for row in &sheet.rows {
+            if !row.height.is_finite() || row.height <= 0. {
+                continue;
+            }
+            let id = row_ids.len();
+            let key = (row.height.to_bits(), row.custom_height);
+            let style=row_ids.entry(key).or_insert_with(||{
+                styles+=&format!(r#"<style:style style:name="Row{id}" style:family="table-row"><style:table-row-properties style:row-height="{}pt" style:use-optimal-row-height="{}"/></style:style>"#,row.height,!row.custom_height);
+                id
+            });
+            row_styles.insert(row.r, *style);
+            rows.extend([row.r, row.r + 1]);
+        }
         for &(r, _) in frames.keys() {
             rows.extend([r, r + 1]);
         }
@@ -769,8 +857,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         let mut rows = rows.into_iter().peekable();
         while let Some(r) = rows.next() {
             let Some(&next) = rows.peek() else { break };
+            let row_style = row_styles
+                .get(&r)
+                .map_or_else(String::new, |id| format!(r#" table:style-name="Row{id}""#));
             body += &format!(
-                r#"<table:table-row table:number-rows-repeated="{}">"#,
+                r#"<table:table-row{row_style} table:number-rows-repeated="{}">"#,
                 next - r
             );
             let mut cells = sheet.sheet_data.cells_in_row(r).into_iter().peekable();
@@ -1332,4 +1423,19 @@ fn abbreviated_date_in_column_survives_export() {
             "d-mmm-yy"
         );
     }
+}
+
+#[test]
+fn row_heights_and_fixed_number_alignment() {
+    let styles = r#"<style:style style:name="row" style:family="table-row"><style:table-row-properties style:row-height="0.25in"/></style:style><style:style style:name="cell" style:family="table-cell"><style:table-cell-properties style:text-align-source="fix"/><style:paragraph-properties fo:text-align="start"/><style:text-properties fo:font-family="Calibri" fo:font-size="11pt"/></style:style>"#;
+    let body = r#"<table:table table:name="A"><table:table-row table:style-name="row" table:number-rows-repeated="2"><table:table-cell table:style-name="cell" office:value-type="float" office:value="10"/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    let m = copy.get_model();
+    let st = m.get_style_for_cell(0, 2, 1).unwrap();
+    assert_eq!(st.font.name, "Calibri");
+    assert_eq!(st.font.sz, 11);
+    assert_eq!(st.alignment.unwrap().horizontal, HorizontalAlignment::Left);
+    assert_eq!(m.workbook.worksheets[0].rows[1].height, 18.);
 }
