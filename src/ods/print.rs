@@ -6,6 +6,9 @@ pub(crate) struct Page {
     landscape: bool,
     hide_header: bool,
     hide_footer: bool,
+    bands: [Vec<(&'static str, String)>; 2],
+    header: Option<String>,
+    footer: Option<String>,
 }
 
 #[derive(Default)]
@@ -22,6 +25,38 @@ fn length(raw: &str) -> bool {
                 && n.parse::<f64>().is_ok_and(|f| f <= 10000.)
         })
     })
+}
+// Keep only plain text and live page fields, never raw input markup.
+fn running_text(master: Node, tag: &str) -> Option<String> {
+    let area = master.children().find(|n| n.has_tag_name(tag))?;
+    let mut children = area.children().filter(Node::is_element);
+    let para = children.next()?;
+    if !para.has_tag_name("p") || children.next().is_some() {
+        return None;
+    }
+    let mut result = String::new();
+    for node in para.descendants().skip(1) {
+        if node.is_text() {
+            if node
+                .parent()
+                .is_some_and(|p| p.has_tag_name("span") || p.has_tag_name("p"))
+            {
+                result += &esc(node.text()?);
+            }
+        } else if node.is_element() {
+            match node.tag_name().name() {
+                "span" => (),
+                "sheet-name" => result += "<text:sheet-name/>",
+                "page-number" => result += "<text:page-number/>",
+                "page-count" => result += "<text:page-count/>",
+                _ => return None,
+            }
+        }
+        if result.len() > 4096 {
+            return None;
+        }
+    }
+    Some(result)
 }
 impl Pages {
     pub(super) fn collect(&mut self, doc: &Document) {
@@ -51,6 +86,29 @@ impl Pages {
                     attr(n, "name"),
                     Page {
                         lengths,
+                        bands: ["header-style", "footer-style"].map(|tag| {
+                            let Some(props) =
+                                n.children().find(|c| c.has_tag_name(tag)).and_then(|c| {
+                                    c.children()
+                                        .find(|p| p.has_tag_name("header-footer-properties"))
+                                })
+                            else {
+                                return Vec::new();
+                            };
+                            [
+                                "min-height",
+                                "margin-top",
+                                "margin-bottom",
+                                "margin-left",
+                                "margin-right",
+                            ]
+                            .into_iter()
+                            .filter_map(|key| {
+                                let raw = attr(props, key);
+                                length(raw).then(|| (key, raw.to_owned()))
+                            })
+                            .collect()
+                        }),
                         landscape: attr(prop, "print-orientation") == "landscape",
                         ..Default::default()
                     },
@@ -69,7 +127,11 @@ impl Pages {
                 };
                 page.hide_header = hidden("header");
                 page.hide_footer = hidden("footer");
-                if page.hide_header
+                page.header = running_text(n, "header");
+                page.footer = running_text(n, "footer");
+                if page.header.is_some()
+                    || page.footer.is_some()
+                    || page.hide_header
                     || page.hide_footer
                     || page.landscape
                     || !page.lengths.is_empty()
@@ -109,16 +171,29 @@ impl Output {
         for (key, v) in &page.lengths {
             self.layouts += &format!(r#" fo:{key}="{v}""#);
         }
-        self.layouts += "/></style:page-layout>";
+        self.layouts += "/>";
+        for (tag, sizes) in ["header-style", "footer-style"].iter().zip(&page.bands) {
+            if sizes.is_empty() {
+                continue;
+            }
+            self.layouts += &format!("<style:{tag}><style:header-footer-properties");
+            for (key, v) in sizes {
+                self.layouts += &format!(r#" fo:{key}="{v}""#);
+            }
+            self.layouts += &format!("/></style:{tag}>");
+        }
+        self.layouts += "</style:page-layout>";
         self.masters += &format!(
             r#"<style:master-page style:name="Print{s}" style:page-layout-name="Layout{s}">"#
         );
-        for (tag, hidden, field) in [
-            ("header", page.hide_header, "sheet-name"),
-            ("footer", page.hide_footer, "page-number"),
+        for (tag, hidden, field, value) in [
+            ("header", page.hide_header, "sheet-name", &page.header),
+            ("footer", page.hide_footer, "page-number", &page.footer),
         ] {
             self.masters += &if hidden {
                 format!(r#"<style:{tag} style:display="false"/>"#)
+            } else if let Some(value) = value {
+                format!("<style:{tag}><text:p>{value}</text:p></style:{tag}>")
             } else {
                 format!("<style:{tag}><text:p><text:{field}/></text:p></style:{tag}>")
             };
@@ -151,4 +226,13 @@ fn separate_print_styles() {
     assert_eq!(p.lengths, [("margin-top", "1in".to_owned())]);
     assert!(pages.page(sheets.next().unwrap()).is_none());
     assert!(!length("1in invalid"));
+}
+
+#[test]
+fn localized_footer_keeps_live_page_numbers() {
+    let doc=Document::parse("<master><footer><p><span>Страница &amp; </span><page-number>1</page-number> / <page-count>4</page-count></p></footer></master>").unwrap();
+    assert_eq!(
+        running_text(doc.root_element(), "footer").as_deref(),
+        Some("Страница &amp; <text:page-number/> / <text:page-count/>")
+    );
 }
