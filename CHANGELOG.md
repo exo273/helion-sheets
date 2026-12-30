@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC24
+
+Keep native chart formatting, distinct frame and canvas dimensions, and up to 256 linked series of one type with shared categories in sheet-level ODS charts. The chart import sample now matches all three pages. Identical pages increased to 52 of 65.
+
 ### Helion Suite RC23
 
 Verified all 42 ODS round trips with unchanged page counts and 51 of 65 identical pages. No spreadsheet behavior changes in this suite milestone.
