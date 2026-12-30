@@ -4,6 +4,7 @@ mod conditional;
 pub(crate) mod graphs;
 mod layout;
 mod masks;
+pub(crate) mod notes;
 pub(crate) mod print;
 pub(crate) mod ranges;
 use super::*;
@@ -583,6 +584,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut matrices = Vec::new();
     let mut filtered = Vec::new();
     let mut visible_notes = Vec::new();
+    let note_styles: HashMap<_, _> = doc
+        .descendants()
+        .filter(|n| {
+            n.has_tag_name("style") && matches!(attr(*n, "family"), "graphic" | "paragraph")
+        })
+        .map(|n| (attr(n, "name"), n))
+        .collect();
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
@@ -630,11 +638,17 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     }
                 }
                 layout::cell(&mut model, s, cell, r, c, h, w)?;
-                if cell
+                if let Some(a) = cell
                     .children()
-                    .any(|a| a.has_tag_name("annotation") && attr(a, "display") == "true")
+                    .find(|a| a.has_tag_name("annotation") && attr(*a, "display") == "true")
                 {
-                    visible_notes.push((s, crate::records::Block::from(&area(s, r, c, 1, 1))));
+                    visible_notes.push((
+                        s,
+                        (
+                            crate::records::Block::from(&area(s, r, c, 1, 1)),
+                            notes::Note::read(a, &note_styles),
+                        ),
+                    ));
                 }
                 let validation = attr(cell, "content-validation-name");
                 if !validation.is_empty() {
@@ -1201,13 +1215,14 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             for b in &settings.odf_filtered {
                 rows.extend([b.top, b.bottom + 1]);
             }
-            for b in &settings.odf_visible_notes {
+            for (b, format) in &settings.odf_visible_notes {
                 if let Some(note) = layout.notes.get_mut(&(b.top, b.left)) {
                     *note = note.replacen(
                         "<office:annotation>",
                         r#"<office:annotation office:display="true">"#,
                         1,
                     );
+                    format.write(note, &mut styles, &format!("Note{s}_{}_{}", b.top, b.left));
                 }
             }
             for (b, height) in &settings.odf_heights {
@@ -1919,7 +1934,7 @@ fn filtered_rows_and_visible_comments_after_edit() {
     let body = r#"<table:table table:name="Data" table:print="false">
     <table:table-row><table:table-cell office:value-type="string"><text:p>Label</text:p></table:table-cell></table:table-row>
     <table:table-row table:visibility="filter" table:number-rows-repeated="2"><table:table-cell/></table:table-row>
-    <table:table-row><table:table-cell><office:annotation office:display="true"><text:p>Note</text:p></office:annotation></table:table-cell></table:table-row></table:table>"#;
+    <table:table-row><table:table-cell><office:annotation office:display="true" svg:x="2cm" draw:caption-point-x="-1mm"><text:p>Note</text:p></office:annotation></table:table-cell></table:table-row></table:table>"#;
     let bytes = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
     let mut b = read(&bytes, &|_| Ok(())).unwrap();
     b.set_user_input(0, 1, 1, "Edited").unwrap();
@@ -1927,7 +1942,11 @@ fn filtered_rows_and_visible_comments_after_edit() {
     assert_eq!(copy.hidden, std::collections::BTreeSet::from([2, 3]));
     let settings = copy.settings(0).unwrap();
     assert!(settings.odf_skip_print);
-    assert_eq!(settings.odf_visible_notes[0].top, 4);
+    assert_eq!(settings.odf_visible_notes[0].0.top, 4);
+    assert_eq!(
+        settings.odf_visible_notes,
+        b.settings(0).unwrap().odf_visible_notes
+    );
     copy.settings_mut(0).odf_filtered.clear();
     copy.refilter();
     assert!(copy.hidden.is_empty());

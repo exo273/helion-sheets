@@ -169,7 +169,7 @@ pub struct Settings {
     pub(crate) odf_charts: Vec<crate::ods::graphs::SheetChart>,
     pub(crate) odf_filtered: Vec<Block>,
     pub(crate) odf_extra: BTreeMap<(i32, i32), crate::ods::CellExtra>,
-    pub(crate) odf_visible_notes: Vec<Block>,
+    pub(crate) odf_visible_notes: Vec<(Block, crate::ods::notes::Note)>,
     pub(crate) odf_skip_print: bool,
     pub(crate) odf_heights: Vec<(Block, f64)>,
     pub(crate) odf_page: Option<crate::ods::print::Page>,
@@ -520,7 +520,7 @@ impl Book {
                 .collect();
         }
         d.odf_visible_notes
-            .retain_mut(|b| b.adjust(rows, insert, at, n, limit));
+            .retain_mut(|(b, _)| b.adjust(rows, insert, at, n, limit));
         if rows {
             d.odf_filtered
                 .retain_mut(|b| b.adjust(true, insert, at, n, limit));
