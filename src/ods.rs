@@ -237,14 +237,16 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 let ty = attr(cell, "value-type");
                 let f = attr(cell, "formula");
-                if ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p")) {
-                    c += w;
-                    continue;
-                }
                 let mut style = formats
                     .get(attr(cell, "style-name"))
                     .cloned()
                     .unwrap_or_default();
+                let blank =
+                    ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
+                if blank && style == Style::default() {
+                    c += w;
+                    continue;
+                }
                 match ty {
                     "time" => style.num_fmt = "hh:mm:ss".into(),
                     "date" => {
@@ -271,7 +273,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 } else if ty == "time" {
                     duration(attr(cell, "time-value"))?.to_string()
                 } else if ty == "boolean" {
-                    attr(cell, "boolean-value").to_string()
+                    match attr(cell, "boolean-value") {
+                        "1" | "true" => "true".into(),
+                        "0" | "false" => "false".into(),
+                        _ => return Err("ODS · boolean".into()),
+                    }
                 } else if matches!(ty, "float" | "currency" | "percentage") {
                     attr(cell, "value").to_string()
                 } else if matches!(ty, "" | "string") {
@@ -285,6 +291,10 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 for y in r..r + h {
                     for x in c..c + w {
+                        if blank {
+                            model.set_cell_style(s, y, x, &style)?;
+                            continue;
+                        }
                         if !f.is_empty() {
                             model.update_cell_with_formula(s, y, x, value.clone())?
                         } else if ty == "boolean" {
@@ -532,9 +542,11 @@ fn format_exchange() {
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::write(dir.join("test.ods"), &bytes).unwrap();
-        let external = dir.join("external/test.ods");
-        if external.exists() {
-            check(&std::fs::read(external).unwrap())
+        for name in ["external/test.ods", "external/test.ots"] {
+            let external = dir.join(name);
+            if external.exists() {
+                check(&std::fs::read(external).unwrap())
+            }
         }
     }
     check(&bytes);
@@ -542,4 +554,35 @@ fn format_exchange() {
         formula(r#"=IF(A1,"A1,B2",0)"#, true).unwrap(),
         r#"of:=IF([.A1];"A1,B2";0)"#
     );
+}
+
+#[test]
+fn styled_blanks_and_boolean_literals() {
+    let styles = r##"<style:style style:name="accent" style:family="table-cell"><style:table-cell-properties fo:background-color="#123456"/></style:style>"##;
+    let body = r#"<table:table table:name="Datos"><table:table-row>
+      <table:table-cell table:style-name="accent" table:number-columns-repeated="2"/>
+      <table:table-cell office:value-type="boolean" office:boolean-value="1"/>
+      <table:table-cell office:value-type="boolean" office:boolean-value="0"/>
+    </table:table-row></table:table>"#;
+    let bytes = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let book = read(&bytes, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&book).unwrap(), &|_| Ok(())).unwrap();
+    for b in [&book, &copy] {
+        let m = b.get_model();
+        for c in [1, 2] {
+            assert!(matches!(
+                m.get_cell_value_by_index(0, 1, c).unwrap(),
+                CellValue::None
+            ));
+            assert_eq!(
+                m.get_style_for_cell(0, 1, c).unwrap().fill.color,
+                Color::from_rgb("#123456").unwrap()
+            );
+        }
+        for (c, expected) in [(3, true), (4, false)] {
+            assert!(
+                matches!(m.get_cell_value_by_index(0,1,c).unwrap(), CellValue::Boolean(v) if v==expected)
+            );
+        }
+    }
 }
