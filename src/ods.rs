@@ -1,4 +1,5 @@
 mod checks;
+mod graphs;
 pub(crate) mod ranges;
 use super::*;
 use crate::odf::*;
@@ -365,6 +366,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             model.add_sheet(name)?
         }
     }
+    let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
@@ -389,6 +391,19 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 let w = repeats(cell, "number-columns-repeated", COLS)?;
                 if c + w - 1 > COLS {
                     return Err("ODS · columns".into());
+                }
+                for obj in cell
+                    .children()
+                    .filter(|n| n.has_tag_name("frame"))
+                    .flat_map(|n| n.children())
+                    .filter(|n| n.has_tag_name("object"))
+                {
+                    let path = attr(obj, "href")
+                        .trim_start_matches("./")
+                        .trim_end_matches('/');
+                    if !path.is_empty() && !path.contains('/') && graphs.len() < 256 {
+                        graphs.push((s, (r, c), format!("{path}/content.xml")));
+                    }
                 }
                 let validation = attr(cell, "content-validation-name");
                 if !validation.is_empty() {
@@ -511,6 +526,19 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     book.compatibility.extend(risks(&doc));
     checks::apply(&mut book, &doc, spans)?;
     crate::pivot::odf::load(&mut book, &doc);
+    let mut graph_budget = 64 * 1024 * 1024usize;
+    for (s, anchor, path) in graphs {
+        if let Ok(bytes) = part(&mut zip, &path) {
+            graph_budget = graph_budget
+                .checked_sub(bytes.len())
+                .ok_or("ODS · charts")?;
+            if let Ok(xml) = std::str::from_utf8(&bytes)
+                && let Some(g) = graphs::read_chart(&book, s, anchor, xml)
+            {
+                book.settings_mut(s).charts.push(g);
+            }
+        }
+    }
     book.refilter();
     book.loaded();
     Ok(book)
@@ -593,6 +621,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         r#"<number:date-style style:name="DateTimeUs">{date}<number:text> </number:text>{precise}</number:date-style><number:time-style style:name="TimeUs">{precise}</number:time-style><number:time-style style:name="Elapsed" number:truncate-on-overflow="false">{time}</number:time-style><number:time-style style:name="ElapsedUs" number:truncate-on-overflow="false">{precise}</number:time-style>"#
     );
     let mut used = std::collections::HashSet::new();
+    let mut objects = vec![];
     let mut widths = HashMap::new();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
@@ -602,9 +631,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             .settings(s)
             .map(|v| v.rules.as_slice())
             .unwrap_or_default();
+        let frames = graphs::frames(book, s, &mut objects)?;
         let columns = sheet
             .dimension()
             .max_column
+            .max(frames.keys().map(|p| p.1).max().unwrap_or(1))
             .max(1)
             .max(rules.iter().map(|(b, _)| b.right).max().unwrap_or(1));
         let mut first = 1;
@@ -629,6 +660,9 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         // Split empty spans only at metadata boundaries, even for whole columns.
         use std::collections::BTreeSet;
         let mut rows = BTreeSet::from([1, 2]);
+        for &(r, _) in frames.keys() {
+            rows.extend([r, r + 1]);
+        }
         for r in sheet.sheet_data.rows() {
             rows.extend([r, r + 1]);
         }
@@ -644,6 +678,9 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             );
             let mut cells = sheet.sheet_data.cells_in_row(r).into_iter().peekable();
             let mut cuts = BTreeSet::from([1, 2]);
+            for (&(_, c), _) in frames.range((r, 1)..=(r, COLS)) {
+                cuts.extend([c, c + 1]);
+            }
             for (c, _) in sheet.sheet_data.cells_in_row(r) {
                 cuts.extend([c, c + 1]);
             }
@@ -659,7 +696,12 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 if let Some(i) = rules.iter().position(|(b, _)| b.contains(r, c)) {
                     attrs = format!(r#" table:content-validation-name="v{s}_{i}""#);
                 }
+                let frame = frames.get(&(r, c)).map(String::as_str).unwrap_or("");
                 let Some((_, cell)) = cells.next_if(|(x, _)| *x == c) else {
+                    if !frame.is_empty() {
+                        body += &format!("<table:table-cell{attrs}>{frame}</table:table-cell>");
+                        continue;
+                    }
                     body += &format!(
                         r#"<table:table-cell{attrs} table:number-columns-repeated="{}"/>"#,
                         end - c
@@ -690,7 +732,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 let value = m.get_cell_value_by_index(s, r, c)?;
                 let display = match value {
                     CellValue::None => {
-                        body += "/>";
+                        body += &format!(">{frame}</table:table-cell>");
                         continue;
                     }
                     CellValue::Number(v) => {
@@ -722,7 +764,10 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                         v
                     }
                 };
-                body += &format!("><text:p>{}</text:p></table:table-cell>", text(&display));
+                body += &format!(
+                    ">{frame}<text:p>{}</text:p></table:table-cell>",
+                    text(&display)
+                );
             }
             body += "</table:table-row>"
         }
@@ -733,7 +778,10 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         "spreadsheet",
         content("spreadsheet", &styles, &body),
         "",
-        &[],
+        &objects
+            .iter()
+            .map(|(name, xml)| (name.clone(), xml.as_bytes()))
+            .collect::<Vec<_>>(),
     )
 }
 fn value_display(book: &Book, s: u32, r: i32, c: i32) -> String {
