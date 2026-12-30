@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC18
+
+ODS import now recalculates fixed arrays, including SORT and UNIQUE, and handles implicit intersection for standalone scalar ranges. Supported formats include abbreviated months, fractions, percentages and scientific notation. Direct unstyled references can inherit number formats. Positive literal FLOOR and CEILING calls with a redundant mode now work.
+
 ### Helion Suite RC17
 
 ODS exchange retains visible comments, sheets excluded from printing and single-series sheet charts with local range references. Filter results are saved as collapsed rows without their criteria. Sheet-level charts are preserved for exchange, with visual editing still pending.
