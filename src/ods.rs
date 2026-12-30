@@ -261,12 +261,6 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     _ => (),
                 }
                 let value = if !f.is_empty() {
-                    if h > 1 || w > 1 {
-                        return Err(format!(
-                            "OpenFormula · {} × {f}",
-                            i64::from(h) * i64::from(w)
-                        ));
-                    }
                     formula(f, false)?
                 } else if ty == "date" {
                     date(attr(cell, "date-value"))?.to_string()
@@ -296,7 +290,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             continue;
                         }
                         if !f.is_empty() {
-                            model.update_cell_with_formula(s, y, x, value.clone())?
+                            // Resolve relative references from the first instance, preserving $ anchors.
+                            let expression = if (y, x) == (r, c) {
+                                value.clone()
+                            } else {
+                                model.extend_to(s, r, c, y, x)?
+                            };
+                            model.update_cell_with_formula(s, y, x, expression)?
                         } else if ty == "boolean" {
                             model.update_cell_with_bool(
                                 s,
@@ -583,6 +583,29 @@ fn styled_blanks_and_boolean_literals() {
             assert!(
                 matches!(m.get_cell_value_by_index(0,1,c).unwrap(), CellValue::Boolean(v) if v==expected)
             );
+        }
+    }
+}
+
+#[test]
+fn repeated_relative_and_fixed_references() {
+    let body = r#"<table:table table:name="Data">
+    <table:table-row><table:table-cell office:value-type="float" office:value="2"/><table:table-cell office:value-type="float" office:value="3"/><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
+    <table:table-row table:number-rows-repeated="2"><table:table-cell office:value-type="float" office:value="10"/><table:table-cell table:number-columns-repeated="2" table:formula="of:=[.$A2]+[.B$1]+[.$A$1]+[.B1]" office:value-type="float" office:value="0"/></table:table-row>
+    </table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(
+            std::path::Path::new(&dir).join("expanded.ods"),
+            encode(&b).unwrap(),
+        )
+        .unwrap();
+    }
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        for (r, c, n) in [(2, 2, "18"), (2, 3, "22"), (3, 2, "33"), (3, 3, "39")] {
+            assert_eq!(value(book, 0, r, c), n);
         }
     }
 }
