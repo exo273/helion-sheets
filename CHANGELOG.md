@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC26
+
+Resolve the default cell font alias and retain the family, pitch, generic family and point size in ODS styles. Both pages of the merged number format sample now match, bringing the total to 54 of 65.
+
 ### Helion Suite RC25
 
 Preserve mixed bar, line and area series with shared categories and secondary Y axes in sheet level ODS charts. Verify range updates after row insertion.
