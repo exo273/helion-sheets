@@ -1,4 +1,5 @@
 mod checks;
+mod conditional;
 mod graphs;
 pub(crate) mod ranges;
 use super::*;
@@ -270,6 +271,10 @@ fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, St
                 }
             }
         }
+        let display = attr(nodes[name], "display-name");
+        if !display.is_empty() {
+            styles.insert(display.into(), style.clone());
+        }
         styles.insert(name.into(), style);
     }
     styles
@@ -539,6 +544,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             }
         }
     }
+    for (s, table) in sheets.iter().enumerate() {
+        conditional::load(&mut book, s as u32, *table, &formats)?;
+    }
     book.refilter();
     book.loaded();
     Ok(book)
@@ -621,6 +629,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         r#"<number:date-style style:name="DateTimeUs">{date}<number:text> </number:text>{precise}</number:date-style><number:time-style style:name="TimeUs">{precise}</number:time-style><number:time-style style:name="Elapsed" number:truncate-on-overflow="false">{time}</number:time-style><number:time-style style:name="ElapsedUs" number:truncate-on-overflow="false">{precise}</number:time-style>"#
     );
     let mut used = std::collections::HashSet::new();
+    let mut defs = String::new();
     let mut objects = vec![];
     let mut widths = HashMap::new();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
@@ -771,13 +780,14 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             }
             body += "</table:table-row>"
         }
+        body += &conditional::write(book, s, &mut defs)?;
         body += "</table:table>";
     }
     body += &crate::pivot::odf::write(book);
     package(
         "spreadsheet",
         content("spreadsheet", &styles, &body),
-        "",
+        &conditional::styles(defs),
         &objects
             .iter()
             .map(|(name, xml)| (name.clone(), xml.as_bytes()))
