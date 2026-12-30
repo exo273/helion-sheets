@@ -36,8 +36,11 @@ fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
         .and_then(|v| v.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(ext.as_str(), "xlsx" | "xlsm" | "ods" | "csv" | "tsv") {
-        return Err("Elige un archivo XLSX, XLSM, ODS, CSV o TSV.".into());
+    if !matches!(
+        ext.as_str(),
+        "xlsx" | "xlsm" | "ods" | "ots" | "csv" | "tsv"
+    ) {
+        return Err("Elige un archivo XLSX, XLSM, ODS, OTS, CSV o TSV.".into());
     }
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -50,7 +53,7 @@ fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
         }
         bytes.extend_from_slice(&chunk[..n]);
     }
-    if ext == "ods" {
+    if matches!(ext.as_str(), "ods" | "ots") {
         ods::read(&bytes, stage)
     } else if ext == "xlsx" || ext == "xlsm" {
         read_xlsx(&bytes, stage)
@@ -135,7 +138,9 @@ pub fn start(
                     Some(d) => d.source(),
                     None => {
                         helion_core::home::remember("Helion Sheets", &path);
-                        Some(path)
+                        save_format::extension(&path, &["ots"])
+                            .is_none()
+                            .then_some(path)
                     }
                 };
                 let u = build(&app, m, source);
@@ -257,7 +262,7 @@ impl Ui {
         glib::spawn_future_local(async move {
             let f = gtk::FileFilter::new();
             f.set_name(Some("Excel · OpenDocument · CSV · TSV"));
-            for ext in ["xlsx", "xlsm", "ods", "csv", "tsv"] {
+            for ext in ["xlsx", "xlsm", "ods", "ots", "csv", "tsv"] {
                 f.add_suffix(ext)
             }
             let d = gtk::FileDialog::builder()

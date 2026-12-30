@@ -78,8 +78,9 @@ pub fn part(z: &mut Archive, name: &str) -> Result<Vec<u8>> {
 }
 pub fn unpack<'a>(bytes: &'a [u8], kind: &str) -> Result<(Archive<'a>, String)> {
     let mut z = ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
-    if part(&mut z, "mimetype")? != format!("application/vnd.oasis.opendocument.{kind}").as_bytes()
-    {
+    let mime = part(&mut z, "mimetype")?;
+    let base = format!("application/vnd.oasis.opendocument.{kind}");
+    if mime != base.as_bytes() && mime != format!("{base}-template").as_bytes() {
         return Err("OpenDocument · mimetype".into());
     }
     let xml = String::from_utf8(part(&mut z, "content.xml")?).map_err(err)?;
