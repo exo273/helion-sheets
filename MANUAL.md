@@ -280,3 +280,7 @@ Consulta la [hoja de ruta](ROADMAP.md).
 ## Recursos del proyecto
 
 [Logo](helion-sheets.svg) · [Icono tipo sticker](helion-sheets-sticker.svg) · [Convenciones de commits](CONTRIBUTING.md)
+
+## Plantillas de OpenDocument
+
+En **Archivo → Abrir**, selecciona una plantilla **.ots** para empezar una copia nueva. Al guardar, elige un nombre y selecciona **ODS** para seguir trabajando en OpenDocument. La plantilla original se conserva. Comprueba los resultados de las fórmulas y conserva una copia XLSX si usas tablas dinámicas o gráficos.
