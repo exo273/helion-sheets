@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC10
+
+ODS exchange retains merged ranges, plain cell notes with authors, explicit column widths and simple sheet or workbook range names. Tests verify recalculation after changing a named input. Relative names, named expressions, repeated annotations and complex note formatting remain limited.
+
 ### Helion Suite RC7
 
 Sheets reads and writes ODS validation lists, cell ranges and numeric bounds. Large blank validated ranges use repeated rows and cells. Decimal thresholds now follow the calculation locale.
