@@ -46,6 +46,19 @@ fn formula(s: &str, export: bool) -> Res<String> {
         format!("{prefix}{}(", name.as_str().to_ascii_uppercase())
     });
     let s = mapped.as_ref();
+    // The third argument only affects negatives. The conventional Excel
+    // functions take two arguments. Simplify only known non-negative literals.
+    if !export {
+        static ROUND: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)^(FLOOR|CEILING)\(([0-9]+(?:\.[0-9]+)?);([0-9]+(?:\.[0-9]+)?);[01]\)$")
+                .unwrap()
+        });
+        if let Some(c) = ROUND.captures(s)
+            && c[3].parse::<f64>().is_ok_and(|v| v > 0.)
+        {
+            return Ok(format!("={}({},{})", &c[1], &c[2], &c[3]));
+        }
+    }
     let mut array = false;
     let mut start = 0;
     for m in (if export { &EXCEL } else { &ODF }).find_iter(s) {
@@ -1209,8 +1222,27 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                         v.to_string()
                     }
                     CellValue::String(v) => {
+                        use ironcalc::base::types::{Cell, FormulaValue, SpillValue};
                         body += " office:value-type=\"string\"";
-                        v
+                        // Never translate a literal that merely looks like an error.
+                        match &*cell {
+                            Cell::CellFormula {
+                                v: FormulaValue::Error { ei, .. },
+                                ..
+                            }
+                            | Cell::ArrayFormula {
+                                v: FormulaValue::Error { ei, .. },
+                                ..
+                            }
+                            | Cell::SpillCell {
+                                v: SpillValue::Error(ei),
+                                ..
+                            } => {
+                                body += r#" office:string-value="""#;
+                                ei.to_string()
+                            }
+                            _ => v,
+                        }
                     }
                 };
                 body += &format!(">{frame}<text:p>{}</text:p></table:{tag}>", text(&display));
@@ -1744,4 +1776,16 @@ fn ods_fixed_arrays_recalculate_after_edit() {
     let bad = body.replace("rows-spanned=\"2\"", "rows-spanned=\"1048577\"");
     let bytes = package("spreadsheet", content("spreadsheet", "", &bad), "", &[]).unwrap();
     assert!(read(&bytes, &|_| Ok(())).is_err());
+}
+
+#[test]
+fn positive_rounding_mode_does_not_change_negative_calls() {
+    assert_eq!(
+        formula("of:=FLOOR(20.2345;2;1)", false).unwrap(),
+        "=FLOOR(20.2345,2)"
+    );
+    assert_eq!(
+        formula("of:=CEILING(-12;2;1)", false).unwrap(),
+        "=CEILING(-12,2,1)"
+    );
 }
