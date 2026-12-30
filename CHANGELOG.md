@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Helion Suite RC6
+
+Sheets now converts literal OpenFormula arrays in both directions, normalizes explicit date-time offsets to UTC and writes fractional seconds up to microsecond precision. Elapsed times can be negative or longer than a day. ODS currency cells with explicit three-letter codes retain numeric values, codes and a corresponding display format. A bare dollar sign does not identify a currency.
+
+Validation covers five ODS exports and reopens the array, time and money samples after a LibreOffice Calc save. Display masks are normalized. Time zones are not stored separately. The spreadsheet engine still uses floating-point numbers. Literal arrays do not establish full compatibility with multi-cell array formulas.
+
 ### Helion Suite RC5
 
 ODS exports declare column widths before rows, including on empty sheets. Compatibility notices identify features at risk, including currency, merged cells and named ranges. Saving over a hard link to the imported original is blocked.
