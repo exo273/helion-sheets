@@ -271,12 +271,40 @@ fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, St
     }
     styles
 }
+// A bare dollar sign does not identify a currency. Only carry explicit codes.
+fn currency_code(code: &str) -> Option<&str> {
+    (code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())).then_some(code)
+}
+fn currency_mask(code: &str) -> String {
+    let decimals = match code {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+        | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => "",
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => ".000",
+        "CLF" | "UYW" => ".0000",
+        _ => ".00",
+    };
+    format!(r#""{code}" #,##0{decimals}"#)
+}
+fn money(style: &Style) -> Option<(&str, usize)> {
+    let (code, tail) = style.num_fmt.strip_prefix('"')?.split_once(r#"" #,##0"#)?;
+    let digits = if tail.is_empty() {
+        ""
+    } else {
+        tail.strip_prefix('.')?
+    };
+    if digits.len() > 15 || !digits.bytes().all(|v| v == b'0') {
+        return None;
+    }
+    Some((currency_code(code)?, digits.len()))
+}
 fn risks(doc: &Document) -> Vec<&'static str> {
     let mut found = std::collections::BTreeSet::new();
     for node in doc.descendants().filter(Node::is_element) {
         match node.tag_name().name() {
             "table-cell" => {
-                if !attr(node, "currency").is_empty() {
+                if attr(node, "value-type") == "currency"
+                    && currency_code(attr(node, "currency")).is_none()
+                {
                     found.insert("Moneda");
                 }
                 if ["number-columns-spanned", "number-rows-spanned"]
@@ -301,7 +329,7 @@ fn risks(doc: &Document) -> Vec<&'static str> {
 #[test]
 fn warn_about_ods_losses_once_per_feature() {
     let doc = Document::parse(r#"<doc><table-cell currency="EUR" number-columns-spanned="2"/><covered-table-cell/><named-range/><annotation/></doc>"#).unwrap();
-    assert_eq!(risks(&doc).len(), 4);
+    assert_eq!(risks(&doc).len(), 3);
     assert!(risks(&Document::parse("<doc><table-cell/></doc>").unwrap()).is_empty());
 }
 pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
@@ -392,6 +420,11 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             "yyyy-mm-dd"
                         }
                         .into()
+                    }
+                    "currency" => {
+                        if let Some(code) = currency_code(attr(cell, "currency")) {
+                            style.num_fmt = currency_mask(code);
+                        }
                     }
                     "percentage" => style.num_fmt = "0.00%".into(),
                     _ => (),
@@ -514,13 +547,19 @@ fn make_style(index: i32, style: &Style) -> String {
         }
         _ => kind,
     };
-    let data = if kind.is_empty() {
+    let mut number_style = String::new();
+    let data = if let Some((code, places)) = money(style) {
+        number_style = format!(
+            r#"<number:currency-style style:name="Money{index}"><number:currency-symbol>{code}</number:currency-symbol><number:text> </number:text><number:number number:decimal-places="{places}" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>"#
+        );
+        format!(r#" style:data-style-name="Money{index}""#)
+    } else if kind.is_empty() {
         String::new()
     } else {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}/><style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}/><style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -612,7 +651,12 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     }
                     CellValue::Number(v) => {
                         let kind = numeric_style(&style);
-                        if kind == "Time" || (matches!(kind, "Date" | "DateTime") && v >= 1.) {
+                        if let Some((code, _)) = money(&style) {
+                            body += &format!(
+                                r#" office:value-type="currency" office:currency="{code}" office:value="{v}""#
+                            );
+                        } else if kind == "Time" || (matches!(kind, "Date" | "DateTime") && v >= 1.)
+                        {
                             body += &temporal_value(kind, v)?;
                         } else {
                             let ty = if kind == "Percent" {
@@ -896,11 +940,53 @@ fn temporal_roundtrip() {
     }
     let copy = read(&bytes, &|_| Ok(())).unwrap();
     for book in [&b, &copy] {
+        assert_eq!(value(book, 0, 1, 1), "2026-05-01 08:30:00");
         assert_eq!(value(book, 0, 1, 2), "01:02:03,750000");
         assert_eq!(value(book, 0, 1, 3), "2024-02-29 22:30:01,125000");
         assert_eq!(value(book, 0, 1, 4), "-26:03:04,125000");
     }
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         std::fs::write(std::path::Path::new(&dir).join("temporal.ods"), bytes).unwrap();
+    }
+}
+
+#[test]
+fn monetary_values_stay_numeric() {
+    let body = r#"<table:table table:name="Data"><table:table-column table:number-columns-repeated="5"/><table:table-row>
+    <table:table-cell office:value-type="currency" office:currency="EUR" office:value="125.67"/>
+    <table:table-cell office:value-type="currency" office:currency="CLP" office:value="8750"/>
+    <table:table-cell office:value-type="currency" office:currency="KWD" office:value="-0.123"/>
+    <table:table-cell office:value-type="currency" office:currency="EUR" office:value="0" table:formula="of:=[.A1]*2"/>
+    <table:table-cell office:value-type="float" office:value="0.123456789012345"/>
+    </table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let bytes = encode(&b).unwrap();
+    let (_, xml) = unpack(&bytes, "spreadsheet").unwrap();
+    assert_eq!(xml.matches("office:currency=").count(), 4);
+    assert_eq!(xml.matches("office:currency=\"EUR\"").count(), 2);
+    let copy = read(&bytes, &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        for (c, n) in [
+            (1, 125.67),
+            (2, 8750.),
+            (3, -0.123),
+            (4, 251.34),
+            (5, 0.123456789012345),
+        ] {
+            assert!(
+                matches!(book.get_model().get_cell_value_by_index(0,1,c).unwrap(),CellValue::Number(v) if v==n)
+            );
+        }
+        for (c, code) in [(1, "EUR"), (2, "CLP"), (3, "KWD"), (4, "EUR")] {
+            assert!(
+                value(book, 0, 1, c).contains(code),
+                "{}",
+                value(book, 0, 1, c)
+            );
+        }
+    }
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(std::path::Path::new(&dir).join("money.ods"), bytes).unwrap();
     }
 }
