@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC12
+
+ODS exchange retains per-sheet print margins, page dimensions, orientation and explicitly hidden headers and footers. Custom header and footer contents are not reproduced. Font and row metrics can differ in Calc.
+
 ### Helion Suite RC11
 
 ODS import resolves cell, row and column formatting in that order, including repeated cells across different column defaults. Short dates such as 1-Feb-11 keep their abbreviated display. Unstyled columns use a Calc-compatible width.
