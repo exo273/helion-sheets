@@ -401,9 +401,31 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         r#"<number:date-style style:name="Date">{date}</number:date-style><number:date-style style:name="DateTime">{date}<number:text> </number:text>{time}</number:date-style><number:time-style style:name="Time">{time}</number:time-style><number:percentage-style style:name="Percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#
     );
     let mut used = std::collections::HashSet::new();
+    let mut widths = HashMap::new();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
         body += &format!("<table:table table:name=\"{}\">", esc(&sheet.name));
+        // ODF requires column declarations before rows, even on a blank sheet.
+        let columns = sheet.dimension().max_column.max(1);
+        let mut first = 1;
+        while first <= columns {
+            let width = sheet.get_column_width(first)?;
+            let mut end = first + 1;
+            while end <= columns && sheet.get_column_width(end)? == width {
+                end += 1;
+            }
+            let points = format!("{:.3}", width * 0.75);
+            let id = widths.len();
+            let style = widths.entry(points.clone()).or_insert_with(|| {
+                styles += &format!(r#"<style:style style:name="Col{id}" style:family="table-column"><style:table-column-properties style:column-width="{points}pt"/></style:style>"#);
+                id
+            });
+            body += &format!(
+                r#"<table:table-column table:style-name="Col{style}" table:number-columns-repeated="{}"/>"#,
+                end - first
+            );
+            first = end;
+        }
         let mut last = 0;
         for r in sheet.sheet_data.rows() {
             if r > last + 1 {
@@ -653,4 +675,24 @@ fn inherited_cell_colors_and_overrides() {
         assert_eq!(style.font.color, Color::from_rgb("#abcdef").unwrap());
         assert!(style.font.i && !style.font.b);
     }
+}
+
+#[test]
+fn columns_before_rows_even_when_empty() {
+    let mut m = Model::new_empty("Libro", "en", "UTC", "en").unwrap();
+    m.add_sheet("Empty").unwrap();
+    m.update_cell_with_number(0, 1, 7, 2.).unwrap();
+    let bytes = encode(&Book::new(UserModel::from_model(m))).unwrap();
+    let (_, xml) = unpack(&bytes, "spreadsheet").unwrap();
+    let doc = Document::parse(&xml).unwrap();
+    let counts = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("table"))
+        .map(|t| {
+            let first = t.children().find(|n| n.is_element()).unwrap();
+            assert!(first.has_tag_name("table-column"));
+            attr(first, "number-columns-repeated").to_string()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(counts, ["7", "1"]);
 }
