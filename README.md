@@ -1,43 +1,37 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>Hoja de cálculo nativa para Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
-  <p><strong>Español</strong> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
-  <p><a href="#start">Instalación</a> · <a href="#excel">Compatibilidad con Excel</a> · <a href="#bench">Rendimiento</a> · <a href="MANUAL.md">Manual (ES)</a></p>
+  <p><strong>A native spreadsheet for Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><a href="README.es.md">Español</a> · <strong>English</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+  <p><a href="#start">Installation</a> · <a href="#excel">Excel compatibility</a> · <a href="#bench">Performance</a> · <a href="MANUAL.md">User guide (ES)</a></p>
 </div>
 
-**[Descargar · 1.0.0-rc.23.3](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.23.3)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Download · 1.0.0-rc.23.3](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.23.3)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
-Versión candidata. Trabaja con copias de tus archivos.
+Release candidate. Work on copies of your files.
 
-Trabaja con libros de Excel en Linux, revisa cómo se calcula cada importe y convierte los datos en gráficos e informes. Helion Sheets usa [IronCalc](https://github.com/ironcalc/IronCalc) para las fórmulas y comparte la cinta compacta de Helion Docs y Slides.
+Open Excel workbooks on Linux, trace calculations and turn data into charts and reports. Helion Sheets uses [IronCalc](https://github.com/ironcalc/IronCalc) and shares a compact ribbon with Docs and Slides.
 
-![Helion Sheets — Funciones](editor.png)
+![Helion Sheets — Features](editor.png)
 
-## Inicio y preferencias
+## Features
 
-Crea un libro vacío o abre un presupuesto, un registro de pedidos o un panel de ventas con datos de ejemplo. En Inicio, **Ctrl+N** crea un archivo en blanco y **Ctrl+O** abre el selector de archivos. También puedes volver a los documentos recientes. Al abrir un archivo desde el escritorio entras directamente al editor.
+- **Edit.** Press F2 to edit a cell. Fill ranges, format and merge cells, inspect errors and links, and search for functions in English or Spanish. Set separators per workbook. Alt+↓ opens a filter or a validation list.
+- **Analyze.** Group dates and times, add calculated fields and connect PivotTables with shared slicers and floating timelines. Link charts to reports and expand source ranges as you append rows.
+- **Files.** Open XLSX, XLSM, CSV and TSV in the background. Save an XLSX copy, export CSV values or preview a print area as PDF. Alt+F8 inspects VBA and VBScript without running them. XLSX copies omit macros.
+- **Helion Core.** Sync saved workbooks with Nextcloud and use agents through chat or MCP. Review the data before granting access. Shared text can include filtered rows.
 
-Pulsa el logotipo de Helion para volver a **Inicio → Configuración** sin cerrar el trabajo actual. Docs, Slides y Sheets comparten la opción de mostrar Inicio, el destino predeterminado de Nextcloud y los ajustes de impresora, escala de grises y doble cara. En **Nextcloud**, guarda la carpeta predeterminada o URL WebDAV y vincula cada archivo con **Sincronizar ahora**. En **MCP**, elige qué ventanas pueden compartir texto y recibir propuestas. La barra lateral queda dedicada al chat y a la revisión de propuestas.
+**Sample workbooks** · [Ventas.xlsx](Ventas.xlsx) · [Pedidos.xlsx](Pedidos.xlsx) · [Resumen.xlsx](Resumen.xlsx) · [Presupuesto.xlsx](Presupuesto.xlsx)
 
-## Funciones
+In **Ventas.xlsx**, change D3 from 6 to 10. F3 goes from 450 to 750 and both charts update. Press Ctrl+Z to undo.
 
-- **Edición.** Edita en la celda con F2, rellena rangos y busca funciones en español e inglés. Aplica formatos, combina celdas y revisa errores, enlaces y separadores por libro. Pulsa Alt+↓ para filtrar o elegir un valor de una lista.
-- **Análisis.** Agrupa fechas y horas, crea campos calculados y conecta varias tablas dinámicas con segmentaciones y escalas de tiempo flotantes. Los gráficos vinculados y los orígenes ampliables acompañan al informe.
-- **Archivos.** Abre XLSX, XLSM, CSV y TSV en segundo plano. Guarda una copia XLSX, exporta valores a CSV o ajusta el área de impresión para PDF. Alt+F8 permite inspeccionar VBA y VBScript sin ejecutarlos. Las copias XLSX pierden las macros.
-- **Helion Core.** Sincroniza el libro guardado con Nextcloud y conecta tus agentes por chat o MCP. Revisa los datos antes de autorizar el acceso. Las filas filtradas también pueden compartirse.
-
-**Libros de ejemplo** · [Ventas.xlsx](Ventas.xlsx) · [Pedidos.xlsx](Pedidos.xlsx) · [Resumen.xlsx](Resumen.xlsx) · [Presupuesto.xlsx](Presupuesto.xlsx)
-
-En **Ventas.xlsx**, cambia D3 de 6 a 10. F3 pasa de 450 a 750 y ambos gráficos se actualizan. Pulsa Ctrl+Z para deshacer.
-
-**Explorar la guía en español** · [Atajos de teclado](MANUAL.md#teclado) · [Recuperación automática](MANUAL.md#apertura-y-recuperación) · [Impresión y PDF](MANUAL.md#impresión-y-pdf) · [Agentes y Nextcloud](MANUAL.md#helion-core)
+**Explore the Spanish guide** · [Keyboard shortcuts](MANUAL.md#teclado) · [Automatic recovery](MANUAL.md#apertura-y-recuperación) · [Printing and PDF](MANUAL.md#impresión-y-pdf) · [Agents and Nextcloud](MANUAL.md#helion-core)
 
 <details>
-<summary>Ver tablas dinámicas, gráficos, impresión y macros</summary>
+<summary>View PivotTables, charts, printing and macros</summary>
 
-![**Análisis](dinamica.png)
-![Libros de ejemplo — Ventas](grafico.png)
+![**Analyze](dinamica.png)
+![Sample workbooks — Ventas](grafico.png)
 ![PDF](impresion.png)
 ![VBA](macros.png)
 
@@ -45,37 +39,37 @@ En **Ventas.xlsx**, cambia D3 de 6 a 10. F3 pasa de 450 a 750 y ambos gráficos 
 
 <a name="excel"></a>
 
-## Compatibilidad con Excel
+## Excel compatibility
 
-| Prueba | Resultado |
+| Test | Result |
 | --- | ---: |
-| Funciones con casos locales | 509 / 524 (97,14 %) |
-| Fórmulas coincidentes · región automática, 15 libros | 25 319 / 25 319 |
-| Coma decimal forzada · 14 libros públicos | 8 659 / 8 670 |
-| 33 pronósticos ETS · diferencia porcentual absoluta media / máxima | 0,6925 % / 3,3458 % |
+| Functions with local test cases | 509 / 524 (97.14 %) |
+| Matching formulas · automatic locale, 15 workbooks | 25 319 / 25 319 |
+| Forced decimal comma · 14 public workbooks | 8 659 / 8 670 |
+| 33 ETS forecasts · mean absolute percentage difference / maximum | 0.6925 % / 3.3458 % |
 
-Las fórmulas se compararon con valores guardados al abrir y tras guardar y reabrir. El 97,14 % mide la cobertura del catálogo. La compatibilidad de formatos y resultados se comprueba por separado. Quince funciones requieren proveedores adicionales. Los pronósticos ETS son aproximados. En Excel para la Web, el ejemplo de fechas mixtas conservó los siete subtotales y el total de 4.520 tras reabrir.
+Results were compared with cached values on opening and after saving and reopening. Catalog coverage does not measure overall parity. Fifteen functions require additional providers. ETS is approximate. Excel for the web retained all seven subtotals and the 4,520 total after reopening the mixed-date sample.
 
 [Excel · ETS · VBA (ES)](COMPATIBILITY.md) · [524 (EN / ES)](COMPATIBILITY.md#índice-de-funciones-del-motor)
 
 <a name="bench"></a>
 
-## Rendimiento
+## Performance
 
-100.004 celdas con 25.000 multiplicaciones. Diez ejecuciones locales tras una de calentamiento, sin interfaz ni acceso a disco en los tramos medidos. No se cronometró Excel. Pulsa F9 para medir tu propio libro.
+100,004 cells with 25,000 multiplications. Ten local runs after one warm-up, excluding UI and disk I/O. Excel was not timed. Press F9 to time your own workbook.
 
-| Operación | Mediana (ms) | Min – Max (ms) |
+| Operation | Median (ms) | Min – Max (ms) |
 | --- | ---: | ---: |
-| Importar CSV y calcular | **346,71** | 339,30 – 359,61 |
-| Recalcular sin cambios | **10,90** | 10,85 – 11,34 |
-| Capturar en memoria | **12,94** | 12,29 – 14,67 |
-| Reabrir XLSX en memoria | **884,25** | 867,35 – 901,81 |
+| Import CSV and calculate | **346.71** | 339.30 – 359.61 |
+| Recalculate unchanged data | **10.90** | 10.85 – 11.34 |
+| Take an in-memory snapshot | **12.94** | 12.29 – 14.67 |
+| Reopen XLSX in memory | **884.25** | 867.35 – 901.81 |
 
-[RC23.2 · CSV · 10 mediciones](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
+[RC23.2 · CSV · 10 runs](benchmarks/rc23.2.csv) · [files::tests::large_import](src/files.rs) · [Rust 1.101.0 · x86_64 · Xeon E5-2650 v2](BENCHMARKS.md)
 
 <a name="start"></a>
 
-## Instalación
+## Installation
 
 Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Pango · Cairo · libsoup 3 · [Helion Core](vendor/helion-core/)
 
@@ -88,15 +82,15 @@ cargo build --release --locked
 ./target/release/helion-sheets --install
 ```
 
-**Vista → Idioma** ofrece 14 idiomas. Cierra todas las ventanas y vuelve a abrir Sheets. El idioma inicial es español. Algunos diálogos y nombres de fórmulas siguen en español.
+Choose one of 14 languages under **View → Language**, close all windows and reopen Sheets. English is the default language. Some dialogs and formula names remain in Spanish.
 
 [Helion Core](vendor/helion-core/) · [Docs](https://github.com/exo273/helion-docs) · [Slides](https://github.com/exo273/helion-slides) · [Notes](https://github.com/exo273/helion-notes)
 
-[Manual (ES)](MANUAL.md) · [Roadmap](ROADMAP.md) · [Git](CONTRIBUTING.md) · [SVG](helion-sheets.svg) · [Sticker](helion-sheets-sticker.svg)
+[User guide (ES)](MANUAL.md) · [Roadmap](ROADMAP.md) · [Git](CONTRIBUTING.md) · [SVG](helion-sheets.svg) · [Sticker](helion-sheets-sticker.svg)
 
-## Verificar la firma
+## Verify the signature
 
-Descarga el paquete y su archivo .sigstore.json en la misma carpeta. Antes de abrirlo, usa Cosign 3 con el nombre exacto del paquete. Continúa solo si aparece `Verified OK`.
+Download the package and its .sigstore.json file to the same folder. Before opening it, run Cosign 3 with the exact package name. Proceed only if you see `Verified OK`.
 
 ```sh
 file='Helion-Sheets-1.0.0-rc.23.3-x86_64.AppImage'
@@ -107,10 +101,10 @@ cosign verify-blob --bundle "$file.sigstore.json" \
 
 [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) · [Sigstore](.github/workflows/sign.yml)
 
-## Licencia
+## License
 
-Helion Suite se distribuye bajo la **AGPL-3.0** para mantener el proyecto libre y transparente, también en la nube. Al distribuir una versión modificada debes mantener la licencia y facilitar el código fuente correspondiente. Si la modificas para ofrecerla en red, debes ofrecer ese código gratuitamente a quienes interactúen con ella a distancia. Tus documentos (XLSX, DOCX, PDF, etc.) siguen siendo tuyos. El uso de las aplicaciones no los somete a la AGPL.
+Helion Suite is released under **AGPL-3.0** to keep it open over time, including in the cloud. If you distribute a modified version, retain the license and provide the corresponding source. If you run a modified version as a network service, offer that source free of charge to everyone who interacts with it remotely. Your documents (XLSX, DOCX, PDF, etc.) remain yours. Using the apps does not put them under the AGPL.
 
-*Los componentes de terceros conservan sus licencias originales. En Helion Sheets, IronCalc usa MIT o Apache-2.0.*
+*Third-party components retain their original licenses. Helion Sheets uses IronCalc under MIT or Apache-2.0.*
 
 [AGPL-3.0-only](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

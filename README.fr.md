@@ -2,7 +2,7 @@
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
   <p><strong>Un tableur natif pour Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
-  <p><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <strong>Français</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+  <p><a href="README.es.md">Español</a> · <a href="README.md">English</a> · <strong>Français</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installation</a> · <a href="#excel">Compatibilité avec Excel</a> · <a href="#bench">Performances</a> · <a href="MANUAL.md">Guide (ES)</a></p>
 </div>
 
@@ -82,7 +82,7 @@ cargo build --release --locked
 ./target/release/helion-sheets --install
 ```
 
-Choisissez parmi 14 langues dans **Affichage → Langue**, puis redémarrez Sheets. L’espagnol est la langue par défaut et reste utilisé dans certains dialogues et formules.
+Choisissez parmi 14 langues dans **Affichage → Langue**, puis redémarrez Sheets. L’anglais est la langue par défaut.
 
 [Helion Core](vendor/helion-core/) · [Docs](https://github.com/exo273/helion-docs) · [Slides](https://github.com/exo273/helion-slides) · [Notes](https://github.com/exo273/helion-notes)
 

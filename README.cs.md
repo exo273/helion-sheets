@@ -2,7 +2,7 @@
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
   <p><strong>Tabulkový procesor pro Linux</strong><br>1.0 RC23.3 · Linux · Rust · GTK 4 · libadwaita</p>
-  <p><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <strong>Čeština</strong> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+  <p><a href="README.es.md">Español</a> · <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <strong>Čeština</strong> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Instalace</a> · <a href="#excel">Kompatibilita s Excelem</a> · <a href="#bench">Výkon</a> · <a href="MANUAL.md">Příručka (ES)</a></p>
 </div>
 
@@ -82,7 +82,7 @@ cargo build --release --locked
 ./target/release/helion-sheets --install
 ```
 
-V nabídce **Zobrazení → Jazyk** vyberte jeden ze 14 jazyků a restartujte Sheets. Výchozí španělština se stále používá v některých dialozích a vzorcích.
+V nabídce **Zobrazení → Jazyk** vyberte jeden ze 14 jazyků a restartujte Sheets. Výchozím jazykem je angličtina.
 
 [Helion Core](vendor/helion-core/) · [Docs](https://github.com/exo273/helion-docs) · [Slides](https://github.com/exo273/helion-slides) · [Notes](https://github.com/exo273/helion-notes)
 
