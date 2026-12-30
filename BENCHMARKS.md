@@ -1,6 +1,6 @@
 # Helion Sheets RC23.2 · Mediciones y compatibilidad
 
-[Español](README.md) · [English](README.en.md) · [Resultados CSV](benchmarks/rc23.2.csv) · [Informe de compatibilidad](COMPATIBILITY.md)
+[Español](README.es.md) · [English](README.md) · [Resultados CSV](benchmarks/rc23.2.csv) · [Informe de compatibilidad](COMPATIBILITY.md)
 
 ## Tiempo de cálculo
 
