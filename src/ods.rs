@@ -255,7 +255,15 @@ fn string(n: Node) -> Res<String> {
     }
     Ok(value)
 }
+// ODF presentation metadata outside IronCalc's alignment and number models.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub(crate) struct CellExtra {
+    rotation: u16,
+    thai: bool,
+}
 fn styles(
+    extras: &mut HashMap<String, CellExtra>,
+    thai: &mut std::collections::HashSet<String>,
     xml: &Document,
     shared: &HashMap<String, Style>,
     compact: &mut HashMap<String, String>,
@@ -267,6 +275,11 @@ fn styles(
         )
     }) {
         let name = attr(n, "name");
+        thai.remove(name);
+        if attr(n, "transliteration-format") == "๑" && attr(n, "transliteration-language") == "th"
+        {
+            thai.insert(name.to_owned());
+        }
         compact.remove(name);
         if attr(n, "truncate-on-overflow") != "false"
             && let Some(mask) = masks::read(n)
@@ -317,10 +330,12 @@ fn styles(
                 break;
             }
         }
+        let mut extra = extras.get(parent).copied().unwrap_or_default();
         let mut style = shared.get(parent).cloned().unwrap_or_default();
         for n in chain.into_iter().rev() {
             let data = attr(n, "data-style-name");
             if !data.is_empty() {
+                extra.thai = thai.contains(data);
                 style.num_fmt = if let Some(mask) = compact.get(data) {
                     mask.clone()
                 } else {
@@ -332,6 +347,11 @@ fn styles(
                 .any(|child| attr(child, "text-align-source") == "fix");
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
+                    "rotation-angle" => {
+                        if let Ok(angle) = a.value().parse::<i32>() {
+                            extra.rotation = angle.rem_euclid(360) as u16;
+                        }
+                    }
                     "wrap-option" if matches!(a.value(), "wrap" | "no-wrap") => {
                         style
                             .alignment
@@ -397,8 +417,10 @@ fn styles(
         }
         let display = attr(nodes[name], "display-name");
         if !display.is_empty() {
+            extras.insert(display.into(), extra);
             styles.insert(display.into(), style.clone());
         }
+        extras.insert(name.into(), extra);
         styles.insert(name.into(), style);
     }
     styles
@@ -471,6 +493,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
+    let mut extras = HashMap::new();
+    let mut thai = std::collections::HashSet::new();
+    let mut metadata = Vec::new();
     let mut compact = HashMap::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
@@ -478,12 +503,18 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         pages.collect(&shared);
         heights.extend(layout::heights(&shared));
         widths = layout::columns(&shared);
-        formats = styles(&shared, &HashMap::new(), &mut compact);
+        formats = styles(
+            &mut extras,
+            &mut thai,
+            &shared,
+            &HashMap::new(),
+            &mut compact,
+        );
     }
     pages.collect(&doc);
     heights.extend(layout::heights(&doc));
     widths.extend(layout::columns(&doc));
-    formats.extend(styles(&doc, &formats, &mut compact));
+    formats.extend(styles(&mut extras, &mut thai, &doc, &formats, &mut compact));
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -687,6 +718,16 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 for y in r..r + h {
                     for x in c..c + w {
+                        let key = if name.is_empty() {
+                            defaults.get(x as usize).copied().unwrap_or("")
+                        } else {
+                            name
+                        };
+                        if let Some(&extra) = extras.get(key)
+                            && extra != CellExtra::default()
+                        {
+                            metadata.push((s, (y, x), extra));
+                        }
                         if blank {
                             model.set_cell_style(s, y, x, &style)?;
                             continue;
@@ -819,6 +860,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     for (s, b) in filtered {
         book.settings_mut(s).odf_filtered.push(b);
     }
+    for (s, key, extra) in metadata {
+        book.settings_mut(s).odf_extra.insert(key, extra);
+    }
     for (s, b) in visible_notes {
         book.settings_mut(s).odf_visible_notes.push(b);
     }
@@ -912,7 +956,7 @@ fn numeric_style(style: &Style) -> &'static str {
         ""
     }
 }
-fn make_style(index: i32, style: &Style) -> String {
+fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
     let align = style.alignment.as_ref().and_then(|a| match a.horizontal {
         HorizontalAlignment::Left => Some("start"),
         HorizontalAlignment::Right => Some("end"),
@@ -971,6 +1015,11 @@ fn make_style(index: i32, style: &Style) -> String {
         }
         _ => kind,
     };
+    let rotation = if extra.rotation > 0 {
+        format!(r#" style:rotation-angle="{}""#, extra.rotation)
+    } else {
+        String::new()
+    };
     let wrap = if style.alignment.as_ref().is_some_and(|a| a.wrap_text) {
         r#" fo:wrap-option="wrap""#
     } else {
@@ -984,6 +1033,9 @@ fn make_style(index: i32, style: &Style) -> String {
     let mut number_style = String::new();
     let data = if let Some(mask) = masks::write(&style.num_fmt) {
         number_style = mask.replace("MASK", &format!("Mask{index}"));
+        if extra.thai {
+            number_style=number_style.replacen("<number:number-style ",r#"<number:number-style number:language="th" number:country="TH" number:transliteration-format="๑" number:transliteration-language="th" number:transliteration-country="TH" number:transliteration-style="short" "#,1);
+        }
         format!(r#" style:data-style-name="Mask{index}""#)
     } else if let Some((code, places)) = money(style) {
         number_style = format!(
@@ -996,7 +1048,7 @@ fn make_style(index: i32, style: &Style) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}/>{paragraph}<style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}{rotation}/>{paragraph}<style:text-properties{props}/></style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -1014,7 +1066,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     styles += &format!(
         r#"<number:date-style style:name="DateTimeUs">{date}<number:text> </number:text>{precise}</number:date-style><number:time-style style:name="TimeUs">{precise}</number:time-style><number:time-style style:name="Elapsed" number:truncate-on-overflow="false">{time}</number:time-style><number:time-style style:name="ElapsedUs" number:truncate-on-overflow="false">{precise}</number:time-style>"#
     );
-    let mut used = std::collections::HashSet::new();
+    let mut used = HashMap::new();
     let mut defs = String::new();
     let mut objects = vec![];
     let mut widths = HashMap::new();
@@ -1023,6 +1075,10 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
+        let extras = book
+            .settings(s)
+            .map(|st| &st.odf_extra)
+            .filter(|x| !x.is_empty());
         let mut print = pages.table(
             s,
             book.settings(s).and_then(|v| v.odf_page.as_ref()),
@@ -1213,9 +1269,21 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 };
                 let id = cell.get_style();
                 let style = m.get_style_for_cell(s, r, c)?;
-                if used.insert(id) {
-                    styles += &make_style(id, &style)
-                }
+                let extra = extras
+                    .and_then(|map| map.get(&(r, c)))
+                    .copied()
+                    .unwrap_or_default();
+                let id = used
+                    .entry((id, extra.rotation, extra.thai))
+                    .or_insert_with(|| {
+                        let key = if extra == CellExtra::default() {
+                            id.to_string()
+                        } else {
+                            format!("{id}r{}t{}", extra.rotation, u8::from(extra.thai))
+                        };
+                        styles += &make_style(&key, &style, extra);
+                        key
+                    });
                 body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
                 if let ironcalc::base::types::Cell::ArrayFormula { r: (w, h), .. } = &*cell {
                     body += &format!(
@@ -1839,5 +1907,24 @@ fn positive_rounding_mode_does_not_change_negative_calls() {
     assert_eq!(
         formula("of:=CEILING(-12;2;1)", false).unwrap(),
         "=CEILING(-12,2,1)"
+    );
+}
+
+#[test]
+fn rotated_and_localized_numbers_stay_distinct() {
+    let styles = r#"<number:number-style style:name="Thai" number:transliteration-format="๑" number:transliteration-language="th"><number:number number:decimal-places="2" number:min-integer-digits="1"/></number:number-style>
+    <style:style style:name="Local" style:family="table-cell" style:data-style-name="Thai"><style:table-cell-properties style:rotation-angle="90"/></style:style>"#;
+    let body = r#"<table:table table:name="A"><table:table-row><table:table-cell table:style-name="Local" office:value-type="float" office:value="1"/><table:table-cell office:value-type="float" office:value="1"/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    let map = &copy.settings(0).unwrap().odf_extra;
+    assert_eq!(map.len(), 1);
+    assert_eq!(
+        map[&(1, 1)],
+        CellExtra {
+            rotation: 90,
+            thai: true
+        }
     );
 }

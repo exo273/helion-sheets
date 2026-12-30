@@ -168,6 +168,7 @@ pub struct Filter {
 pub struct Settings {
     pub(crate) odf_charts: Vec<crate::ods::graphs::SheetChart>,
     pub(crate) odf_filtered: Vec<Block>,
+    pub(crate) odf_extra: BTreeMap<(i32, i32), crate::ods::CellExtra>,
     pub(crate) odf_visible_notes: Vec<Block>,
     pub(crate) odf_skip_print: bool,
     pub(crate) odf_heights: Vec<(Block, f64)>,
@@ -503,6 +504,21 @@ impl Book {
             }
         }
         let d = self.settings_mut(s);
+        if !d.odf_extra.is_empty() {
+            d.odf_extra = std::mem::take(&mut d.odf_extra)
+                .into_iter()
+                .filter_map(|((r, c), v)| {
+                    let mut cell = Block {
+                        top: r,
+                        left: c,
+                        bottom: r,
+                        right: c,
+                    };
+                    cell.adjust(rows, insert, at, n, limit)
+                        .then_some(((cell.top, cell.left), v))
+                })
+                .collect();
+        }
         d.odf_visible_notes
             .retain_mut(|b| b.adjust(rows, insert, at, n, limit));
         if rows {
