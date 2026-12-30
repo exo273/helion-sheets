@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC27
+
+Round-trip ODS text conditions and formula thresholds for color scales and data bars. Three additional printed pages matched (57/65). Text rules use the LibreOffice calcext extension.
+
 ### Helion Suite RC26
 
 Resolve the default cell font alias and retain the family, pitch, generic family and point size in ODS styles. Both pages of the merged number format sample now match, bringing the total to 54 of 65.
