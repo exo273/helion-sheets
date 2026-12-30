@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC11
+
+ODS import resolves cell, row and column formatting in that order, including repeated cells across different column defaults. Short dates such as 1-Feb-11 keep their abbreviated display. Unstyled columns use a Calc-compatible width.
+
 ### Helion Suite RC10
 
 ODS exchange retains merged ranges, plain cell notes with authors, explicit column widths and simple sheet or workbook range names. Tests verify recalculation after changing a named input. Relative names, named expressions, repeated annotations and complex note formatting remain limited.
