@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Helion Suite RC7
+
+Sheets reads and writes ODS validation lists, cell ranges and numeric bounds. Large blank validated ranges use repeated rows and cells. Decimal thresholds now follow the calculation locale.
+
+Column, bar, line, pie and doughnut charts remain editable with one linked series on the same sheet. Native DataPilot reports support one local report per destination sheet with row and column fields and one numeric measure. More complex reports can fall back to visible cells. Chart styling, 3D effects and pivot links may change.
+
+Numeric conditions, duplicate highlighting, data bars and color scales use the LibreOffice calcext extension. Other readers may ignore them. The interoperability tests check all four feature groups after a Calc save and reopen.
+
 ### Helion Suite RC6
 
 Sheets now converts literal OpenFormula arrays in both directions, normalizes explicit date-time offsets to UTC and writes fractional seconds up to microsecond precision. Elapsed times can be negative or longer than a day. ODS currency cells with explicit three-letter codes retain numeric values, codes and a corresponding display format. A bare dollar sign does not identify a currency.
