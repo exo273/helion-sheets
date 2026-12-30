@@ -144,12 +144,13 @@ pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
         )
     })
 }
-pub(super) fn styles(defs: String, pages: String) -> String {
-    if defs.is_empty() && pages.is_empty() {
+pub(super) fn styles(defs: String, pages: String, font: Option<&DefaultFont>) -> String {
+    if defs.is_empty() && pages.is_empty() && font.is_none() {
         return defs;
     }
+    let (faces, default) = font.map(DefaultFont::xml).unwrap_or_default();
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3"><office:styles>{defs}</office:styles>{pages}</office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3">{faces}<office:styles>{default}{defs}</office:styles>{pages}</office:document-styles>"#
     )
 }
 fn threshold(n: Node) -> Option<Cfvo> {

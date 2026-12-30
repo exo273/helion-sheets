@@ -193,6 +193,7 @@ struct Step {
     meta: Meta,
 }
 pub struct Book {
+    pub(crate) ods_font: Option<crate::ods::DefaultFont>,
     pub number_warning: Option<String>,
     pub pivot_warning: Option<String>,
     pub compatibility: Vec<&'static str>,
@@ -222,6 +223,7 @@ impl Book {
         Self {
             inner,
             compatibility: Vec::new(),
+            ods_font: None,
             number_warning: None,
             pivot_warning: None,
             macros: None,

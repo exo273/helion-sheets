@@ -520,6 +520,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let (mut zip, xml) = unpack(bytes, "spreadsheet")?;
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
+    let mut default_font = None;
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
@@ -531,6 +532,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
+        default_font = DefaultFont::read(&shared);
         pages.collect(&shared);
         heights.extend(layout::heights(&shared));
         widths = layout::columns(&shared);
@@ -923,6 +925,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_language("es")?;
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
+    book.ods_font = default_font;
     for (s, b) in filtered {
         book.settings_mut(s).odf_filtered.push(b);
     }
@@ -1472,7 +1475,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     package(
         "spreadsheet",
         content("spreadsheet", &styles, &body),
-        &conditional::styles(defs, pages.xml()),
+        &conditional::styles(defs, pages.xml(), book.ods_font.as_ref()),
         &objects
             .iter()
             .map(|(name, xml)| (name.clone(), xml.as_bytes()))
@@ -2066,4 +2069,86 @@ fn implicit_reference_format_yields_to_edits() {
     b.set_user_input(0, 1, 2, "123").unwrap();
     let edited = snapshot(&b);
     assert!(!edited.contains("of:=[.A1]"));
+}
+
+// Calc resolves the default cell face through styles.xml, including print bands.
+#[derive(Debug, PartialEq)]
+pub(crate) struct DefaultFont {
+    family: String,
+    generic: String,
+    pitch: String,
+    size: Option<f64>,
+}
+impl DefaultFont {
+    fn read(doc: &Document) -> Option<Self> {
+        let style = doc
+            .descendants()
+            .find(|n| n.has_tag_name("default-style") && attr(*n, "family") == "table-cell")?;
+        let props = style
+            .children()
+            .find(|n| n.has_tag_name("text-properties"))?;
+        let name = attr(props, "font-name");
+        let face = doc
+            .descendants()
+            .find(|n| n.has_tag_name("font-face") && attr(*n, "name") == name && !name.is_empty());
+        let get = |key| face.map_or("", |n| attr(n, key));
+        let family = [get("font-family"), attr(props, "font-family"), name]
+            .into_iter()
+            .map(|s| s.trim().trim_matches(['\'', '"']))
+            .find(|s| !s.is_empty() && s.len() <= 255)?;
+        let generic = get("font-family-generic");
+        let pitch = get("font-pitch");
+        Some(Self {
+            family: family.into(),
+            generic: if matches!(
+                generic,
+                "roman" | "swiss" | "modern" | "decorative" | "script" | "system"
+            ) {
+                generic
+            } else {
+                ""
+            }
+            .into(),
+            pitch: if matches!(pitch, "fixed" | "variable") {
+                pitch
+            } else {
+                ""
+            }
+            .into(),
+            size: layout::points(attr(props, "font-size")).filter(|n| (1.0..=409.).contains(n)),
+        })
+    }
+    fn xml(&self) -> (String, String) {
+        let mut fields = String::new();
+        for (key, value) in [
+            ("font-family-generic", &self.generic),
+            ("font-pitch", &self.pitch),
+        ] {
+            if !value.is_empty() {
+                fields += &format!(r#" style:{key}="{}""#, esc(value));
+            }
+        }
+        let size = self
+            .size
+            .map(|n| format!(r#" fo:font-size="{n}pt""#))
+            .unwrap_or_default();
+        (
+            format!(
+                r#"<office:font-face-decls xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><style:font-face style:name="HelionDefault" svg:font-family="&apos;{}&apos;"{fields}/></office:font-face-decls>"#,
+                esc(&self.family)
+            ),
+            format!(
+                r#"<style:default-style style:family="table-cell"><style:text-properties style:font-name="HelionDefault"{size}/></style:default-style>"#
+            ),
+        )
+    }
+}
+#[test]
+fn default_font_alias_round_trip() {
+    let xml=Document::parse(r#"<doc><font-face name="A" font-family="'A &amp; B'" font-family-generic="swiss"/><default-style family="table-cell"><text-properties font-name="A" font-size="12pt"/></default-style></doc>"#).unwrap();
+    let mut b = orders().unwrap();
+    b.ods_font = DefaultFont::read(&xml);
+    assert_eq!(b.ods_font.as_ref().unwrap().family, "A & B");
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    assert_eq!(b.ods_font, copy.ods_font);
 }
