@@ -262,6 +262,7 @@ pub(crate) struct CellExtra {
     thai: bool,
     explicit_size: bool,
     us_dollar: bool,
+    auto_formula: Option<(i32, i32)>,
 }
 fn styles(
     extras: &mut HashMap<String, CellExtra>,
@@ -569,6 +570,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut runs = Vec::new();
+    let mut automatic = Vec::new();
     let mut inherited_masks = Vec::new();
     let mut matrices = Vec::new();
     let mut filtered = Vec::new();
@@ -670,6 +672,23 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                     && let Some((row, col)) = parse(&reference.replace('$', ""))
                 {
                     inherited_masks.push((s, r, c, row, col));
+                }
+                // Keep Calc's implicit display formatting for direct references and
+                // volatile dates, without flattening an explicit column style.
+                if name.is_empty()
+                    && w == 1
+                    && h == 1
+                    && !matrix
+                    && defaults
+                        .get(c as usize)
+                        .is_none_or(|v| matches!(*v, "" | "Default"))
+                    && (matches!(f, "of:=NOW()" | "of:=TODAY()")
+                        || f.strip_prefix("of:=[.")
+                            .and_then(|s| s.strip_suffix(']'))
+                            .and_then(|s| parse(&s.replace('$', "")))
+                            .is_some())
+                {
+                    automatic.push((s, r, c));
                 }
                 let blank =
                     ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
@@ -883,6 +902,13 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             }
         }
         model.set_user_array_formula(sheet, row, col, width, height, &expression)?;
+    }
+    for (s, r, c) in automatic {
+        if let Some(cell) = model.workbook.worksheets[s as usize].cell(r, c)
+            && let Some(formula) = cell.get_formula()
+        {
+            metadata.entry((s, r, c)).or_default().auto_formula = Some((cell.get_style(), formula));
+        }
     }
     stage("Calculando fórmulas…")?;
     model.set_language("es")?;
@@ -1312,30 +1338,40 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     .and_then(|map| map.get(&(r, c)))
                     .copied()
                     .unwrap_or_default();
-                let id = used
-                    .entry((
-                        id,
-                        extra.rotation,
-                        extra.thai,
-                        extra.explicit_size,
-                        extra.us_dollar,
-                    ))
-                    .or_insert_with(|| {
-                        let key = if extra == CellExtra::default() {
-                            id.to_string()
-                        } else {
-                            format!(
-                                "{id}r{}t{}s{}u{}",
-                                extra.rotation,
-                                u8::from(extra.thai),
-                                u8::from(extra.explicit_size),
-                                u8::from(extra.us_dollar)
-                            )
-                        };
-                        styles += &make_style(&key, &style, extra);
-                        key
-                    });
-                body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
+                if extra.auto_formula.is_some_and(|(style, formula)| {
+                    id == style && cell.get_formula() == Some(formula)
+                }) {
+                    body += &format!("<table:{tag}{attrs}");
+                } else {
+                    let extra = CellExtra {
+                        auto_formula: None,
+                        ..extra
+                    };
+                    let id = used
+                        .entry((
+                            id,
+                            extra.rotation,
+                            extra.thai,
+                            extra.explicit_size,
+                            extra.us_dollar,
+                        ))
+                        .or_insert_with(|| {
+                            let key = if extra == CellExtra::default() {
+                                id.to_string()
+                            } else {
+                                format!(
+                                    "{id}r{}t{}s{}u{}",
+                                    extra.rotation,
+                                    u8::from(extra.thai),
+                                    u8::from(extra.explicit_size),
+                                    u8::from(extra.us_dollar)
+                                )
+                            };
+                            styles += &make_style(&key, &style, extra);
+                            key
+                        });
+                    body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
+                }
                 if let ironcalc::base::types::Cell::ArrayFormula { r: (w, h), .. } = &*cell {
                     body += &format!(
                         r#" table:number-matrix-columns-spanned="{w}" table:number-matrix-rows-spanned="{h}""#
@@ -1977,7 +2013,8 @@ fn rotated_and_localized_numbers_stay_distinct() {
             rotation: 90,
             thai: true,
             explicit_size: false,
-            us_dollar: false
+            us_dollar: false,
+            auto_formula: None
         }
     );
 }
@@ -2003,4 +2040,21 @@ fn dollar_symbol_does_not_change_currency() {
     assert!(make_style("1", &style, extra).contains(">$</number:currency-symbol>"));
     style.num_fmt = currency_mask("CAD");
     assert!(make_style("1", &style, extra).contains(">CAD</number:currency-symbol>"));
+}
+
+#[test]
+fn implicit_reference_format_yields_to_edits() {
+    let xml = r#"<table:table table:name="Data"><table:table-row><table:table-cell office:value-type="percentage" office:value="1"/><table:table-cell table:formula="of:=[.A1]" office:value-type="percentage" office:value="1"/><table:table-cell table:formula="of:=NOW()" office:value-type="date" office:date-value="2025-01-01T12:00:00"/></table:table-row></table:table>"#;
+    let input = package("spreadsheet", content("spreadsheet", "", xml), "", &[]).unwrap();
+    let mut b = read(&input, &|_| Ok(())).unwrap();
+    let snapshot = |b: &Book| unpack(&encode(b).unwrap(), "spreadsheet").unwrap().1;
+    let saved = snapshot(&b);
+    assert!(saved.contains(r#"<table:table-cell table:formula="of:=[.A1]""#));
+    assert!(saved.contains(r#"<table:table-cell table:formula="of:=NOW()""#));
+    b.update_range_style(&area(0, 1, 2, 1, 1), "num_fmt", "0.000%")
+        .unwrap();
+    assert!(!snapshot(&b).contains(r#"<table:table-cell table:formula="of:=[.A1]""#));
+    b.set_user_input(0, 1, 2, "123").unwrap();
+    let edited = snapshot(&b);
+    assert!(!edited.contains("of:=[.A1]"));
 }
