@@ -273,5 +273,7 @@
   "Abre un archivo para configurar sus permisos y su sincronización.": "Otevřete soubor a nastavte jeho oprávnění a synchronizaci.",
   "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS ukládá data, podporované vzorce a základní styly. Zkontrolujte výpočty a uchovejte kopii XLSX s grafy a kontingenčními tabulkami.",
   "Idioma de la interfaz": "Jazyk rozhraní",
-  "Reinicia la aplicación para aplicar el idioma.": "Pro změnu jazyka restartujte Helion."
+  "Reinicia la aplicación para aplicar el idioma.": "Pro změnu jazyka restartujte Helion.",
+  "Icono de la aplicación": "Ikona aplikace",
+  "Completo": "Plná"
 }

@@ -273,5 +273,7 @@
   "Abre un archivo para configurar sus permisos y su sincronización.": "Open een bestand om machtigingen en synchronisatie in te stellen.",
   "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS bewaart gegevens, ondersteunde formules en basisstijlen. Controleer berekeningen en bewaar een XLSX-kopie voor grafieken en draaitabellen.",
   "Idioma de la interfaz": "Interfacetaal",
-  "Reinicia la aplicación para aplicar el idioma.": "Herstart Helion om de taal te wijzigen."
+  "Reinicia la aplicación para aplicar el idioma.": "Herstart Helion om de taal te wijzigen.",
+  "Icono de la aplicación": "App-pictogram",
+  "Completo": "Volledig"
 }

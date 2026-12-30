@@ -332,5 +332,7 @@
   "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options.",
   "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS saves data, compatible formulas and basic styles. Check calculations and keep an XLSX copy for charts and pivot tables.",
   "Idioma de la interfaz": "Interface language",
-  "Reinicia la aplicación para aplicar el idioma.": "Restart the application to apply the language."
+  "Reinicia la aplicación para aplicar el idioma.": "Restart the application to apply the language.",
+  "Icono de la aplicación": "App icon",
+  "Completo": "Full"
 }

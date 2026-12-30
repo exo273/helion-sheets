@@ -273,5 +273,7 @@
   "Abre un archivo para configurar sus permisos y su sincronización.": "Ανοίξτε ένα αρχείο για να ρυθμίσετε τα δικαιώματα και τον συγχρονισμό.",
   "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "Το ODS αποθηκεύει δεδομένα, συμβατούς τύπους και βασικά στυλ. Ελέγξτε τους υπολογισμούς και κρατήστε αντίγραφο XLSX για γραφήματα και συγκεντρωτικούς πίνακες.",
   "Idioma de la interfaz": "Γλώσσα διεπαφής",
-  "Reinicia la aplicación para aplicar el idioma.": "Επανεκκινήστε το Helion για αλλαγή γλώσσας."
+  "Reinicia la aplicación para aplicar el idioma.": "Επανεκκινήστε το Helion για αλλαγή γλώσσας.",
+  "Icono de la aplicación": "Εικονίδιο εφαρμογής",
+  "Completo": "Πλήρες"
 }

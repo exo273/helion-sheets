@@ -273,5 +273,7 @@
   "Abre un archivo para configurar sus permisos y su sincronización.": "Abra um arquivo para configurar permissões e sincronização.",
   "ODS conserva datos, fórmulas compatibles y estilos básicos. Revisa los cálculos. Guarda también un XLSX para conservar gráficos, filtros y tablas dinámicas.": "ODS guarda dados, fórmulas compatíveis e estilos básicos. Confira os cálculos e guarde uma cópia XLSX para gráficos e tabelas dinâmicas.",
   "Idioma de la interfaz": "Idioma da interface",
-  "Reinicia la aplicación para aplicar el idioma.": "Reinicie o Helion para mudar o idioma."
+  "Reinicia la aplicación para aplicar el idioma.": "Reinicie o Helion para mudar o idioma.",
+  "Icono de la aplicación": "Ícone do aplicativo",
+  "Completo": "Completo"
 }
