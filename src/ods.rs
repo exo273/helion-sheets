@@ -160,7 +160,7 @@ fn temporal_value(kind: &str, v: f64) -> Res<String> {
         return Err("ODS · 1900-02-29".into());
     }
     let day = from_excel_date(serial)?;
-    let time = if kind == "Date" && secs % 86400 == 0 && frac.is_empty() {
+    let time = if matches!(kind, "Date" | "ShortDate") && secs % 86400 == 0 && frac.is_empty() {
         String::new()
     } else {
         format!(
@@ -228,7 +228,34 @@ fn string(n: Node) -> Res<String> {
     }
     Ok(value)
 }
-fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, Style> {
+fn styles(
+    xml: &Document,
+    shared: &HashMap<String, Style>,
+    compact: &mut std::collections::HashSet<String>,
+) -> HashMap<String, Style> {
+    for n in xml.descendants().filter(|n| n.has_tag_name("date-style")) {
+        let name = attr(n, "name");
+        compact.remove(name);
+        // Match the complete short-date pattern, not dates with a time suffix.
+        let mut parts = n.children().filter(Node::is_element);
+        let short = |v: Node| attr(v, "style") != "long";
+        let dash = |v: Node| v.has_tag_name("text") && v.text() == Some("-");
+        if parts
+            .next()
+            .is_some_and(|v| v.has_tag_name("day") && short(v))
+            && parts.next().is_some_and(dash)
+            && parts.next().is_some_and(|v| {
+                v.has_tag_name("month") && short(v) && attr(v, "textual") == "true"
+            })
+            && parts.next().is_some_and(dash)
+            && parts
+                .next()
+                .is_some_and(|v| v.has_tag_name("year") && short(v))
+            && parts.next().is_none()
+        {
+            compact.insert(name.to_string());
+        }
+    }
     let nodes: HashMap<_, _> = xml
         .descendants()
         .filter(|x| x.has_tag_name("style") && attr(*x, "family") == "table-cell")
@@ -251,6 +278,14 @@ fn styles(xml: &Document, shared: &HashMap<String, Style>) -> HashMap<String, St
         }
         let mut style = shared.get(parent).cloned().unwrap_or_default();
         for n in chain.into_iter().rev() {
+            let data = attr(n, "data-style-name");
+            if !data.is_empty() {
+                style.num_fmt = if compact.contains(data) {
+                    "d-mmm-yy".into()
+                } else {
+                    Style::default().num_fmt
+                };
+            }
             for a in n.children().flat_map(|child| child.attributes()) {
                 match a.name() {
                     "font-weight" => style.font.b = a.value() == "bold",
@@ -346,14 +381,15 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
     let mut formats = HashMap::new();
+    let mut compact = std::collections::HashSet::new();
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
         widths = layout::columns(&shared);
-        formats = styles(&shared, &HashMap::new());
+        formats = styles(&shared, &HashMap::new(), &mut compact);
     }
     widths.extend(layout::columns(&doc));
-    formats.extend(styles(&doc, &formats));
+    formats.extend(styles(&doc, &formats, &mut compact));
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -451,7 +487,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         }
                         .into()
                     }
-                    "date" => {
+                    "date" if style.num_fmt != "d-mmm-yy" => {
                         style.num_fmt = if attr(cell, "date-value").contains('.') {
                             "yyyy-mm-dd hh:mm:ss.000000"
                         } else if attr(cell, "date-value").contains('T') {
@@ -530,7 +566,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                         let mut resolved;
                         let effective = if let Some(base) = inherited {
                             resolved = base.clone();
-                            if style.num_fmt != Style::default().num_fmt {
+                            if style.num_fmt != Style::default().num_fmt
+                                && !(ty == "date" && base.num_fmt == "d-mmm-yy")
+                            {
                                 resolved.num_fmt.clone_from(&style.num_fmt);
                             }
                             &resolved
@@ -578,7 +616,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
 }
 fn numeric_style(style: &Style) -> &'static str {
     let fmt = style.num_fmt.to_lowercase();
-    if fmt.contains("yy") && fmt.contains('d') {
+    if fmt == "d-mmm-yy" {
+        "ShortDate"
+    } else if fmt.contains("yy") && fmt.contains('d') {
         if fmt.contains('h') {
             "DateTime"
         } else {
@@ -644,7 +684,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let date = r#"<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>"#;
     let time = r#"<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>"#;
     let mut styles = format!(
-        r#"<number:date-style style:name="Date">{date}</number:date-style><number:date-style style:name="DateTime">{date}<number:text> </number:text>{time}</number:date-style><number:time-style style:name="Time">{time}</number:time-style><number:percentage-style style:name="Percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#
+        r#"<number:date-style style:name="ShortDate"><number:day/><number:text>-</number:text><number:month number:textual="true"/><number:text>-</number:text><number:year/></number:date-style><number:date-style style:name="Date">{date}</number:date-style><number:date-style style:name="DateTime">{date}<number:text> </number:text>{time}</number:date-style><number:time-style style:name="Time">{time}</number:time-style><number:percentage-style style:name="Percent"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>"#
     );
     let precise = time.replace(
         "<number:seconds ",
@@ -807,7 +847,8 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                             body += &format!(
                                 r#" office:value-type="currency" office:currency="{code}" office:value="{v}""#
                             );
-                        } else if kind == "Time" || (matches!(kind, "Date" | "DateTime") && v >= 1.)
+                        } else if kind == "Time"
+                            || (matches!(kind, "Date" | "DateTime" | "ShortDate") && v >= 1.)
                         {
                             body += &temporal_value(kind, v)?;
                         } else {
@@ -1257,5 +1298,23 @@ fn repeated_cells_use_column_then_row_then_cell_defaults() {
             assert!(!style.font.b);
             assert!(m.get_style_for_cell(0, r, 3 - c).unwrap().font.b);
         }
+    }
+}
+
+#[test]
+fn abbreviated_date_in_column_survives_export() {
+    let local = r#"<number:date-style style:name="N"><number:day/><number:text>-</number:text><number:month number:textual="true"/><number:text>-</number:text><number:year/></number:date-style><style:style style:name="DateCell" style:family="table-cell" style:data-style-name="N"/>"#;
+    let body = r#"<table:table table:name="Data"><table:table-column table:default-cell-style-name="DateCell"/><table:table-row><table:table-cell office:value-type="date" office:date-value="2011-02-01"/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", local, body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    for book in [&b, &copy] {
+        assert_eq!(
+            book.get_model()
+                .get_style_for_cell(0, 1, 1)
+                .unwrap()
+                .num_fmt,
+            "d-mmm-yy"
+        );
     }
 }
