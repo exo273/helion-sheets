@@ -376,6 +376,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             model.add_sheet(name)?
         }
     }
+    ranges::load_names(&mut model, root, &sheets);
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut budget = 64_000_000i64;
@@ -640,6 +641,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut defs = String::new();
     let mut objects = vec![];
     let mut widths = HashMap::new();
+    let mut names = ranges::names(m);
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
         body += &format!("<table:table table:name=\"{}\">", esc(&sheet.name));
@@ -816,8 +818,14 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             }
             body += "</table:table-row>"
         }
+        if let Some(n) = names.remove(&Some(s)) {
+            body += &n;
+        }
         body += &conditional::write(book, s, &mut defs)?;
         body += "</table:table>";
+    }
+    if let Some(n) = names.remove(&None) {
+        body += &n;
     }
     body += &crate::pivot::odf::write(book);
     package(
