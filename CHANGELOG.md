@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC14
+
+ODS print styles retain single-paragraph headers and footers with plain text, sheet names, live page numbers and page counts, including localized labels. Multi-region layouts and rich formatting are outside this support.
+
 ### Helion Suite RC13
 
 ODS exchange preserves populated row heights, font names and sizes, underline, strikethrough and explicit alignment for numeric cells, including dates.
