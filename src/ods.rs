@@ -34,6 +34,18 @@ fn formula(s: &str, export: bool) -> Res<String> {
             .or_else(|| s.strip_prefix('='))
             .ok_or("OpenFormula")?
     };
+    // Match function names only outside strings, sheet names and references.
+    static FUNCTIONS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)"(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^\]]+\]|\b(?:COM\.MICROSOFT\.|_xlfn\.)?(SORT|UNIQUE)\("#).unwrap()
+    });
+    let mapped = FUNCTIONS.replace_all(s, |cap: &regex::Captures| {
+        let Some(name) = cap.get(1) else {
+            return cap[0].to_owned();
+        };
+        let prefix = if export { "COM.MICROSOFT." } else { "" };
+        format!("{prefix}{}(", name.as_str().to_ascii_uppercase())
+    });
+    let s = mapped.as_ref();
     let mut array = false;
     let mut start = 0;
     for m in (if export { &EXCEL } else { &ODF }).find_iter(s) {
@@ -474,6 +486,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut graphs = Vec::new();
     let mut spans = Vec::new();
     let mut runs = Vec::new();
+    let mut matrices = Vec::new();
     let mut filtered = Vec::new();
     let mut visible_notes = Vec::new();
     let mut budget = 64_000_000i64;
@@ -539,6 +552,23 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 let ty = attr(cell, "value-type");
                 let f = attr(cell, "formula");
+                let matrix = !attr(cell, "number-matrix-columns-spanned").is_empty()
+                    || !attr(cell, "number-matrix-rows-spanned").is_empty();
+                if matrix {
+                    let width = repeats(cell, "number-matrix-columns-spanned", COLS)?;
+                    let height = repeats(cell, "number-matrix-rows-spanned", ROWS)?;
+                    budget -= i64::from(width) * i64::from(height) * 64;
+                    if f.is_empty()
+                        || h != 1
+                        || w != 1
+                        || r + height - 1 > ROWS
+                        || c + width - 1 > COLS
+                        || budget < 0
+                    {
+                        return Err("ODS · matrix range".into());
+                    }
+                    matrices.push((s, r, c, width, height, formula(f, false)?));
+                }
                 let mut name = attr(cell, "style-name");
                 if name.is_empty() {
                     name = attr(row, "default-cell-style-name");
@@ -623,7 +653,21 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                             } else {
                                 model.extend_to(s, r, c, y, x)?
                             };
-                            model.update_cell_with_formula(s, y, x, expression)?
+                            if !matrix {
+                                // A standalone range in a scalar ODF cell intersects its row or column.
+                                let bare = f.strip_prefix("of:=").unwrap_or(f);
+                                let expression = if bare.starts_with('[')
+                                    && bare.ends_with(']')
+                                    && bare.contains(':')
+                                    && bare.matches('[').count() == 1
+                                    && !expression.starts_with("=@")
+                                {
+                                    format!("=@{}", expression.trim_start_matches('='))
+                                } else {
+                                    expression
+                                };
+                                model.update_cell_with_formula(s, y, x, expression)?;
+                            }
                         } else if ty == "boolean" {
                             model.update_cell_with_bool(
                                 s,
@@ -694,6 +738,21 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             r += h;
         }
         layout::Layout::new(&model.workbook.worksheets[index].merged_cells, &[])?.validate()?;
+    }
+    // Replace cached descendants only after reading their individual styles.
+    for (sheet, row, col, width, height, expression) in matrices {
+        let ws = &model.workbook.worksheets[sheet as usize];
+        for y in row..row + height {
+            for x in col..col + width {
+                if ws
+                    .cell(y, x)
+                    .is_some_and(|cell| cell.get_formula().is_some())
+                {
+                    return Err("ODS · overlapping matrix".into());
+                }
+            }
+        }
+        model.set_user_array_formula(sheet, row, col, width, height, &expression)?;
     }
     stage("Calculando fórmulas…")?;
     model.set_language("es")?;
@@ -1094,6 +1153,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     styles += &make_style(id, &style)
                 }
                 body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
+                if let ironcalc::base::types::Cell::ArrayFormula { r: (w, h), .. } = &*cell {
+                    body += &format!(
+                        r#" table:number-matrix-columns-spanned="{w}" table:number-matrix-rows-spanned="{h}""#
+                    );
+                }
                 if let Some(i) = cell.get_formula() {
                     let (node, _) = m.parsed_formulas[index]
                         .get(i as usize)
@@ -1106,7 +1170,11 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                             column: c,
                         },
                     );
-                    let of = formula(&expression, true)?;
+                    let mut of = formula(&expression, true)?;
+                    if of.starts_with("of:=@[") && of.ends_with(']') && of.matches('[').count() == 1
+                    {
+                        of.remove(4);
+                    }
                     body += &format!(" table:formula=\"{}\"", esc(&of));
                 }
                 let value = m.get_cell_value_by_index(s, r, c)?;
@@ -1642,4 +1710,38 @@ fn filtered_rows_and_visible_comments_after_edit() {
     copy.settings_mut(0).odf_filtered.clear();
     copy.refilter();
     assert!(copy.hidden.is_empty());
+}
+
+#[test]
+fn ods_fixed_arrays_recalculate_after_edit() {
+    let body = r#"<table:table table:name="Data">
+    <table:table-row><table:table-cell office:value-type="float" office:value="3"/>
+    <table:table-cell table:formula="of:=COM.MICROSOFT.SORT([.A1:.A2])" table:number-matrix-columns-spanned="1" table:number-matrix-rows-spanned="2" office:value-type="float" office:value="99"/>
+    <table:table-cell table:formula="of:=[.A1:.A2]"/></table:table-row>
+    <table:table-row><table:table-cell office:value-type="float" office:value="1"/>
+    <table:table-cell office:value-type="float" office:value="99"/>
+    <table:table-cell table:formula="of:=[.A1:.A2]"/></table:table-row></table:table>"#;
+    let bytes = package("spreadsheet", content("spreadsheet", "", body), "", &[]).unwrap();
+    let mut b = read(&bytes, &|_| Ok(())).unwrap();
+    let check = |book: &Book, r, c, expected| {
+        assert!(
+            matches!(book.get_model().get_cell_value_by_index(0,r,c).unwrap(),CellValue::Number(v) if v==expected)
+        )
+    };
+    check(&b, 1, 2, 1.);
+    check(&b, 2, 2, 3.);
+    check(&b, 1, 3, 3.);
+    check(&b, 2, 3, 1.);
+    b.set_user_input(0, 2, 1, "7").unwrap();
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    check(&copy, 1, 2, 3.);
+    check(&copy, 2, 2, 7.);
+    check(&copy, 2, 3, 7.);
+    assert_eq!(
+        formula(r#"of:="COM.MICROSOFT.SORT(""x"")""#, false).unwrap(),
+        r#"="COM.MICROSOFT.SORT(""x"")""#
+    );
+    let bad = body.replace("rows-spanned=\"2\"", "rows-spanned=\"1048577\"");
+    let bytes = package("spreadsheet", content("spreadsheet", "", &bad), "", &[]).unwrap();
+    assert!(read(&bytes, &|_| Ok(())).is_err());
 }
