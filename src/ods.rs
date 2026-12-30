@@ -1,3 +1,5 @@
+mod checks;
+pub(crate) mod ranges;
 use super::*;
 use crate::odf::*;
 use ironcalc::base::{
@@ -320,7 +322,7 @@ fn risks(doc: &Document) -> Vec<&'static str> {
             "named-range" | "named-expression" => found.insert("Rangos con nombre"),
             "data-pilot-table" => found.insert("Tablas dinámicas"),
             "chart" | "object" => found.insert("Gráficos"),
-            "content-validation" => found.insert("Validación de datos"),
+
             _ => continue,
         };
     }
@@ -363,6 +365,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             model.add_sheet(name)?
         }
     }
+    let mut spans = Vec::new();
     let mut budget = 64_000_000i64;
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
@@ -386,6 +389,14 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 let w = repeats(cell, "number-columns-repeated", COLS)?;
                 if c + w - 1 > COLS {
                     return Err("ODS · columns".into());
+                }
+                let validation = attr(cell, "content-validation-name");
+                if !validation.is_empty() {
+                    spans.push((
+                        s,
+                        crate::records::Block::from(&area(s, r, c, h, w)),
+                        validation,
+                    ));
                 }
                 let ty = attr(cell, "value-type");
                 let f = attr(cell, "formula");
@@ -498,6 +509,8 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut book = Book::new(UserModel::from_model(model));
     book.compatibility.push(tr(WARNING));
     book.compatibility.extend(risks(&doc));
+    checks::apply(&mut book, &doc, spans)?;
+    book.loaded();
     Ok(book)
 }
 fn numeric_style(style: &Style) -> &'static str {
@@ -564,7 +577,7 @@ fn make_style(index: i32, style: &Style) -> String {
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let m = book.get_model();
-    let mut body = String::new();
+    let mut body = checks::definitions(book)?;
     let date = r#"<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>"#;
     let time = r#"<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>"#;
     let mut styles = format!(
@@ -583,7 +596,15 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         let s = index as u32;
         body += &format!("<table:table table:name=\"{}\">", esc(&sheet.name));
         // ODF requires column declarations before rows, even on a blank sheet.
-        let columns = sheet.dimension().max_column.max(1);
+        let rules = book
+            .settings(s)
+            .map(|v| v.rules.as_slice())
+            .unwrap_or_default();
+        let columns = sheet
+            .dimension()
+            .max_column
+            .max(1)
+            .max(rules.iter().map(|(b, _)| b.right).max().unwrap_or(1));
         let mut first = 1;
         while first <= columns {
             let width = sheet.get_column_width(first)?;
@@ -603,31 +624,52 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             );
             first = end;
         }
-        let mut last = 0;
+        // Split empty spans only at metadata boundaries, even for whole columns.
+        use std::collections::BTreeSet;
+        let mut rows = BTreeSet::from([1, 2]);
         for r in sheet.sheet_data.rows() {
-            if r > last + 1 {
-                body += &format!(
-                    r#"<table:table-row table:number-rows-repeated="{}"><table:table-cell/></table:table-row>"#,
-                    r - last - 1
-                )
+            rows.extend([r, r + 1]);
+        }
+        for (b, _) in rules {
+            rows.extend([b.top, b.bottom + 1]);
+        }
+        let mut rows = rows.into_iter().peekable();
+        while let Some(r) = rows.next() {
+            let Some(&next) = rows.peek() else { break };
+            body += &format!(
+                r#"<table:table-row table:number-rows-repeated="{}">"#,
+                next - r
+            );
+            let mut cells = sheet.sheet_data.cells_in_row(r).into_iter().peekable();
+            let mut cuts = BTreeSet::from([1, 2]);
+            for (c, _) in sheet.sheet_data.cells_in_row(r) {
+                cuts.extend([c, c + 1]);
             }
-            body += "<table:table-row>";
-            last = r;
-            let mut prev = 0;
-            for (c, cell) in sheet.sheet_data.cells_in_row(r) {
-                if c > prev + 1 {
-                    body += &format!(
-                        "<table:table-cell table:number-columns-repeated=\"{}\"/>",
-                        c - prev - 1
-                    )
+            for (b, _) in rules {
+                if r >= b.top && r <= b.bottom {
+                    cuts.extend([b.left, b.right + 1]);
                 }
-                prev = c;
+            }
+            let mut cuts = cuts.into_iter().peekable();
+            while let Some(c) = cuts.next() {
+                let Some(&end) = cuts.peek() else { break };
+                let mut attrs = String::new();
+                if let Some(i) = rules.iter().position(|(b, _)| b.contains(r, c)) {
+                    attrs = format!(r#" table:content-validation-name="v{s}_{i}""#);
+                }
+                let Some((_, cell)) = cells.next_if(|(x, _)| *x == c) else {
+                    body += &format!(
+                        r#"<table:table-cell{attrs} table:number-columns-repeated="{}"/>"#,
+                        end - c
+                    );
+                    continue;
+                };
                 let id = cell.get_style();
                 let style = m.get_style_for_cell(s, r, c)?;
                 if used.insert(id) {
                     styles += &make_style(id, &style)
                 }
-                body += &format!("<table:table-cell table:style-name=\"C{id}\"");
+                body += &format!("<table:table-cell{attrs} table:style-name=\"C{id}\"");
                 if let Some(i) = cell.get_formula() {
                     let (node, _) = m.parsed_formulas[index]
                         .get(i as usize)
@@ -680,13 +722,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                 };
                 body += &format!("><text:p>{}</text:p></table:table-cell>", text(&display));
             }
-            if prev == 0 {
-                body += "<table:table-cell/>"
-            }
             body += "</table:table-row>"
-        }
-        if last == 0 {
-            body += "<table:table-row><table:table-cell/></table:table-row>"
         }
         body += "</table:table>";
     }
