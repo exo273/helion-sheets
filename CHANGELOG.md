@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC15
+
+ODS exchange retains supported slash dates, twelve-hour timestamps, fractional second masks, vertical cell alignment and uniform header and footer fonts. Display precision is separate from the stored time value.
+
 ### Helion Suite RC14
 
 ODS print styles retain single-paragraph headers and footers with plain text, sheet names, live page numbers and page counts, including localized labels. Multi-region layouts and rich formatting are outside this support.
