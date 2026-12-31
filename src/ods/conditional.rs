@@ -197,6 +197,7 @@ fn rule_xml(
 }
 pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
     let mut xml = String::new();
+    let mut previous = None;
     for view in book.get_conditional_formatting_list(s)? {
         for piece in view.range.split_whitespace() {
             let Some((sheet, b)) = ranges::range(book, s, piece) else {
@@ -224,10 +225,22 @@ pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
             ) else {
                 continue;
             };
-            xml += &format!(
-                r#"<calcext:conditional-format calcext:target-range-address="{target}">{inner}</calcext:conditional-format>"#
-            );
+            // Keep adjacent rules in one Calc priority chain. Do not move
+            // a rule past another target, which may overlap this one.
+            if previous.as_ref() != Some(&target) {
+                if previous.is_some() {
+                    xml += "</calcext:conditional-format>";
+                }
+                xml += &format!(
+                    r#"<calcext:conditional-format calcext:target-range-address="{target}">"#
+                );
+                previous = Some(target);
+            }
+            xml += &inner;
         }
+    }
+    if previous.is_some() {
+        xml += "</calcext:conditional-format>";
     }
     Ok(if xml.is_empty() {
         xml
@@ -778,4 +791,45 @@ fn calc_conditions_roundtrip() {
         }
         assert_eq!(check(&copy, 10), formula);
     }
+}
+
+#[test]
+fn same_target_keeps_first_matching_color() {
+    let mut b = orders().unwrap();
+    for hex in ["#006600", "#CC0033"] {
+        b.add_conditional_formatting(
+            0,
+            "A2:A8",
+            Input::CellIs {
+                operator: Op::Equal,
+                formula: "1".into(),
+                formula2: None,
+                format: Dxf {
+                    font: Some(DxfFont {
+                        color: Color::from_rgb(hex).unwrap(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                stop_if_true: true,
+            },
+        )
+        .unwrap();
+    }
+    b.set_user_input(0, 2, 1, "1").unwrap();
+    let xml = write(&b, 0, &mut String::new()).unwrap();
+    assert_eq!(xml.matches("<calcext:conditional-format ").count(), 1);
+    assert_eq!(xml.matches("<calcext:condition ").count(), 2);
+    let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    let color = |book: &Book| {
+        book.get_model()
+            .get_extended_style_for_cell(0, 2, 1)
+            .unwrap()
+            .style
+            .font
+            .color
+            .clone()
+    };
+    assert_eq!(color(&b), Color::from_rgb("#CC0033").unwrap());
+    assert_eq!(color(&b), color(&copy));
 }
