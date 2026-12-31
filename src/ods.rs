@@ -2161,6 +2161,7 @@ fn implicit_reference_format_yields_to_edits() {
 // Calc resolves the default cell face through styles.xml, including print bands.
 #[derive(Debug, PartialEq)]
 pub(crate) struct DefaultFont {
+    named_family: Option<String>,
     family: String,
     generic: String,
     pitch: String,
@@ -2186,6 +2187,18 @@ impl DefaultFont {
         let generic = get("font-family-generic");
         let pitch = get("font-pitch");
         Some(Self {
+            // Calc print bands can use the named Default override.
+            named_family: doc
+                .descendants()
+                .find(|n| {
+                    n.has_tag_name("style")
+                        && attr(*n, "family") == "table-cell"
+                        && attr(*n, "name") == "Default"
+                })
+                .and_then(|n| n.children().find(|v| v.has_tag_name("text-properties")))
+                .map(|t| attr(t, "font-family"))
+                .filter(|v| !v.is_empty() && v.len() <= 255)
+                .map(str::to_owned),
             family: family.into(),
             generic: if matches!(
                 generic,
@@ -2206,6 +2219,7 @@ impl DefaultFont {
         })
     }
     fn xml(&self) -> (String, String) {
+        let named=self.named_family.as_ref().map(|f|format!(r#"<style:style style:name="Default" style:family="table-cell"><style:text-properties fo:font-family="{}"/></style:style>"#,esc(f))).unwrap_or_default();
         let mut fields = String::new();
         for (key, value) in [
             ("font-family-generic", &self.generic),
@@ -2225,17 +2239,21 @@ impl DefaultFont {
                 esc(&self.family)
             ),
             format!(
-                r#"<style:default-style style:family="table-cell"><style:text-properties style:font-name="HelionDefault"{size}/></style:default-style>"#
+                r#"<style:default-style style:family="table-cell"><style:text-properties style:font-name="HelionDefault"{size}/></style:default-style>{named}"#
             ),
         )
     }
 }
 #[test]
 fn default_font_alias_round_trip() {
-    let xml=Document::parse(r#"<doc><font-face name="A" font-family="'A &amp; B'" font-family-generic="swiss"/><default-style family="table-cell"><text-properties font-name="A" font-size="12pt"/></default-style></doc>"#).unwrap();
+    let xml=Document::parse(r#"<doc><font-face name="A" font-family="'A &amp; B'" font-family-generic="swiss"/><default-style family="table-cell"><text-properties font-name="A" font-size="12pt"/></default-style><style family="table-cell" name="Default"><text-properties font-family="Carlito"/></style></doc>"#).unwrap();
     let mut b = orders().unwrap();
     b.ods_font = DefaultFont::read(&xml);
     assert_eq!(b.ods_font.as_ref().unwrap().family, "A & B");
+    assert_eq!(
+        b.ods_font.as_ref().unwrap().named_family.as_deref(),
+        Some("Carlito")
+    );
     let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
     assert_eq!(b.ods_font, copy.ods_font);
 }
