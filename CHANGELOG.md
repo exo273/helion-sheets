@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.52
+
+Hybrid ODS exports eight dynamic bands per sign for supported automatic data bars. Matching maps and metadata restore the continuous rule in Sheets.
+
 ## 1.0.0-rc.51
 
 Hybrid ODS now emits dynamic color bands for supported scales and restores the continuous scale when the corresponding maps and metadata survive.
