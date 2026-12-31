@@ -273,9 +273,19 @@ fn styles(
     dollars: &mut std::collections::HashSet<String>,
     thai: &mut std::collections::HashSet<String>,
     xml: &Document,
+    faces: &mut HashMap<String, String>,
     shared: &HashMap<String, Style>,
     compact: &mut HashMap<String, String>,
 ) -> HashMap<String, Style> {
+    // style:font-name references a font-face declaration, not necessarily
+    // an installed family. Local declarations override the shared aliases.
+    for node in xml.descendants().filter(|n| n.has_tag_name("font-face")) {
+        let name = attr(node, "name");
+        let family = attr(node, "font-family");
+        if !name.is_empty() && !family.is_empty() && family.len() <= 257 {
+            faces.insert(name.into(), family.into());
+        }
+    }
     for n in xml.descendants().filter(|n| {
         matches!(
             n.tag_name().name(),
@@ -418,7 +428,15 @@ fn styles(
                         }
                     }
                     "font-name" | "font-family" => {
-                        let face = a.value().trim_matches(['\'', '"']);
+                        let value = if a.name() == "font-name" {
+                            faces
+                                .get(a.value())
+                                .map(String::as_str)
+                                .unwrap_or(a.value())
+                        } else {
+                            a.value()
+                        };
+                        let face = value.trim_matches(['\'', '"']);
                         if !face.is_empty() && face.len() <= 255 {
                             style.font.name = face.into();
                             style.font.scheme = ironcalc::base::types::FontScheme::None;
@@ -521,6 +539,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
     let mut default_font = None;
+    let mut faces = HashMap::new();
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
@@ -541,6 +560,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             &mut dollars,
             &mut thai,
             &shared,
+            &mut faces,
             &HashMap::new(),
             &mut compact,
         );
@@ -553,6 +573,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         &mut dollars,
         &mut thai,
         &doc,
+        &mut faces,
         &formats,
         &mut compact,
     ));
@@ -2214,6 +2235,25 @@ fn default_font_alias_round_trip() {
     assert_eq!(b.ods_font.as_ref().unwrap().family, "A & B");
     let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
     assert_eq!(b.ods_font, copy.ods_font);
+}
+
+#[test]
+fn ods_font_aliases_are_not_literal_family_names() {
+    let styles = r#"<style:font-face style:name="Sans1" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" svg:font-family="'Liberation Sans'"/><style:style style:name="A" style:family="table-cell"><style:text-properties style:font-name="Sans1"/></style:style><style:style style:name="B" style:family="table-cell"><style:text-properties fo:font-family="Sans1"/></style:style>"#;
+    let body = r#"<table:table table:name="A"><table:table-row><table:table-cell table:style-name="A" office:value-type="float" office:value="1"/><table:table-cell table:style-name="B" office:value-type="float" office:value="2"/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let book = read(&data, &|_| Ok(())).unwrap();
+    let copy = read(&encode(&book).unwrap(), &|_| Ok(())).unwrap();
+    for b in [&book, &copy] {
+        assert_eq!(
+            b.get_model().get_style_for_cell(0, 1, 1).unwrap().font.name,
+            "Liberation Sans"
+        );
+        assert_eq!(
+            b.get_model().get_style_for_cell(0, 1, 2).unwrap().font.name,
+            "Sans1"
+        );
+    }
 }
 
 #[test]
