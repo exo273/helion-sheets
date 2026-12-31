@@ -1558,7 +1558,13 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                                 body += r#" office:string-value="""#;
                                 ei.to_string()
                             }
-                            _ => v,
+                            _ => {
+                                // Use the current evaluated value, never the stale input cache.
+                                if cell.get_formula().is_some() && !v.contains(['\n', '\r', '\t']) {
+                                    body += &format!(r#" office:string-value="{}""#, esc(&v));
+                                }
+                                v
+                            }
                         }
                     }
                 };
@@ -2311,4 +2317,32 @@ fn split_trailing_rows_do_not_expand_column_defaults() {
     let b = read(&data, &|_| Ok(())).unwrap();
     assert!(b.get_model().get_style_for_cell(0, 1, 1).unwrap().font.b);
     assert!(encode(&b).unwrap().len() < 100_000);
+}
+
+#[test]
+fn typed_formula_cache_tracks_edits() {
+    let styles = r#"<number:text-style style:name="txt"><number:text-content/></number:text-style><style:style style:family="table-cell" style:name="T" style:data-style-name="txt"/>"#;
+    let body = r#"<table:table table:name="Sheet1"><table:table-row><table:table-cell table:style-name="T" office:value-type="float" office:value="9"/><table:table-cell table:formula="of:=[.A1]" office:value-type="float" office:value="72"/><table:table-cell table:formula="of:=&quot;x&quot;&amp;[.A1]" office:value-type="string" office:string-value="stale"/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", styles, body), "", &[]).unwrap();
+    let mut b = read(&data, &|_| Ok(())).unwrap();
+    for val in [9, 13] {
+        if val == 13 {
+            b.set_user_input(0, 1, 1, "13").unwrap();
+            b.update_range_style(&area(0, 1, 1, 1, 1), "num_fmt", "General")
+                .unwrap();
+        }
+        let bytes = encode(&b).unwrap();
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        let doc = Document::parse(&xml).unwrap();
+        let cells: Vec<_> = doc
+            .descendants()
+            .filter(|v| !attr(*v, "formula").is_empty())
+            .collect();
+        if val == 9 {
+            assert!(xml.contains("<number:text-style"));
+        }
+        assert_eq!(attr(cells[0], "value"), val.to_string());
+        assert_eq!(attr(cells[1], "string-value"), format!("x{val}"));
+        b = read(&bytes, &|_| Ok(())).unwrap();
+    }
 }
