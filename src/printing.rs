@@ -327,6 +327,14 @@ impl Plan {
         }
         let _ = c.restore();
     }
+    fn visual(&self, u: &Ui) -> Res<Vec<u8>> {
+        use helion_core::visual_odf::*;
+        let mut copy = CopyBook::new(Format::Spreadsheet)?;
+        for n in 0..self.count() {
+            copy.page(self.w, self.h, |c| self.draw(u, c, n))?;
+        }
+        copy.finish()
+    }
     async fn pdf(&self, u: &Ui, window: Option<&gtk::Window>) -> Res<Vec<u8>> {
         let err = |e: gtk::cairo::Error| e.to_string();
         let surface =
@@ -398,15 +406,24 @@ fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) 
         _ => {}
     }
 }
-async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>) -> Res<()> {
+async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>, visual: bool) -> Res<()> {
+    let ext = if visual { "ods" } else { "pdf" };
     let filter = gtk::FileFilter::new();
-    filter.add_suffix("pdf");
+    filter.add_suffix(ext);
     let name = u.book.borrow().get_worksheets_properties()[u.sheet.get() as usize]
         .name
         .clone();
     let chooser = gtk::FileDialog::builder()
-        .title(tr("Exportar PDF"))
-        .initial_name(format!("{name}.pdf"))
+        .title(tr(if visual {
+            "ODF estricto · Solo imagen"
+        } else {
+            "Exportar PDF"
+        }))
+        .initial_name(if visual {
+            format!("{name}.visual.ods")
+        } else {
+            format!("{name}.pdf")
+        })
         .default_filter(&filter)
         .build();
     let file = match chooser.save_future(Some(&window)).await {
@@ -415,6 +432,20 @@ async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>) -> Res<()> {
         Err(e) => return Err(e.to_string()),
     };
     let mut p = file.path().ok_or("Elige una carpeta local")?;
+    if visual {
+        if !p.extension().is_some_and(|v| v.eq_ignore_ascii_case("ods")) {
+            p.as_mut_os_string().push(".ods");
+        }
+        if p.exists() {
+            return Err(tr("Elige un nombre nuevo").into());
+        }
+        let bytes = plan.visual(&u)?;
+        std::fs::File::create_new(p)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))
+            .map_err(|e| e.to_string())?;
+        window.close();
+        return Ok(());
+    }
     if !p.extension().is_some_and(|v| v.eq_ignore_ascii_case("pdf")) {
         p.as_mut_os_string().push(".pdf");
         if p.exists() {
@@ -553,6 +584,11 @@ impl Ui {
         } else {
             print.add_css_class("suggested-action")
         }
+        let visual = Button::with_label(tr("ODF estricto · Solo imagen"));
+        save.bind_property("sensitive", &visual, "sensitive")
+            .sync_create()
+            .build();
+        foot.append(&visual);
         foot.append(&save);
         foot.append(&print);
         let page = Rc::new(Cell::new(0usize));
@@ -676,22 +712,25 @@ impl Ui {
                 send_print(&ui, &w, p, page.get())
             }
         });
-        let weak = window.downgrade();
-        let ui = self.clone();
-        save.connect_clicked(move |_| {
-            if let (Some(w), Some(p)) = (weak.upgrade(), state.borrow().clone()) {
-                let u = ui.clone();
-                glib::spawn_future_local(async move {
-                    if let Err(e) = export(u, w.clone(), p).await {
-                        gtk::AlertDialog::builder()
-                            .message(tr("No se pudo exportar"))
-                            .detail(e)
-                            .build()
-                            .show(Some(&w))
-                    }
-                });
-            }
-        });
+        for (button, is_visual) in [(save, false), (visual, true)] {
+            let state = state.clone();
+            let weak = window.downgrade();
+            let ui = self.clone();
+            button.connect_clicked(move |_| {
+                if let (Some(w), Some(p)) = (weak.upgrade(), state.borrow().clone()) {
+                    let u = ui.clone();
+                    glib::spawn_future_local(async move {
+                        if let Err(e) = export(u, w.clone(), p, is_visual).await {
+                            gtk::AlertDialog::builder()
+                                .message(tr("No se pudo exportar"))
+                                .detail(e)
+                                .build()
+                                .show(Some(&w))
+                        }
+                    });
+                }
+            });
+        }
         window.present()
     }
 }
@@ -807,4 +846,37 @@ fn anchored_print_area() {
     surface
         .with_data(|data| assert!(data.iter().any(|v| *v != 0)))
         .unwrap();
+}
+
+#[test]
+#[ignore = "requires GTK display, HELION_INPUT and HELION_VISUAL output directory"]
+fn audit_visual_sheet() {
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.SheetsVisualTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let path = std::path::PathBuf::from(std::env::var_os("HELION_INPUT").unwrap());
+    let output = std::path::PathBuf::from(std::env::var_os("HELION_VISUAL").unwrap())
+        .join(path.file_name().unwrap());
+    let book = crate::ods::read(&std::fs::read(path).unwrap(), &|_| Ok(())).unwrap();
+    let u = build(&app, book, None);
+    let s = u.sheet.get();
+    let (h, w) = dim(&u.book.borrow(), s);
+    let plan = Plan::new(
+        &u.book.borrow(),
+        &area(s, 1, 1, h, w),
+        true,
+        Options {
+            charts: true,
+            fit: 2,
+            margin: 15. * MM,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let data = plan.visual(&u).unwrap();
+    assert!(!data.is_empty());
+    std::io::Write::write_all(&mut std::fs::File::create_new(output).unwrap(), &data).unwrap();
 }
