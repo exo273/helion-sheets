@@ -406,7 +406,13 @@ fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) 
         _ => {}
     }
 }
-async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>, visual: bool) -> Res<()> {
+async fn export(
+    u: Rc<Ui>,
+    window: gtk::Window,
+    plan: Rc<Plan>,
+    visual: bool,
+    hybrid: bool,
+) -> Res<()> {
     let ext = if visual { "ods" } else { "pdf" };
     let filter = gtk::FileFilter::new();
     filter.add_suffix(ext);
@@ -414,12 +420,16 @@ async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>, visual: bool) ->
         .name
         .clone();
     let chooser = gtk::FileDialog::builder()
-        .title(tr(if visual {
+        .title(tr(if hybrid {
+            "ODF híbrido"
+        } else if visual {
             "ODF estricto · Solo imagen"
         } else {
             "Exportar PDF"
         }))
-        .initial_name(if visual {
+        .initial_name(if hybrid {
+            format!("{name}.hybrid.ods")
+        } else if visual {
             format!("{name}.visual.ods")
         } else {
             format!("{name}.pdf")
@@ -439,7 +449,11 @@ async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>, visual: bool) ->
         if p.exists() {
             return Err(tr("Elige un nombre nuevo").into());
         }
-        let bytes = plan.visual(&u)?;
+        let bytes = if hybrid {
+            crate::ods::hybrid(&u.book.borrow())?
+        } else {
+            plan.visual(&u)?
+        };
         std::fs::File::create_new(p)
             .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))
             .map_err(|e| e.to_string())?;
@@ -588,6 +602,8 @@ impl Ui {
         save.bind_property("sensitive", &visual, "sensitive")
             .sync_create()
             .build();
+        let hybrid = Button::with_label(tr("ODF híbrido"));
+        foot.append(&hybrid);
         foot.append(&visual);
         foot.append(&save);
         foot.append(&print);
@@ -712,7 +728,11 @@ impl Ui {
                 send_print(&ui, &w, p, page.get())
             }
         });
-        for (button, is_visual) in [(save, false), (visual, true)] {
+        for (button, is_visual, is_hybrid) in [
+            (save, false, false),
+            (visual, true, false),
+            (hybrid, true, true),
+        ] {
             let state = state.clone();
             let weak = window.downgrade();
             let ui = self.clone();
@@ -720,7 +740,7 @@ impl Ui {
                 if let (Some(w), Some(p)) = (weak.upgrade(), state.borrow().clone()) {
                     let u = ui.clone();
                     glib::spawn_future_local(async move {
-                        if let Err(e) = export(u, w.clone(), p, is_visual).await {
+                        if let Err(e) = export(u, w.clone(), p, is_visual, is_hybrid).await {
                             gtk::AlertDialog::builder()
                                 .message(tr("No se pudo exportar"))
                                 .detail(e)
