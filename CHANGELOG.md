@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.41
+
+Rebuilt without functional changes. All 42 ODS samples retained their page count. The dynamic clock check passed in both time zones.
+
 ## 1.0.0-rc.40
 
 Rebuilt for RC40 without functional changes. All 42 ODS samples retained pagination. Printed output matched on 64 of 65 pages historically and all 65 with a controlled clock.
