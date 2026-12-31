@@ -1,5 +1,6 @@
 // Calc stores conditional formats in its extended ODF namespace.
 use super::*;
+mod bars;
 pub(super) mod maps;
 mod scale;
 use ironcalc::base::{
@@ -611,7 +612,7 @@ fn dynamic_styles() {
     let xml = unpack(&hybrid, "spreadsheet").unwrap().1;
     assert!(!xml.contains("<calcext:") && xml.contains("table:formula="));
     let mut mixed = read(&hybrid, &|_| Ok(())).unwrap();
-    assert_eq!(mixed.get_conditional_formatting_list(0).unwrap().len(), 3);
+    assert_eq!(mixed.get_conditional_formatting_list(0).unwrap().len(), 4);
     let marked = |m: &Book, c| {
         m.get_model()
             .get_extended_style_for_cell(0, 2, c)

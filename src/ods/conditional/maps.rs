@@ -73,19 +73,34 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: boo
                 for view in &rules {
                     if hybrid
                         && rules.len() == 1
-                        && let Stored::ColorScale { thresholds } = &view.cf_rule
+                        && matches!(
+                            view.cf_rule,
+                            Stored::ColorScale { .. } | Stored::DataBar { .. }
+                        )
                     {
                         if left != right {
                             return None;
                         }
                         let base = esc(ranges::address(book, s, b).split(':').next()?);
-                        maps = scale::export(
-                            b,
-                            thresholds,
-                            &format!("{s}x{}", view.index),
-                            &base,
-                            &mut defs_for_group,
-                        )?;
+                        let key = format!("{s}x{}", view.index);
+                        maps = if let Stored::ColorScale { thresholds } = &view.cf_rule {
+                            scale::export(b, thresholds, &key, &base, &mut defs_for_group)?
+                        } else {
+                            let style = book.get_cell_style(s, top, col).ok()?;
+                            for r in top + 1..=bottom {
+                                if book.get_cell_style(s, r, col).ok()?.num_fmt != style.num_fmt {
+                                    return None;
+                                }
+                            }
+                            bars::export(
+                                b,
+                                &view.cf_rule,
+                                &key,
+                                &base,
+                                &mut defs_for_group,
+                                &style,
+                            )?
+                        };
                         scale_budget = scale_budget
                             .checked_sub(maps.len().checked_mul((bottom - top + 1) as usize)?)?;
                         continue;
@@ -194,7 +209,9 @@ impl Import {
             .descendants()
             .filter(|n| n.has_tag_name("style") && attr(*n, "family") == "table-cell")
         {
-            let rules: Vec<_> = if let Some(rule) = scale::read(style, formats) {
+            let rules: Vec<_> = if let Some(rule) =
+                scale::read(style, formats).or_else(|| bars::read(style, formats))
+            {
                 vec![rule]
             } else {
                 style
