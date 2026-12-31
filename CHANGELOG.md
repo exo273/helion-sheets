@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.48
+
+Strict ODF · Image only exports a separate static copy using the native renderer. Keep the editable source for text, formulas and accessibility. Available from the Print preview. The selected print area of the active sheet is rendered as one image per output sheet.
+
 ## 1.0.0-rc.47
 
 Rebuilt without functional changes. All 132 general tests and the separate interoperability check passed. The OpenDocument corpus was exported and printed again.
