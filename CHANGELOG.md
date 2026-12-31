@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.44
+
+Rebuilt without functional changes. 132 general tests and the separate interoperability check passed. Historical print comparisons carry forward from RC43.
+
 ## 1.0.0-rc.43
 
 Rebuilt for RC43 without functional changes. All 42 spreadsheets kept their page count and 64 of 65 printed pages matched. With a common clock all 65 matched.
