@@ -1251,12 +1251,15 @@ fn make_style(index: &str, style: &Style, extra: CellExtra, rules: &str) -> Stri
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
-    encode_mode(book, false)
+    encode_mode(book, false, false)
 }
 pub(crate) fn hybrid(book: &Book) -> Res<Vec<u8>> {
-    encode_mode(book, true)
+    encode_mode(book, true, false)
 }
-fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
+pub(crate) fn calc_hybrid(book: &Book) -> Res<Vec<u8>> {
+    encode_mode(book, true, true)
+}
+fn encode_mode(book: &Book, strict: bool, calc: bool) -> Res<Vec<u8>> {
     let m = book.get_model();
     let mut body = checks::definitions(book)?;
     let date = r#"<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>"#;
@@ -1280,7 +1283,7 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
-        let maps = conditional::maps::export(book, s, &mut defs, strict);
+        let maps = conditional::maps::export(book, s, &mut defs, strict, calc);
         let snapshot = strict && !book.get_conditional_formatting_list(s)?.is_empty();
         let extras = book
             .settings(s)
@@ -1503,7 +1506,18 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
                     }
                     st
                 } else {
-                    m.get_style_for_cell(s, r, c)?
+                    let mut st = m.get_style_for_cell(s, r, c)?;
+                    // Calc fades gradient bars to white. Keep the amount
+                    // readable at both ends in the LibreOffice copy.
+                    if calc
+                        && mapped.is_some_and(|(_, rules)| rules.is_empty())
+                        && let Color::Rgb(ink) = &st.font.color
+                        && crate::styles::contrast(ink) == "#172333"
+                    {
+                        st.font.color = Color::from_rgb("#172333")?;
+                        st.fill.color = Color::from_rgb("#EFF4F8")?;
+                    }
+                    st
                 };
                 let extra = extras
                     .and_then(|map| map.get(&(r, c)))
@@ -1638,6 +1652,11 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
         }
         if let Some(n) = names.remove(&Some(s)) {
             body += &n;
+        }
+        if let Some(m) = &maps
+            && !m.1.is_empty()
+        {
+            body += &conditional::write_selected(book, s, &mut defs, Some(&m.1))?;
         }
         if !strict && maps.is_none() {
             body += &conditional::write(book, s, &mut defs)?;
@@ -2027,6 +2046,13 @@ fn audit_odf_corpus() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|v| v.to_str()) != Some("ods") {
             continue;
+        }
+        if let Some(dir) = std::env::var_os("HELION_LIBREOFFICE") {
+            std::fs::write(
+                std::path::Path::new(&dir).join(path.file_name().unwrap()),
+                calc_hybrid(&read(&std::fs::read(&path).unwrap(), &|_| Ok(())).unwrap()).unwrap(),
+            )
+            .unwrap();
         }
         if let Some(dir) = std::env::var_os("HELION_HYBRID") {
             std::fs::write(

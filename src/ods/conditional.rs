@@ -88,7 +88,7 @@ fn rule_xml(
             ..
         } => {
             let mut xml = format!(
-                r#"<calcext:data-bar calcext:positive-color="{}" calcext:negative-color="{}" calcext:gradient="{is_gradient}" calcext:show-value="{show_value}">"#,
+                r#"<calcext:data-bar calcext:min-length="0" calcext:max-length="100" calcext:positive-color="{}" calcext:negative-color="{}" calcext:gradient="{is_gradient}" calcext:show-value="{show_value}">"#,
                 esc(color(positive_color)?),
                 esc(color(negative_color)?)
             );
@@ -199,9 +199,20 @@ fn rule_xml(
     }
 }
 pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
+    write_selected(book, s, defs, None)
+}
+pub(super) fn write_selected(
+    book: &Book,
+    s: u32,
+    defs: &mut String,
+    selected: Option<&std::collections::BTreeSet<usize>>,
+) -> Res<String> {
     let mut xml = String::new();
     let mut previous = None;
     for view in book.get_conditional_formatting_list(s)? {
+        if selected.is_some_and(|ids| !ids.contains(&view.index)) {
+            continue;
+        }
         for piece in view.range.split_whitespace() {
             let Some((sheet, b)) = ranges::range(book, s, piece) else {
                 continue;
@@ -923,4 +934,29 @@ fn same_target_keeps_first_matching_color() {
     };
     assert_eq!(color(&b), Color::from_rgb("#CC0033").unwrap());
     assert_eq!(color(&b), color(&copy));
+}
+
+#[test]
+fn calc_profile_preserves_continuous_bars_and_maps() {
+    let mut book = overview().unwrap();
+    for _ in 0..2 {
+        let bytes = super::calc_hybrid(&book).unwrap();
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        assert_eq!(xml.matches("<calcext:data-bar ").count(), 1);
+        assert!(xml.contains("helion-scale") && !xml.contains("helion-bar"));
+        book = read(&bytes, &|_| Ok(())).unwrap();
+        assert_eq!(book.get_conditional_formatting_list(0).unwrap().len(), 2);
+        let fraction = |b: &Book| {
+            b.get_model()
+                .get_extended_style_for_cell(0, 2, 6)
+                .unwrap()
+                .data_bar
+                .unwrap()
+                .value
+        };
+        book.set_user_input(0, 2, 6, "96").unwrap();
+        let first = fraction(&book);
+        book.set_user_input(0, 2, 6, "97").unwrap();
+        assert!(fraction(&book) > first && fraction(&book) - first < 0.01);
+    }
 }

@@ -3,7 +3,10 @@
 use super::*;
 use crate::records::Block;
 #[derive(Default)]
-pub(in crate::ods) struct Maps(std::collections::BTreeMap<(i32, i32), (i32, String)>);
+pub(in crate::ods) struct Maps(
+    std::collections::BTreeMap<(i32, i32), (i32, String)>,
+    pub(in crate::ods) std::collections::BTreeSet<usize>,
+);
 impl Maps {
     pub(in crate::ods) fn at(&self, c: i32, r: i32) -> Option<(i32, &str)> {
         let ((_, top), (bottom, xml)) = self.0.range((c, 1)..=(c, r)).next_back()?;
@@ -11,7 +14,13 @@ impl Maps {
     }
 }
 
-pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: bool) -> Option<Maps> {
+pub(in crate::ods) fn export(
+    book: &Book,
+    s: u32,
+    defs: &mut String,
+    hybrid: bool,
+    calc: bool,
+) -> Option<Maps> {
     let mut ranges = Maps::default();
     let mut scale_budget = 16 * 1024 * 1024usize;
     let mut budget = 65536usize;
@@ -50,6 +59,20 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: boo
         let (left, top, right, bottom) = key;
         if blocked.contains(&key) {
             continue;
+        }
+        // Keep independent bars continuous without replacing unrelated
+        // standard maps. Overlapping chains retain the hybrid fallback.
+        if calc && rules.len() == 1 && matches!(rules[0].cf_rule, Stored::DataBar { .. }) {
+            let view = rules[0];
+            let rule = &ws.conditional_formatting.get(view.index)?.cf_rule;
+            if rule_xml(book, s, view.index, rule, "", &mut String::new()).is_some() {
+                budget = budget.checked_sub((right - left + 1) as usize)?;
+                for col in left..=right {
+                    ranges.0.insert((col, top), (bottom, String::new()));
+                }
+                ranges.1.insert(view.index);
+                continue;
+            }
         }
         let mut defs_for_group = String::new();
         let built = (|| {
@@ -422,7 +445,7 @@ fn distinct_targets_keep_their_own_maps() {
         assert_eq!(b.get_conditional_formatting_list(0).unwrap().len(), 3);
     }
     add(&mut b, "A3:A5", "4");
-    assert!(export(&b, 0, &mut String::new(), false).is_none());
+    assert!(export(&b, 0, &mut String::new(), false, false).is_none());
 }
 
 #[test]
