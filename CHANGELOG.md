@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.53
+
+The LibreOffice ODS option combines native continuous Calc data bars with standard style maps on independent ranges. Portable hybrid ODS remains available.
+
 ## 1.0.0-rc.52
 
 Hybrid ODS exports eight dynamic bands per sign for supported automatic data bars. Matching maps and metadata restore the continuous rule in Sheets.
