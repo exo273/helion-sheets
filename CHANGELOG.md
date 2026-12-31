@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC33
+
+- Exchange Calc range comparisons, unique values, errors, averages, rankings and formula rules based at the start of the target range. Preserve explicit font overrides. Conditional font size survives export but the grid renders the base size.
+
 ## Unreleased · Helion Suite RC29
 
 Resolve font aliases in ODS cell styles. Avoid expanding column defaults across split trailing padding rows in full-height Calc sheets.
