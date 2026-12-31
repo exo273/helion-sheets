@@ -1,34 +1,38 @@
 # Changelog
 
-## Unreleased · Helion Suite RC38
+## 1.0.0-rc.38
+
+Calc workbooks retain cached formula results, numeric text masks, anchored shapes and conditional formatting priorities. Eligible numeric comparisons and literal text searches now use standard ODF style maps. Text searches currently cover printable ASCII on a populated single-column range of up to 65,536 cells. 64 of 65 pages matched, up from 57 in RC27. The remaining page contains a live clock.
+
+### RC38 · Development milestone
 
 ODS now writes eligible literal contains-text rules as standard style maps with a relative OpenFormula expression. This covers printable ASCII terms on one populated column range. Other cases retain Calc extensions.
 
-## Unreleased · Helion Suite RC37
+### RC37 · Development milestone
 
 ODS can now use standard style maps for numeric comparisons on a single populated column range. Rules remain editable after reopening. Other ranges and more complex formats retain the Calc extension path. SolverModel.ods now passes the strict XML check.
 
-## Unreleased · Helion Suite RC36
+### RC36 · Development milestone
 
 Retain Calc text display masks on numeric values. Export explicit single-line formula string results and test that numeric and text caches reflect edits to referenced cells.
 
-## Unreleased · Helion Suite RC35
+### RC35 · Development milestone
 
 Read, display, print and save simple two-cell anchored rectangles and ellipses in ODS. Adjust the anchor range when inserting or deleting rows and columns. Transforms, shape text and complex fills remain unsupported.
 
-## Unreleased · Helion Suite RC34
+### RC34 · Development milestone
 
 Keep adjacent Calc conditions on the same range in priority order. Apply conditional font sizes in the grid and restore the base size when the rule stops matching. Retain the named Default typeface for printed headers and footers.
 
-## Unreleased · Helion Suite RC33
+### RC33 · Development milestone
 
 - Exchange Calc range comparisons, unique values, errors, averages, rankings and formula rules based at the start of the target range. Preserve explicit font overrides. Conditional font size survives export but the grid renders the base size.
 
-## Unreleased · Helion Suite RC29
+### RC29 · Development milestone
 
 Resolve font aliases in ODS cell styles. Avoid expanding column defaults across split trailing padding rows in full-height Calc sheets.
 
-## Unreleased · Helion Suite RC28
+### RC28 · Development milestone
 
 Preserve inherited column formatting on repeated blank ODS cells while respecting explicit row and cell styles.
 
