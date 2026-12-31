@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.40
+
+Rebuilt for RC40 without functional changes. All 42 ODS samples retained pagination. Printed output matched on 64 of 65 pages historically and all 65 with a controlled clock.
+
 ## 1.0.0-rc.39
 
 Independent populated single-column targets can now use standard ODF style maps across multiple columns, with a shared limit of 65,536 cells. Gaps, partial overlaps and unsupported rules retain the Calc fallback. Calc 24.2.7 preserved all three targets in the additional test.
