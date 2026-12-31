@@ -406,13 +406,16 @@ fn send_print(u: &Rc<Ui>, parent: &gtk::Window, plan: Rc<Plan>, current: usize) 
         _ => {}
     }
 }
-async fn export(
-    u: Rc<Ui>,
-    window: gtk::Window,
-    plan: Rc<Plan>,
-    visual: bool,
-    hybrid: bool,
-) -> Res<()> {
+#[derive(Clone, Copy, PartialEq)]
+enum Output {
+    Pdf,
+    Visual,
+    Hybrid,
+    Calc,
+}
+async fn export(u: Rc<Ui>, window: gtk::Window, plan: Rc<Plan>, format: Output) -> Res<()> {
+    let visual = format != Output::Pdf;
+    let hybrid = format == Output::Hybrid;
     let ext = if visual { "ods" } else { "pdf" };
     let filter = gtk::FileFilter::new();
     filter.add_suffix(ext);
@@ -420,14 +423,18 @@ async fn export(
         .name
         .clone();
     let chooser = gtk::FileDialog::builder()
-        .title(tr(if hybrid {
+        .title(tr(if format == Output::Calc {
+            "LibreOffice · ODS"
+        } else if hybrid {
             "ODF híbrido"
         } else if visual {
             "ODF estricto · Solo imagen"
         } else {
             "Exportar PDF"
         }))
-        .initial_name(if hybrid {
+        .initial_name(if format == Output::Calc {
+            format!("{name}.calc.ods")
+        } else if hybrid {
             format!("{name}.hybrid.ods")
         } else if visual {
             format!("{name}.visual.ods")
@@ -449,7 +456,9 @@ async fn export(
         if p.exists() {
             return Err(tr("Elige un nombre nuevo").into());
         }
-        let bytes = if hybrid {
+        let bytes = if format == Output::Calc {
+            crate::ods::calc_hybrid(&u.book.borrow())?
+        } else if hybrid {
             crate::ods::hybrid(&u.book.borrow())?
         } else {
             plan.visual(&u)?
@@ -603,6 +612,13 @@ impl Ui {
             .sync_create()
             .build();
         let hybrid = Button::with_label(tr("ODF híbrido"));
+        let calc = Button::with_label("LibreOffice · ODS");
+        for button in [&calc, &hybrid] {
+            save.bind_property("sensitive", button, "sensitive")
+                .sync_create()
+                .build();
+        }
+        foot.append(&calc);
         foot.append(&hybrid);
         foot.append(&visual);
         foot.append(&save);
@@ -728,10 +744,11 @@ impl Ui {
                 send_print(&ui, &w, p, page.get())
             }
         });
-        for (button, is_visual, is_hybrid) in [
-            (save, false, false),
-            (visual, true, false),
-            (hybrid, true, true),
+        for (button, format) in [
+            (save, Output::Pdf),
+            (visual, Output::Visual),
+            (hybrid, Output::Hybrid),
+            (calc, Output::Calc),
         ] {
             let state = state.clone();
             let weak = window.downgrade();
@@ -740,7 +757,7 @@ impl Ui {
                 if let (Some(w), Some(p)) = (weak.upgrade(), state.borrow().clone()) {
                     let u = ui.clone();
                     glib::spawn_future_local(async move {
-                        if let Err(e) = export(u, w.clone(), p, is_visual, is_hybrid).await {
+                        if let Err(e) = export(u, w.clone(), p, format).await {
                             gtk::AlertDialog::builder()
                                 .message(tr("No se pudo exportar"))
                                 .detail(e)
