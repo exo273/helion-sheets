@@ -22,19 +22,28 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<(
             }
             range = Some(b);
         }
-        let Stored::CellIs {
-            operator, formula, ..
-        } = &view.cf_rule
-        else {
-            return None;
+        let condition = match &view.cf_rule {
+            Stored::CellIs {
+                operator, formula, ..
+            } => {
+                let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
+                format!("cell-content(){sign}{}", number(formula)?)
+            }
+            Stored::Text {
+                operator: TextOperator::Contains,
+                value,
+                ..
+            } if !value.is_empty() && value.is_ascii() && !value.chars().any(char::is_control) => {
+                // FIND treats wildcards as literals. Relative references follow the range.
+                contains(value, &addr(b.top, b.left))
+            }
+            _ => return None,
         };
-        let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
-        let value = number(formula)?;
         let base = esc(ranges::address(book, s, b).split(':').next()?);
         rule_xml(book, s, view.index, &view.cf_rule, &base, &mut named)?;
         maps += &format!(
-            r#"<style:map style:condition="cell-content(){}{value}" style:apply-style-name="Cond{s}x{}" style:base-cell-address="{base}"/>"#,
-            esc(sign),
+            r#"<style:map style:condition="{}" style:apply-style-name="Cond{s}x{}" style:base-cell-address="{base}"/>"#,
+            esc(&condition),
             view.index
         );
     }
@@ -143,4 +152,22 @@ fn numeric_maps_remain_live_and_scoped() {
     }
     b.set_user_input(0, 2, 1, "2").unwrap();
     assert!(!red(&b, 2) && red(&b, 3));
+}
+
+fn contains(value: &str, cell: &str) -> String {
+    format!(
+        r#"is-true-formula(ISNUMBER(FIND(LOWER("{}");LOWER([.{cell}]))))"#,
+        value.replace('"', "\"\"")
+    )
+}
+
+pub(super) fn literal(n: Node) -> Option<String> {
+    let s = attr(n, "condition");
+    let cell = attr(n, "base-cell-address").rsplit_once('.')?.1;
+    parse(cell)?;
+    let value = s
+        .strip_prefix(r#"is-true-formula(ISNUMBER(FIND(LOWER(""#)?
+        .strip_suffix(&format!(r#"");LOWER([.{cell}]))))"#))?
+        .replace("\"\"", "\"");
+    (contains(&value, cell) == s).then_some(value)
 }

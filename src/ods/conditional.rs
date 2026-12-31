@@ -361,6 +361,14 @@ fn decode(
                 ..Default::default()
             };
             let v = if n.has_tag_name("map") {
+                if let Some(value) = maps::literal(n) {
+                    return Some(Input::Text {
+                        operator: TextOperator::Contains,
+                        value,
+                        format,
+                        stop_if_true: false,
+                    });
+                }
                 let test = attr(n, "condition").strip_prefix("cell-content()")?.trim();
                 let (op, _) = OPS.iter().find(|(op, _)| test.starts_with(op))?;
                 number(&test[op.len()..])?;
@@ -624,7 +632,13 @@ fn text_conditions_keep_literal_and_color() {
         },
     )
     .unwrap();
-    let mut copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
+    for r in 1..=4 {
+        b.set_user_input(0, r, 1, "Coffee").unwrap();
+    }
+    let data = encode(&b).unwrap();
+    let xml = unpack(&data, "spreadsheet").unwrap().1;
+    assert!(xml.contains("ISNUMBER(FIND(") && !xml.contains("calcext:condition"));
+    let mut copy = read(&data, &|_| Ok(())).unwrap();
     copy.set_user_input(0, 2, 1, literal).unwrap();
     let current = copy
         .get_model()
