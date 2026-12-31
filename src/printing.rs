@@ -137,6 +137,7 @@ struct Plan {
     y: Vec<Band>,
     header: Option<(i32, f64, f64)>,
     objects: Vec<(usize, f64, f64)>,
+    shapes: Vec<(usize, [f64; 4])>,
 }
 impl Plan {
     fn new(m: &Book, a: &Area, auto: bool, opt: Options) -> Res<Self> {
@@ -147,7 +148,15 @@ impl Plan {
             .filter(|_| opt.charts)
             .map(|d| d.charts.as_slice())
             .unwrap_or_default();
+        let anchored = m
+            .settings(s)
+            .map(|v| v.odf_shapes.as_slice())
+            .unwrap_or_default();
         if auto {
+            for shape in anchored {
+                b.right = b.right.max(shape.cells.right);
+                b.bottom = b.bottom.max(shape.cells.bottom);
+            }
             for ch in charts {
                 b.right = b.right.max(ch.anchor.1);
                 b.bottom = b.bottom.max(ch.anchor.0);
@@ -168,6 +177,25 @@ impl Plan {
         if rows.is_empty() || cols.is_empty() {
             return Err("No hay celdas visibles.".into());
         }
+        let shapes = anchored
+            .iter()
+            .enumerate()
+            .filter_map(|(i, shape)| {
+                let a = shape.cells;
+                if !b.contains(a.top, a.left) {
+                    return None;
+                }
+                Some((
+                    i,
+                    [
+                        offset(&cols, a.left)?,
+                        offset(&rows, a.top)?,
+                        offset(&cols, a.right).unwrap_or(width),
+                        offset(&rows, a.bottom).unwrap_or(height),
+                    ],
+                ))
+            })
+            .collect();
         let mut objects = vec![];
         for (i, ch) in charts.iter().enumerate() {
             let (r, c) = ch.anchor;
@@ -225,6 +253,7 @@ impl Plan {
             x,
             y,
             header,
+            shapes,
             objects,
         })
     }
@@ -268,6 +297,18 @@ impl Plan {
         let m = u.book.borrow();
         let s = u.sheet.get();
         if let Some(d) = m.settings(s) {
+            for &(i, [left, top, right, bottom]) in &self.shapes {
+                if let Some(shape) = d.odf_shapes.get(i) {
+                    shape.paint(
+                        c,
+                        left - x.origin,
+                        top - y.origin,
+                        Some(right - x.origin),
+                        Some(bottom - y.origin),
+                        1.,
+                    );
+                }
+            }
             for &(i, left, top) in &self.objects {
                 let dx = left - x.origin;
                 let dy = top - y.origin;
@@ -741,4 +782,29 @@ fn pagination() {
         }
     }
     assert!(Plan::new(&m, &area(0, 3, 1, 1, 3), false, Options::default()).is_err());
+}
+
+#[test]
+fn anchored_print_area() {
+    let body = r#"<table:table table:name="A"><table:table-row><table:table-cell><draw:rect table:end-cell-address="A.C4" table:end-x="2pt" table:end-y="3pt" svg:width="120pt" svg:height="60pt"/></table:table-cell></table:table-row></table:table>"#;
+    let data = crate::odf::package(
+        "spreadsheet",
+        crate::odf::content("spreadsheet", "", body),
+        "",
+        &[],
+    )
+    .unwrap();
+    let b = crate::ods::read(&data, &|_| Ok(())).unwrap();
+    let plan = Plan::new(&b, &area(0, 1, 1, 1, 1), true, Options::default()).unwrap();
+    let [(0, [x, y, right, bottom])] = plan.shapes[..] else {
+        panic!()
+    };
+    assert!(right > x && bottom > y);
+    let surface = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 512, 512).unwrap();
+    let cr = Context::new(&surface).unwrap();
+    b.settings(0).unwrap().odf_shapes[0].paint(&cr, x, y, Some(right), Some(bottom), 1.);
+    assert!(cr.status().is_ok());
+    surface
+        .with_data(|data| assert!(data.iter().any(|v| *v != 0)))
+        .unwrap();
 }
