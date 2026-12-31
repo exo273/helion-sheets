@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC29
+
+Resolve font aliases in ODS cell styles. Avoid expanding column defaults across split trailing padding rows in full-height Calc sheets.
+
 ## Unreleased · Helion Suite RC28
 
 Preserve inherited column formatting on repeated blank ODS cells while respecting explicit row and cell styles.
