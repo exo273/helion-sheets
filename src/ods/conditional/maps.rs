@@ -13,6 +13,7 @@ impl Maps {
 
 pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: bool) -> Option<Maps> {
     let mut ranges = Maps::default();
+    let mut scale_budget = 16 * 1024 * 1024usize;
     let mut budget = 65536usize;
     let mut named = String::new();
     // Group equal targets. Freeze a whole group on any unsupported rule,
@@ -70,6 +71,25 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: boo
                 }
                 let mut maps = String::new();
                 for view in &rules {
+                    if hybrid
+                        && rules.len() == 1
+                        && let Stored::ColorScale { thresholds } = &view.cf_rule
+                    {
+                        if left != right {
+                            return None;
+                        }
+                        let base = esc(ranges::address(book, s, b).split(':').next()?);
+                        maps = scale::export(
+                            b,
+                            thresholds,
+                            &format!("{s}x{}", view.index),
+                            &base,
+                            &mut defs_for_group,
+                        )?;
+                        scale_budget = scale_budget
+                            .checked_sub(maps.len().checked_mul((bottom - top + 1) as usize)?)?;
+                        continue;
+                    }
                     let condition = match &view.cf_rule {
                         Stored::CellIs {
                             operator: op @ (Op::Between | Op::NotBetween),
@@ -174,11 +194,15 @@ impl Import {
             .descendants()
             .filter(|n| n.has_tag_name("style") && attr(*n, "family") == "table-cell")
         {
-            let rules: Vec<_> = style
-                .children()
-                .filter(|n| n.has_tag_name("map"))
-                .filter_map(|n| decode(n, formats, fonts))
-                .collect();
+            let rules: Vec<_> = if let Some(rule) = scale::read(style, formats) {
+                vec![rule]
+            } else {
+                style
+                    .children()
+                    .filter(|n| n.has_tag_name("map"))
+                    .filter_map(|n| decode(n, formats, fonts))
+                    .collect()
+            };
             if !rules.is_empty() {
                 self.signatures.insert(
                     attr(style, "name").into(),
