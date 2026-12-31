@@ -1251,6 +1251,12 @@ fn make_style(index: &str, style: &Style, extra: CellExtra, rules: &str) -> Stri
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
+    encode_mode(book, false)
+}
+pub(crate) fn hybrid(book: &Book) -> Res<Vec<u8>> {
+    encode_mode(book, true)
+}
+fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
     let m = book.get_model();
     let mut body = checks::definitions(book)?;
     let date = r#"<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>"#;
@@ -1275,6 +1281,8 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
         let maps = conditional::maps::export(book, s, &mut defs);
+        let snapshot =
+            strict && maps.is_none() && !book.get_conditional_formatting_list(s)?.is_empty();
         let extras = book
             .settings(s)
             .map(|st| &st.odf_extra)
@@ -1470,13 +1478,39 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     continue;
                 };
                 let id = cell.get_style();
-                let style = m.get_style_for_cell(s, r, c)?;
+                let style = if snapshot {
+                    // Keep cell values and formulas. Freeze only the appearance of Calc rules
+                    // which cannot be written as standard ODF style maps.
+                    let ext = m.get_extended_style_for_cell(s, r, c)?;
+                    let mut st = ext.style;
+                    if let Some(bar) = ext.data_bar {
+                        let color = book.resolve_color(if bar.value < bar.axis_position {
+                            &bar.negative_color
+                        } else {
+                            &bar.positive_color
+                        });
+                        let weight = (bar.value - bar.axis_position).abs().clamp(0., 1.);
+                        if let Ok(rgb) = u32::from_str_radix(color.trim_start_matches('#'), 16) {
+                            let tint = |shift: u32| {
+                                (255. - weight * (255. - ((rgb >> shift) & 255) as f64)).round()
+                                    as u8
+                            };
+                            let bg = format!("#{:02X}{:02X}{:02X}", tint(16), tint(8), tint(0));
+                            st.fill.color = Color::from_rgb(&bg)?;
+                            st.font.color = Color::from_rgb(crate::styles::contrast(&bg))?;
+                        }
+                    }
+                    st
+                } else {
+                    m.get_style_for_cell(s, r, c)?
+                };
                 let extra = extras
                     .and_then(|map| map.get(&(r, c)))
                     .cloned()
                     .unwrap_or_default();
                 let mapped = maps.as_ref().and_then(|rules| rules.at(c, r));
-                if mapped.is_none()
+                if !snapshot
+                    && mapped.is_none()
                     && extra.auto_formula.is_some_and(|(style, formula)| {
                         id == style && cell.get_formula() == Some(formula)
                     })
@@ -1489,13 +1523,19 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     };
                     let next = used.len();
                     let id = used
-                        .entry((id, extra.clone(), mapped.map(|(top, _)| (s, c, top))))
+                        .entry((
+                            id,
+                            extra.clone(),
+                            mapped.map(|(top, _)| (s, c, top)),
+                            snapshot.then(|| make_style("", &style, extra.clone(), "")),
+                        ))
                         .or_insert_with(|| {
-                            let key = if extra == CellExtra::default() && mapped.is_none() {
-                                id.to_string()
-                            } else {
-                                format!("{id}x{next}")
-                            };
+                            let key =
+                                if !snapshot && extra == CellExtra::default() && mapped.is_none() {
+                                    id.to_string()
+                                } else {
+                                    format!("{id}x{next}")
+                                };
                             styles += &make_style(
                                 &key,
                                 &style,
@@ -1598,7 +1638,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         if let Some(n) = names.remove(&Some(s)) {
             body += &n;
         }
-        if maps.is_none() {
+        if !strict && maps.is_none() {
             body += &conditional::write(book, s, &mut defs)?;
         }
         body += "</table:table>";
@@ -1986,6 +2026,13 @@ fn audit_odf_corpus() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|v| v.to_str()) != Some("ods") {
             continue;
+        }
+        if let Some(dir) = std::env::var_os("HELION_HYBRID") {
+            std::fs::write(
+                std::path::Path::new(&dir).join(path.file_name().unwrap()),
+                hybrid(&read(&std::fs::read(&path).unwrap(), &|_| Ok(())).unwrap()).unwrap(),
+            )
+            .unwrap();
         }
         let result = (|| -> std::result::Result<Vec<u8>, String> {
             encode(&read(&std::fs::read(&path).map_err(err)?, &|_| Ok(()))?)

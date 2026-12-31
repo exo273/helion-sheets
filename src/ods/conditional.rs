@@ -575,6 +575,25 @@ fn dynamic_styles() {
         )
         .unwrap();
     }
+    let hybrid = super::hybrid(&b).unwrap();
+    let xml = unpack(&hybrid, "spreadsheet").unwrap().1;
+    assert!(!xml.contains("<calcext:") && xml.contains("table:formula="));
+    let frozen = read(&hybrid, &|_| Ok(())).unwrap();
+    assert!(
+        frozen
+            .get_conditional_formatting_list(0)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        frozen.get_cell_style(0, 2, 2).unwrap().fill.color,
+        b.get_model()
+            .get_extended_style_for_cell(0, 2, 2)
+            .unwrap()
+            .style
+            .fill
+            .color
+    );
     let bytes = encode(&b).unwrap();
     assert!(
         unpack(&bytes, "spreadsheet")
