@@ -13,7 +13,7 @@ pub(crate) fn address(book: &Book, s: u32, b: Block) -> String {
 pub(crate) fn range(book: &Book, default: u32, input: &str) -> Option<(u32, Block)> {
     model_range(book.get_model(), default, input)
 }
-fn model_range(model: &Model, default: u32, input: &str) -> Option<(u32, Block)> {
+pub(super) fn model_range(model: &Model, default: u32, input: &str) -> Option<(u32, Block)> {
     let cell = |part: &str, fallback: u32| {
         let (name, cell) = part.rsplit_once('.').unwrap_or(("", part));
         let s = if name.is_empty() {

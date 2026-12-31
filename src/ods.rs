@@ -8,6 +8,7 @@ mod masks;
 pub(crate) mod notes;
 pub(crate) mod print;
 pub(crate) mod ranges;
+pub(crate) mod shapes;
 use super::*;
 use crate::odf::*;
 use ironcalc::base::{
@@ -539,6 +540,8 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let doc = Document::parse(&xml).map_err(err)?;
     let mut widths = HashMap::new();
     let mut default_font = None;
+    let mut shape_defaults = (0x729fcf, 0x3465a4);
+    let mut anchored = Vec::new();
     let mut faces = HashMap::new();
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
@@ -554,6 +557,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         let shared = Document::parse(&xml).map_err(err)?;
         conditional::fonts(&shared, &mut rule_fonts);
         default_font = DefaultFont::read(&shared);
+        shape_defaults = shapes::defaults(&shared);
         pages.collect(&shared);
         heights.extend(layout::heights(&shared));
         widths = layout::columns(&shared);
@@ -670,6 +674,16 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 let w = repeats(cell, "number-columns-repeated", COLS)?;
                 if c + w - 1 > COLS {
                     return Err("ODS · columns".into());
+                }
+                for node in cell.children().filter(Node::is_element) {
+                    if let Some(shape) =
+                        shapes::Shape::read(node, &object_styles, shape_defaults, s, (r, c), &model)
+                    {
+                        if anchored.len() >= 4096 {
+                            return Err("ODS · shapes".into());
+                        }
+                        anchored.push((s, shape));
+                    }
                 }
                 for obj in cell
                     .children()
@@ -1007,6 +1021,9 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     model.set_locale("es")?;
     let mut book = Book::new(UserModel::from_model(model));
     book.ods_font = default_font;
+    for (s, shape) in anchored {
+        book.settings_mut(s).odf_shapes.push(shape);
+    }
     for (s, b) in filtered {
         book.settings_mut(s).odf_filtered.push(b);
     }
@@ -1268,7 +1285,8 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
             .settings(s)
             .map(|v| v.rules.as_slice())
             .unwrap_or_default();
-        let frames = graphs::frames(book, s, &mut objects)?;
+        let mut frames = graphs::frames(book, s, &mut objects)?;
+        shapes::write(book, s, &mut styles, &mut frames);
         let mut layout = layout::Layout::new(&sheet.merged_cells, &sheet.comments)?;
         let columns = sheet
             .dimension()

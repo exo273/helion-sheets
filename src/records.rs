@@ -166,6 +166,7 @@ pub struct Filter {
 }
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub(crate) odf_shapes: Vec<crate::ods::shapes::Shape>,
     pub(crate) odf_charts: Vec<crate::ods::graphs::SheetChart>,
     pub(crate) odf_filtered: Vec<Block>,
     pub(crate) odf_extra: BTreeMap<(i32, i32), crate::ods::CellExtra>,
@@ -539,6 +540,8 @@ impl Book {
             d.detach_pivot()
         }
         d.filter = None;
+        d.odf_shapes
+            .retain_mut(|v| v.cells.adjust(rows, insert, at, n, limit));
         d.charts.retain_mut(|c| c.adjust(rows, insert, at, n));
         d.rules
             .retain_mut(|(b, _)| b.adjust(rows, insert, at, n, limit));

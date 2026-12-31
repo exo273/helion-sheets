@@ -215,6 +215,9 @@ fn merged_notes() {
 }
 
 pub(super) fn points(raw: &str) -> Option<f64> {
+    offset(raw).filter(|n| (0.1..=4096.).contains(n))
+}
+pub(super) fn offset(raw: &str) -> Option<f64> {
     [
         ("pt", 1.),
         ("in", 72.),
@@ -229,7 +232,7 @@ pub(super) fn points(raw: &str) -> Option<f64> {
             .parse::<f64>()
             .ok()
             .map(|n| n * k)
-            .filter(|n| (0.1..=4096.).contains(n))
+            .filter(|n| (-4096.0..=4096.).contains(n))
     })
 }
 

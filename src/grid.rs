@@ -7,6 +7,23 @@ use ironcalc::base::types::{Color, HorizontalAlignment as Align};
 const X: f64 = 52.;
 const Y: f64 = 29.;
 pub(crate) type Axis = Vec<(i32, f64, f64)>;
+fn anchor_position(z: f64, v: &Axis, n: i32, limit: f64, get: &dyn Fn(i32) -> f64) -> Option<f64> {
+    if let Some(item) = v.iter().find(|p| p.0 == n) {
+        return Some(item.1);
+    }
+    let next = v.iter().find(|p| p.0 > n)?;
+    let mut pos = next.1;
+    for p in (n..next.0).rev().take(1024) {
+        pos -= (get(p) * z).round();
+        if pos + limit * z < 0. {
+            return None;
+        }
+        if p == n {
+            return Some(pos);
+        }
+    }
+    None
+}
 fn axis(
     start: i32,
     frozen: i32,
@@ -226,29 +243,11 @@ impl Ui {
         let mut out = vec![];
         if let Some(d) = m.settings(s) {
             for (i, ch) in d.charts.iter().enumerate() {
-                let axis =
-                    |v: &Axis, n: i32, limit: f64, get: &dyn Fn(i32) -> f64| -> Option<f64> {
-                        if let Some(item) = v.iter().find(|p| p.0 == n) {
-                            return Some(item.1);
-                        }
-                        let next = v.iter().find(|p| p.0 > n)?;
-                        let mut pos = next.1;
-                        for p in (n..next.0).rev().take(1024) {
-                            pos -= (get(p) * z).round();
-                            if pos + limit * z < 0. {
-                                return None;
-                            }
-                            if p == n {
-                                return Some(pos);
-                            }
-                        }
-                        None
-                    };
                 if let (Some(x), Some(y)) = (
-                    axis(cols, ch.anchor.1, charts::W, &|c| {
+                    anchor_position(z, cols, ch.anchor.1, charts::W, &|c| {
                         m.get_column_width(s, c).unwrap_or(90.)
                     }),
-                    axis(rows, ch.anchor.0, charts::H, &|r| {
+                    anchor_position(z, rows, ch.anchor.0, charts::H, &|r| {
                         if m.hidden.contains(&r) {
                             0.
                         } else {
@@ -616,7 +615,7 @@ impl Ui {
         }
         self.guides(cr, &cols, &rows, accent);
         if let Some(d) = m.settings(s)
-            && !d.charts.is_empty()
+            && (!d.charts.is_empty() || !d.odf_shapes.is_empty())
         {
             let _ = cr.save();
             cr.rectangle(
@@ -626,6 +625,24 @@ impl Ui {
                 self.grid.height() as f64 - Y,
             );
             cr.clip();
+            let pos = |axis: &Axis, n| axis.iter().find(|p| p.0 == n).map(|v| v.1);
+            for shape in &d.odf_shapes {
+                let b = shape.cells;
+                if let (Some(x), Some(y)) = (
+                    anchor_position(z, &cols, b.left, 8192., &|c| {
+                        m.get_column_width(s, c).unwrap_or(90.)
+                    }),
+                    anchor_position(z, &rows, b.top, 8192., &|r| {
+                        if m.hidden.contains(&r) {
+                            0.
+                        } else {
+                            m.get_row_height(s, r).unwrap_or(25.)
+                        }
+                    }),
+                ) {
+                    shape.paint(cr, x, y, pos(&cols, b.right), pos(&rows, b.bottom), z);
+                }
+            }
             for (i, mut x, mut y) in self.chart_rects(&cols, &rows) {
                 if let Gesture::Move { index, dx, dy, .. } = *self.gesture.borrow()
                     && index == i
