@@ -101,21 +101,53 @@ fn rule_xml(
             }
             Some(xml + "</calcext:data-bar>")
         }
-        Stored::CellIs { .. } | Stored::DuplicateValues { .. } | Stored::Text { .. } => {
-            let condition = if let Stored::CellIs {
-                operator, formula, ..
-            } = rule
-            {
-                let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
-                format!("{sign}{}", number(formula)?)
-            } else if let Stored::Text {
-                operator, value, ..
-            } = rule
-            {
-                let op = TEXT_OPS.iter().find(|(_, o)| o == operator)?.0;
-                format!(r#"{op}("{}")"#, value.replace('"', "\"\""))
-            } else {
-                "duplicate".into()
+        _ => {
+            let condition = match rule {
+                Stored::CellIs {
+                    operator,
+                    formula,
+                    formula2,
+                    ..
+                } => {
+                    let first = number(formula)?;
+                    if matches!(operator, Op::Between | Op::NotBetween) {
+                        let op = if *operator == Op::Between {
+                            "between"
+                        } else {
+                            "not-between"
+                        };
+                        format!("{op}({first},{})", number(formula2.as_deref()?)?)
+                    } else {
+                        let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
+                        format!("{sign}{first}")
+                    }
+                }
+                Stored::Formula { formula: raw, .. } => format!(
+                    "formula-is({})",
+                    formula(raw, true).ok()?.strip_prefix("of:=")?
+                ),
+                Stored::Text {
+                    operator, value, ..
+                } => {
+                    let op = TEXT_OPS.iter().find(|(_, o)| o == operator)?.0;
+                    format!(r#"{op}("{}")"#, value.replace('"', "\"\""))
+                }
+                Stored::DuplicateValues { .. } => "duplicate".into(),
+                Stored::UniqueValues { .. } => "unique".into(),
+                Stored::Errors { .. } => "is-error".into(),
+                Stored::NoErrors { .. } => "is-no-error".into(),
+                Stored::AboveAverage { .. } => "above-average".into(),
+                Stored::BelowAverage { .. } => "below-average".into(),
+                Stored::Top10 { rank, percent, .. } | Stored::Bottom10 { rank, percent, .. } => {
+                    let end = if matches!(rule, Stored::Top10 { .. }) {
+                        "top"
+                    } else {
+                        "bottom"
+                    };
+                    let unit = if *percent { "percent" } else { "elements" };
+                    format!("{end}-{unit}({rank})")
+                }
+                _ => return None,
             };
             let dxf = book
                 .get_dxf_for_conditional_formatting(s, i as u32)
@@ -142,7 +174,6 @@ fn rule_xml(
                 esc(&condition)
             ))
         }
-        _ => None,
     }
 }
 pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
@@ -162,7 +193,7 @@ pub(super) fn write(book: &Book, s: u32, defs: &mut String) -> Res<String> {
                 view.index,
                 match &view.cf_rule {
                     // OpenFormula needs internal function names and decimal points.
-                    Stored::ColorScale { .. } | Stored::DataBar { .. } => {
+                    Stored::ColorScale { .. } | Stored::DataBar { .. } | Stored::Formula { .. } => {
                         &book.get_model().workbook.worksheets[s as usize].conditional_formatting
                             [view.index]
                             .cf_rule
@@ -263,10 +294,97 @@ fn decode(n: Node, formats: &HashMap<String, Style>) -> Option<Input> {
                     stop_if_true: false,
                 });
             }
-            if v == "duplicate" {
-                return Some(Input::DuplicateValues {
-                    format,
-                    stop_if_true: false,
+            let stop_if_true = false;
+            match v {
+                "duplicate" => {
+                    return Some(Input::DuplicateValues {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                "unique" => {
+                    return Some(Input::UniqueValues {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                "is-error" => {
+                    return Some(Input::Errors {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                "is-no-error" => {
+                    return Some(Input::NoErrors {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                "above-average" => {
+                    return Some(Input::AboveAverage {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                "below-average" => {
+                    return Some(Input::BelowAverage {
+                        format,
+                        stop_if_true,
+                    });
+                }
+                _ => (),
+            }
+            if let Some((op, args)) = v.strip_suffix(')').and_then(|raw| raw.split_once('(')) {
+                return Some(match op {
+                    "formula-is" if !args.trim().is_empty() => Input::Formula {
+                        formula: formula(
+                            &format!("={}", args.strip_prefix('=').unwrap_or(args)),
+                            false,
+                        )
+                        .ok()?,
+                        format,
+                        stop_if_true,
+                    },
+                    "between" | "not-between" => {
+                        let (a, b) = args.split_once(',')?;
+                        if b.contains(',') {
+                            return None;
+                        }
+                        Input::CellIs {
+                            operator: if op == "between" {
+                                Op::Between
+                            } else {
+                                Op::NotBetween
+                            },
+                            formula: number(a.trim())?.to_string().replace('.', ","),
+                            formula2: Some(number(b.trim())?.to_string().replace('.', ",")),
+                            format,
+                            stop_if_true,
+                        }
+                    }
+                    "top-elements" | "bottom-elements" | "top-percent" | "bottom-percent" => {
+                        let rank = args.parse::<u32>().ok()?;
+                        let percent = op.ends_with("percent");
+                        if rank == 0 || (percent && rank > 100) {
+                            return None;
+                        }
+                        if op.starts_with("top") {
+                            Input::Top10 {
+                                rank,
+                                percent,
+                                format,
+                                stop_if_true,
+                            }
+                        } else {
+                            Input::Bottom10 {
+                                rank,
+                                percent,
+                                format,
+                                stop_if_true,
+                            }
+                        }
+                    }
+                    _ => return None,
                 });
             }
             let (sign, op) = OPS.iter().find(|(sign, _)| v.starts_with(sign))?;
@@ -318,6 +436,18 @@ pub(super) fn load(
                     }
                 };
                 match &mut rule {
+                    Input::Formula { formula, .. } => {
+                        let base = attr(entry, "base-cell-address");
+                        if !base.is_empty()
+                            && !ranges::range(book, s, base).is_some_and(|(sheet, start)| {
+                                sheet == s && start.top == b.top && start.left == b.left
+                            })
+                        {
+                            missing = true;
+                            continue;
+                        }
+                        *formula = crate::formulas::translate(book, s, (b.top, b.left), formula);
+                    }
                     Input::ColorScale { thresholds } => {
                         for stop in thresholds {
                             localize(&mut stop.cfvo)
@@ -460,5 +590,99 @@ fn scale_formula_survives_localized_roundtrip() {
                 .contains("=2*[.A1]+3")
         );
         b = read(&bytes, &|_| Ok(())).unwrap();
+    }
+}
+
+#[test]
+fn calc_conditions_roundtrip() {
+    let mut b = orders().unwrap();
+    let ink = Color::from_rgb("#006600").unwrap();
+    let fmt = || Dxf {
+        font: Some(DxfFont {
+            color: ink.clone(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let stop_if_true = false;
+    for (i, rule) in [
+        Input::CellIs {
+            operator: Op::Between,
+            formula: "1,5".into(),
+            formula2: Some("5,5".into()),
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::CellIs {
+            operator: Op::NotBetween,
+            formula: "1".into(),
+            formula2: Some("5".into()),
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::UniqueValues {
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::Errors {
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::NoErrors {
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::AboveAverage {
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::BelowAverage {
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::Top10 {
+            rank: 2,
+            percent: false,
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::Bottom10 {
+            rank: 10,
+            percent: true,
+            format: fmt(),
+            stop_if_true,
+        },
+        Input::Formula {
+            formula: "=A2>2".into(),
+            format: fmt(),
+            stop_if_true,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let col = (b'A' + i as u8) as char;
+        b.add_conditional_formatting(0, &format!("{col}2:{col}8"), rule)
+            .unwrap();
+    }
+    let bytes = encode(&b).unwrap();
+    if let Some(d) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(std::path::Path::new(&d).join("rules.ods"), &bytes).unwrap();
+    }
+    let mut copy = read(&bytes, &|_| Ok(())).unwrap();
+    assert_eq!(copy.get_conditional_formatting_list(0).unwrap().len(), 10);
+    let check = |b: &Book, c| {
+        b.get_model()
+            .get_extended_style_for_cell(0, 2, c)
+            .unwrap()
+            .style
+            .font
+            .color
+            == ink
+    };
+    for (value, between, formula) in [("1", false, false), ("3", true, true), ("6", false, true)] {
+        copy.set_user_input(0, 2, 1, value).unwrap();
+        assert_eq!(check(&copy, 1), between);
+        assert_eq!(check(&copy, 10), formula);
     }
 }
