@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "helion-sheets"
-version = "1.0.0-rc.41"
+version = "1.0.0-rc.42"
 dependencies = [
  "cairo-rs",
  "calamine",

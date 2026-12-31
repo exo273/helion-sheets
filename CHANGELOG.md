@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.42
+
+Rebuilt without functional changes. All 42 ODS files kept their page count. Printed comparisons matched on 64/65 historical pages and 65/65 with the same clock.
+
 ## 1.0.0-rc.41
 
 Rebuilt without functional changes. All 42 ODS samples retained their page count. The dynamic clock check passed in both time zones.
