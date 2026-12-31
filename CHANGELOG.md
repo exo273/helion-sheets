@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC28
+
+Preserve inherited column formatting on repeated blank ODS cells while respecting explicit row and cell styles.
+
 ## 1.0.0-rc.27
 
 ### Helion Suite RC27
