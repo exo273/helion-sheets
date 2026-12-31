@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC38
+
+ODS now writes eligible literal contains-text rules as standard style maps with a relative OpenFormula expression. This covers printable ASCII terms on one populated column range. Other cases retain Calc extensions.
+
 ## Unreleased · Helion Suite RC37
 
 ODS can now use standard style maps for numeric comparisons on a single populated column range. Rules remain editable after reopening. Other ranges and more complex formats retain the Calc extension path. SolverModel.ods now passes the strict XML check.
