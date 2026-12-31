@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.43
+
+Rebuilt for RC43 without functional changes. All 42 spreadsheets kept their page count and 64 of 65 printed pages matched. With a common clock all 65 matched.
+
 ## 1.0.0-rc.42
 
 Rebuilt without functional changes. All 42 ODS files kept their page count. Printed comparisons matched on 64/65 historical pages and 65/65 with the same clock.
