@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC35
+
+Read, display, print and save simple two-cell anchored rectangles and ellipses in ODS. Adjust the anchor range when inserting or deleting rows and columns. Transforms, shape text and complex fills remain unsupported.
+
 ## Unreleased · Helion Suite RC34
 
 Keep adjacent Calc conditions on the same range in priority order. Apply conditional font sizes in the grid and restore the base size when the rule stops matching. Retain the named Default typeface for printed headers and footers.
