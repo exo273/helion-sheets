@@ -552,6 +552,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
     let mut rule_fonts = HashMap::new();
+    let mut maps = conditional::maps::Import::default();
     let mut extras = HashMap::new();
     let mut dollars = std::collections::HashSet::new();
     let mut thai = std::collections::HashSet::new();
@@ -575,6 +576,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
             &HashMap::new(),
             &mut compact,
         );
+        maps.collect(&shared, &formats, &rule_fonts);
     }
     pages.collect(&doc);
     heights.extend(layout::heights(&doc));
@@ -589,6 +591,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         &mut compact,
     ));
     conditional::fonts(&doc, &mut rule_fonts);
+    maps.collect(&doc, &formats, &rule_fonts);
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -747,6 +750,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 if name.is_empty() {
                     name = attr(row, "default-cell-style-name");
                 }
+                maps.push(s, crate::records::Block::from(&area(s, r, c, h, w)), name)?;
                 let mut style = formats.get(name).cloned().unwrap_or_default();
                 if name.is_empty()
                     && w == 1
@@ -1112,6 +1116,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     for (s, table) in sheets.iter().enumerate() {
         conditional::load(&mut book, s as u32, *table, &formats, &rule_fonts)?;
     }
+    maps.apply(&mut book)?;
     book.refilter();
     book.loaded();
     Ok(book)
@@ -1135,7 +1140,7 @@ fn numeric_style(style: &Style) -> &'static str {
         ""
     }
 }
-fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
+fn make_style(index: &str, style: &Style, extra: CellExtra, rules: &str) -> String {
     let align = style.alignment.as_ref().and_then(|a| match a.horizontal {
         HorizontalAlignment::Left => Some("start"),
         HorizontalAlignment::Right => Some("end"),
@@ -1235,7 +1240,7 @@ fn make_style(index: &str, style: &Style, extra: CellExtra) -> String {
         format!(r#" style:data-style-name="{kind}""#)
     };
     format!(
-        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}{rotation}{edges}/>{paragraph}<style:text-properties{props}/></style:style>"#
+        r#"{number_style}<style:style style:name="C{index}" style:family="table-cell"{data}><style:table-cell-properties{bg}{fixed}{vertical}{wrap}{rotation}{edges}/>{paragraph}<style:text-properties{props}/>{rules}</style:style>"#
     )
 }
 pub fn encode(book: &Book) -> Res<Vec<u8>> {
@@ -1262,6 +1267,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
+        let maps = conditional::maps::export(book, s, &mut defs);
         let extras = book
             .settings(s)
             .map(|st| &st.odf_extra)
@@ -1462,9 +1468,14 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     .and_then(|map| map.get(&(r, c)))
                     .cloned()
                     .unwrap_or_default();
-                if extra.auto_formula.is_some_and(|(style, formula)| {
-                    id == style && cell.get_formula() == Some(formula)
-                }) {
+                let mapped = maps
+                    .as_ref()
+                    .filter(|(b, _)| c == b.left && (b.top..=b.bottom).contains(&r));
+                if mapped.is_none()
+                    && extra.auto_formula.is_some_and(|(style, formula)| {
+                        id == style && cell.get_formula() == Some(formula)
+                    })
+                {
                     body += &format!("<table:{tag}{attrs}");
                 } else {
                     let extra = CellExtra {
@@ -1472,15 +1483,22 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                         ..extra
                     };
                     let next = used.len();
-                    let id = used.entry((id, extra.clone())).or_insert_with(|| {
-                        let key = if extra == CellExtra::default() {
-                            id.to_string()
-                        } else {
-                            format!("{id}x{next}")
-                        };
-                        styles += &make_style(&key, &style, extra);
-                        key
-                    });
+                    let id = used
+                        .entry((id, extra.clone(), mapped.map(|_| s)))
+                        .or_insert_with(|| {
+                            let key = if extra == CellExtra::default() && mapped.is_none() {
+                                id.to_string()
+                            } else {
+                                format!("{id}x{next}")
+                            };
+                            styles += &make_style(
+                                &key,
+                                &style,
+                                extra,
+                                mapped.map_or("", |(_, rules)| rules.as_str()),
+                            );
+                            key
+                        });
                     body += &format!("<table:{tag}{attrs} table:style-name=\"C{id}\"");
                 }
                 if let ironcalc::base::types::Cell::ArrayFormula { r: (w, h), .. } = &*cell {
@@ -1575,7 +1593,9 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
         if let Some(n) = names.remove(&Some(s)) {
             body += &n;
         }
-        body += &conditional::write(book, s, &mut defs)?;
+        if maps.is_none() {
+            body += &conditional::write(book, s, &mut defs)?;
+        }
         body += "</table:table>";
     }
     if let Some(n) = names.remove(&None) {
@@ -2165,9 +2185,9 @@ fn dollar_symbol_does_not_change_currency() {
         us_dollar: true,
         ..Default::default()
     };
-    assert!(make_style("1", &style, extra.clone()).contains(">$</number:currency-symbol>"));
+    assert!(make_style("1", &style, extra.clone(), "").contains(">$</number:currency-symbol>"));
     style.num_fmt = currency_mask("CAD");
-    assert!(make_style("1", &style, extra).contains(">CAD</number:currency-symbol>"));
+    assert!(make_style("1", &style, extra, "").contains(">CAD</number:currency-symbol>"));
 }
 
 #[test]

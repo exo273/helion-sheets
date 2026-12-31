@@ -1,5 +1,6 @@
 // Calc stores conditional formats in its extended ODF namespace.
 use super::*;
+pub(super) mod maps;
 use ironcalc::base::{
     cf_types::{
         CfRule as Stored, CfRuleInput as Input, Cfvo, ColorScaleThreshold, TextOperator,
@@ -346,7 +347,7 @@ fn decode(
                 show_value: attr(n, "show-value") != "false",
             })
         }
-        "condition" => {
+        "condition" | "map" => {
             let style = formats.get(attr(n, "apply-style-name"))?;
             let format = Dxf {
                 fill: color(&style.fill.color).map(|_| style.fill.clone()),
@@ -359,7 +360,14 @@ fn decode(
                 },
                 ..Default::default()
             };
-            let v = attr(n, "value");
+            let v = if n.has_tag_name("map") {
+                let test = attr(n, "condition").strip_prefix("cell-content()")?.trim();
+                let (op, _) = OPS.iter().find(|(op, _)| test.starts_with(op))?;
+                number(&test[op.len()..])?;
+                test
+            } else {
+                attr(n, "value")
+            };
             if let Some((operator, value)) = text_rule(v) {
                 return Some(Input::Text {
                     operator,
