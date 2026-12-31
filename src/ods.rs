@@ -1475,9 +1475,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     .and_then(|map| map.get(&(r, c)))
                     .cloned()
                     .unwrap_or_default();
-                let mapped = maps
-                    .as_ref()
-                    .filter(|(b, _)| c == b.left && (b.top..=b.bottom).contains(&r));
+                let mapped = maps.as_ref().and_then(|rules| rules.at(c, r));
                 if mapped.is_none()
                     && extra.auto_formula.is_some_and(|(style, formula)| {
                         id == style && cell.get_formula() == Some(formula)
@@ -1491,7 +1489,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                     };
                     let next = used.len();
                     let id = used
-                        .entry((id, extra.clone(), mapped.map(|_| s)))
+                        .entry((id, extra.clone(), mapped.map(|(top, _)| (s, c, top))))
                         .or_insert_with(|| {
                             let key = if extra == CellExtra::default() && mapped.is_none() {
                                 id.to_string()
@@ -1502,7 +1500,7 @@ pub fn encode(book: &Book) -> Res<Vec<u8>> {
                                 &key,
                                 &style,
                                 extra,
-                                mapped.map_or("", |(_, rules)| rules.as_str()),
+                                mapped.map_or("", |(_, rules)| rules),
                             );
                             key
                         });

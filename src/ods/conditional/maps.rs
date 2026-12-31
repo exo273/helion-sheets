@@ -2,25 +2,41 @@
 // when materialising blank cells or mixing priorities would change semantics.
 use super::*;
 use crate::records::Block;
-pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<(Block, String)> {
-    let mut range = None;
+#[derive(Default)]
+pub(in crate::ods) struct Maps(std::collections::BTreeMap<(i32, i32), (i32, String)>);
+impl Maps {
+    pub(in crate::ods) fn at(&self, c: i32, r: i32) -> Option<(i32, &str)> {
+        let ((_, top), (bottom, xml)) = self.0.range((c, 1)..=(c, r)).next_back()?;
+        (r <= *bottom).then_some((*top, xml))
+    }
+}
+
+pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<Maps> {
+    let mut ranges = Maps::default();
+    let mut budget = 65536usize;
     let mut named = String::new();
-    let mut maps = String::new();
     for view in book.get_conditional_formatting_list(s).ok()? {
         let (sheet, b) = ranges::range(book, s, &view.range)?;
-        if sheet != s
-            || b.left != b.right
-            || b.bottom - b.top > 65535
-            || range.is_some_and(|r| r != b)
-        {
+        if sheet != s || b.left != b.right {
             return None;
         }
-        if range.is_none() {
+        let key = (b.left, b.top);
+        if let Some((end, _)) = ranges.0.get(&key) {
+            if *end != b.bottom {
+                return None;
+            }
+        } else {
+            // Keep overlapping targets in Calc's original priority chain.
+            if ranges.at(b.left, b.top).is_some()
+                || ranges.0.range(key..=(b.left, b.bottom)).next().is_some()
+            {
+                return None;
+            }
+            budget = budget.checked_sub((b.bottom - b.top + 1) as usize)?;
             let ws = &book.get_model().workbook.worksheets[s as usize];
             for r in b.top..=b.bottom {
                 ws.cell(r, b.left)?;
             }
-            range = Some(b);
         }
         let condition = match &view.cf_rule {
             Stored::CellIs {
@@ -41,21 +57,28 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<(
         };
         let base = esc(ranges::address(book, s, b).split(':').next()?);
         rule_xml(book, s, view.index, &view.cf_rule, &base, &mut named)?;
-        maps += &format!(
+        let (_, maps) = ranges
+            .0
+            .entry(key)
+            .or_insert_with(|| (b.bottom, String::new()));
+        *maps += &format!(
             r#"<style:map style:condition="{}" style:apply-style-name="Cond{s}x{}" style:base-cell-address="{base}"/>"#,
             esc(&condition),
             view.index
         );
     }
-    let b = range?;
+    if ranges.0.is_empty() {
+        return None;
+    }
     *defs += &named;
-    Some((b, maps))
+    Some(ranges)
 }
 
 #[derive(Default)]
 pub(in crate::ods) struct Import {
     styles: HashMap<String, Vec<Input>>,
     runs: Vec<(u32, Block, String)>,
+    latest: HashMap<(u32, i32, i32), usize>,
     extended: HashMap<u32, Vec<(Block, Input)>>,
 }
 impl Import {
@@ -88,11 +111,11 @@ impl Import {
         if !self.styles.contains_key(name) {
             return Ok(());
         }
-        if let Some((sheet, prev, key)) = self.runs.last_mut()
-            && *sheet == s
+        // Rows are interleaved across columns. Extend each vertical run independently.
+        let columns = (s, b.left, b.right);
+        if let Some(&index) = self.latest.get(&columns)
+            && let (_, prev, key) = &mut self.runs[index]
             && key == name
-            && prev.left == b.left
-            && prev.right == b.right
             && prev.bottom + 1 == b.top
         {
             prev.bottom = b.bottom;
@@ -100,6 +123,7 @@ impl Import {
             if self.runs.len() >= 65536 {
                 return Err("ODS · style maps".into());
             }
+            self.latest.insert(columns, self.runs.len());
             self.runs.push((s, b, name.into()));
         }
         Ok(())
@@ -187,4 +211,59 @@ pub(super) fn literal(n: Node) -> Option<String> {
         .strip_suffix(&format!(r#"");LOWER([.{cell}]))))"#))?
         .replace("\"\"", "\"");
     (contains(&value, cell) == s).then_some(value)
+}
+
+#[test]
+fn distinct_targets_keep_their_own_maps() {
+    let mut b = orders().unwrap();
+    let add = |b: &mut Book, area: &str, value: &str| {
+        b.add_conditional_formatting(
+            0,
+            area,
+            Input::CellIs {
+                operator: Op::Equal,
+                formula: value.into(),
+                formula2: None,
+                format: Dxf {
+                    font: Some(DxfFont {
+                        color: Color::from_rgb("#CC0033").unwrap(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                stop_if_true: false,
+            },
+        )
+        .unwrap();
+    };
+    for r in 2..=6 {
+        for c in 1..=2 {
+            b.set_user_input(0, r, c, "1").unwrap();
+        }
+    }
+    add(&mut b, "A2:A3", "1");
+    add(&mut b, "A5:A6", "2");
+    add(&mut b, "B2:B3", "3");
+    for _ in 0..2 {
+        let bytes = encode(&b).unwrap();
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        assert!(!xml.contains("calcext:condition") && xml.contains("style:map"));
+        if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+            std::fs::write(std::path::PathBuf::from(dir).join("disjoint.ods"), &bytes).unwrap();
+        }
+        b = read(&bytes, &|_| Ok(())).unwrap();
+        let red = |r, c| {
+            b.get_model()
+                .get_extended_style_for_cell(0, r, c)
+                .unwrap()
+                .style
+                .font
+                .color
+                == Color::from_rgb("#CC0033").unwrap()
+        };
+        assert!(red(2, 1) && !red(4, 1) && !red(5, 1) && !red(2, 2));
+        assert_eq!(b.get_conditional_formatting_list(0).unwrap().len(), 3);
+    }
+    add(&mut b, "A3:A5", "4");
+    assert!(export(&b, 0, &mut String::new()).is_none());
 }
