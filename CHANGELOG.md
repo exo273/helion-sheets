@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC37
+
+ODS can now use standard style maps for numeric comparisons on a single populated column range. Rules remain editable after reopening. Other ranges and more complex formats retain the Calc extension path. SolverModel.ods now passes the strict XML check.
+
 ## Unreleased · Helion Suite RC36
 
 Retain Calc text display masks on numeric values. Export explicit single-line formula string results and test that numeric and text caches reflect edits to referenced cells.
