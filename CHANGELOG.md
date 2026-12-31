@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.50
+
+Hybrid ODS keeps compatible conditional rules live alongside static color scales and bars. Added multi-column comparisons, intervals and single-column duplicate and unique checks.
+
 ## 1.0.0-rc.49
 
 Hybrid ODS exports the entire workbook from print preview. Unsupported conditional formatting becomes static cell styling while cell formulas remain editable. Keep your original for advanced formatting.
