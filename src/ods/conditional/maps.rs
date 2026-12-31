@@ -56,8 +56,14 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<(
 pub(in crate::ods) struct Import {
     styles: HashMap<String, Vec<Input>>,
     runs: Vec<(u32, Block, String)>,
+    extended: HashMap<u32, Vec<(Block, Input)>>,
 }
 impl Import {
+    pub(super) fn record(&mut self, s: u32, b: Block, rule: &Input) {
+        if !self.runs.is_empty() {
+            self.extended.entry(s).or_default().push((b, rule.clone()));
+        }
+    }
     pub(in crate::ods) fn collect(
         &mut self,
         doc: &Document,
@@ -102,6 +108,17 @@ impl Import {
         for (s, b, name) in self.runs {
             let span = crate::styles::range(&b.range(s));
             for rule in self.styles[&name].iter().rev() {
+                // Calc can mirror a range rule in multiple alternating cell styles.
+                // Keep distinct styles and maps outside the covered range.
+                if self.extended.get(&s).is_some_and(|rules| {
+                    rules.iter().any(|(area, existing)| {
+                        area.contains(b.top, b.left)
+                            && area.contains(b.bottom, b.right)
+                            && existing == rule
+                    })
+                }) {
+                    continue;
+                }
                 book.add_conditional_formatting(s, &span, rule.clone())?;
             }
         }

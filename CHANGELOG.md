@@ -2,7 +2,7 @@
 
 ## 1.0.0-rc.38
 
-Calc workbooks retain cached formula results, numeric text masks, anchored shapes and conditional formatting priorities. Eligible numeric comparisons and literal text searches now use standard ODF style maps. Text searches currently cover printable ASCII on a populated single-column range of up to 65,536 cells. 64 of 65 pages matched, up from 57 in RC27. The remaining page contains a live clock.
+Calc workbooks retain cached formula results, numeric text masks, anchored shapes and conditional formatting priorities. Eligible numeric comparisons and literal text searches now use standard ODF style maps. Text searches currently cover printable ASCII on a populated single-column range of up to 65,536 cells. 64 of 65 pages matched, up from 57 in RC27. The remaining page contains a live clock. Import now avoids duplicating matching conditional rules that Calc stores in both range and cell styles.
 
 ### RC38 · Development milestone
 

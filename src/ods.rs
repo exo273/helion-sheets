@@ -1114,7 +1114,14 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         }
     }
     for (s, table) in sheets.iter().enumerate() {
-        conditional::load(&mut book, s as u32, *table, &formats, &rule_fonts)?;
+        conditional::load(
+            &mut book,
+            s as u32,
+            *table,
+            &formats,
+            &rule_fonts,
+            &mut maps,
+        )?;
     }
     maps.apply(&mut book)?;
     book.refilter();

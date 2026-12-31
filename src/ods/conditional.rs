@@ -495,6 +495,7 @@ pub(super) fn load(
     table: Node,
     formats: &HashMap<String, Style>,
     fonts: &HashMap<String, DxfFont>,
+    maps: &mut maps::Import,
 ) -> Res<()> {
     let mut missing = false;
     for n in table
@@ -551,6 +552,7 @@ pub(super) fn load(
                     }
                     _ => (),
                 }
+                maps.record(s, b, &rule);
                 book.add_conditional_formatting(s, &span, rule)?;
             } else {
                 missing = true;
