@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC36
+
+Retain Calc text display masks on numeric values. Export explicit single-line formula string results and test that numeric and text caches reflect edits to referenced cells.
+
 ## Unreleased · Helion Suite RC35
 
 Read, display, print and save simple two-cell anchored rectangles and ellipses in ODS. Adjust the anchor range when inserting or deleting rows and columns. Transforms, shape text and complex fills remain unsupported.
