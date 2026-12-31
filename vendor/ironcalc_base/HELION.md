@@ -15,3 +15,5 @@ RC6 preserves comparison precedence in concatenations and adjusts legacy SUMIF i
 RC7 extends workbook-specific numeric text settings to NUMBERVALUE, FIXED, DOLLAR and ambiguous date conversions, including conditional formatting bounds. It separates weekday arithmetic from early Excel calendar display, tightens grouping checks, supports simple mixed fractions, and fixes scientific rounding. Test-only tracing distinguishes successful dispatch from error paths. See COMPATIBILITY.md for changed expectations and limits.
 
 RC8 and RC9 add local compatibility functions, additive ETS estimates, explicit provider errors and diagnostics, compensated SUM, FV precision fixes, and reference arguments for SHEETS. Model metadata for shared-string pronunciations and published summary tables is supplied by the Sheets integration. The support matrix and reproducible tests are in COMPATIBILITY.md.
+
+Helion Sheets ODF RC34 applies valid differential font sizes to the computed cell style while the rule matches. The stored cell style remains unchanged.

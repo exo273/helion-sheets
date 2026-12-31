@@ -758,9 +758,23 @@ fn calc_conditions_roundtrip() {
             .color
             == ink
     };
+    let base_size = copy
+        .get_model()
+        .get_style_for_cell(0, 2, 1)
+        .unwrap()
+        .font
+        .sz;
     for (value, between, formula) in [("1", false, false), ("3", true, true), ("6", false, true)] {
         copy.set_user_input(0, 2, 1, value).unwrap();
         assert_eq!(check(&copy, 1), between);
+        let size = copy
+            .get_model()
+            .get_extended_style_for_cell(0, 2, 1)
+            .unwrap()
+            .style
+            .font
+            .sz;
+        assert_eq!(size, if between { 14 } else { base_size });
         if between {
             let font = copy
                 .get_model()
@@ -769,7 +783,7 @@ fn calc_conditions_roundtrip() {
                 .style
                 .font;
             assert!(font.b && !font.i);
-            // IronCalc 0.9 applies emphasis but does not render DxfFont.sz.
+            assert_eq!(font.sz, 14);
             let rules = copy.get_conditional_formatting_list(0).unwrap();
             let rule = rules
                 .iter()

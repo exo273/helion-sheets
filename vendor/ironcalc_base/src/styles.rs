@@ -716,6 +716,9 @@ impl Dxf {
             if dxf_font.color != Font::default().color {
                 style.font.color = dxf_font.color.clone();
             }
+            if let Some(sz @ 1..=409) = dxf_font.sz {
+                style.font.sz = sz;
+            }
             if let Some(b) = dxf_font.b {
                 style.font.b = b;
             }
