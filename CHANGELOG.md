@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.49
+
+Hybrid ODS exports the entire workbook from print preview. Unsupported conditional formatting becomes static cell styling while cell formulas remain editable. Keep your original for advanced formatting.
+
 ## 1.0.0-rc.48
 
 Strict ODF · Image only exports a separate static copy using the native renderer. Keep the editable source for text, formulas and accessibility. Available from the Print preview. The selected print area of the active sheet is rendered as one image per output sheet.
