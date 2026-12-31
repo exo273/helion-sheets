@@ -11,61 +11,137 @@ impl Maps {
     }
 }
 
-pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<Maps> {
+pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String, hybrid: bool) -> Option<Maps> {
     let mut ranges = Maps::default();
     let mut budget = 65536usize;
     let mut named = String::new();
-    for view in book.get_conditional_formatting_list(s).ok()? {
+    // Group equal targets. Freeze a whole group on any unsupported rule,
+    // and never split a partially overlapping priority chain.
+    let views = book.get_conditional_formatting_list(s).ok()?;
+    let mut groups = std::collections::BTreeMap::new();
+    for view in &views {
         let (sheet, b) = ranges::range(book, s, &view.range)?;
-        if sheet != s || b.left != b.right {
+        if sheet != s {
             return None;
         }
-        let key = (b.left, b.top);
-        if let Some((end, _)) = ranges.0.get(&key) {
-            if *end != b.bottom {
-                return None;
-            }
-        } else {
-            // Keep overlapping targets in Calc's original priority chain.
-            if ranges.at(b.left, b.top).is_some()
-                || ranges.0.range(key..=(b.left, b.bottom)).next().is_some()
-            {
-                return None;
-            }
-            budget = budget.checked_sub((b.bottom - b.top + 1) as usize)?;
-            let ws = &book.get_model().workbook.worksheets[s as usize];
-            for r in b.top..=b.bottom {
-                ws.cell(r, b.left)?;
+        groups
+            .entry((b.left, b.top, b.right, b.bottom))
+            .or_insert_with(Vec::new)
+            .push(view);
+    }
+    let ws = &book.get_model().workbook.worksheets[s as usize];
+    let mut blocked = std::collections::BTreeSet::new();
+    if hybrid {
+        // Bound the pairwise overlap check on hostile workbooks.
+        if groups.len() > 1024 {
+            return None;
+        }
+        for &a in groups.keys() {
+            for &b in groups.keys() {
+                if a != b && a.0 <= b.2 && b.0 <= a.2 && a.1 <= b.3 && b.1 <= a.3 {
+                    blocked.insert(a);
+                    break;
+                }
             }
         }
-        let condition = match &view.cf_rule {
-            Stored::CellIs {
-                operator, formula, ..
-            } => {
-                let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
-                format!("cell-content(){sign}{}", number(formula)?)
+    }
+    for (key, rules) in groups {
+        let (left, top, right, bottom) = key;
+        if blocked.contains(&key) {
+            continue;
+        }
+        let mut defs_for_group = String::new();
+        let built = (|| {
+            if !hybrid && (left != right || ranges.at(left, top).is_some()) {
+                return None;
             }
-            Stored::Text {
-                operator: TextOperator::Contains,
-                value,
-                ..
-            } if !value.is_empty() && value.is_ascii() && !value.chars().any(char::is_control) => {
-                // FIND treats wildcards as literals. Relative references follow the range.
-                contains(value, &addr(b.top, b.left))
+            let cells = (right - left + 1) as usize;
+            budget = budget.checked_sub(cells.checked_mul((bottom - top + 1) as usize)?)?;
+            let mut entries = Vec::new();
+            for col in left..=right {
+                let b = Block {
+                    left: col,
+                    right: col,
+                    top,
+                    bottom,
+                };
+                for r in top..=bottom {
+                    ws.cell(r, col)?;
+                }
+                let mut maps = String::new();
+                for view in &rules {
+                    let condition = match &view.cf_rule {
+                        Stored::CellIs {
+                            operator: op @ (Op::Between | Op::NotBetween),
+                            formula,
+                            formula2: Some(last),
+                            ..
+                        } if hybrid => {
+                            let prefix = if *op == Op::Between { "" } else { "not-" };
+                            format!(
+                                "cell-content-is-{prefix}between({},{})",
+                                number(formula)?,
+                                number(last)?
+                            )
+                        }
+                        Stored::DuplicateValues { .. } | Stored::UniqueValues { .. }
+                            if hybrid && left == right =>
+                        {
+                            frequency(
+                                top,
+                                bottom,
+                                col,
+                                matches!(view.cf_rule, Stored::UniqueValues { .. }),
+                            )
+                        }
+                        Stored::CellIs {
+                            operator, formula, ..
+                        } => {
+                            let sign = OPS.iter().find(|(_, op)| op == operator)?.0;
+                            format!("cell-content(){sign}{}", number(formula)?)
+                        }
+                        Stored::Text {
+                            operator: TextOperator::Contains,
+                            value,
+                            ..
+                        } if !value.is_empty()
+                            && value.is_ascii()
+                            && !value.chars().any(char::is_control) =>
+                        {
+                            // FIND treats wildcards as literals. Relative references follow the range.
+                            contains(value, &addr(b.top, b.left))
+                        }
+                        _ => return None,
+                    };
+                    let base = esc(ranges::address(book, s, b).split(':').next()?);
+                    if col == left {
+                        rule_xml(
+                            book,
+                            s,
+                            view.index,
+                            &view.cf_rule,
+                            &base,
+                            &mut defs_for_group,
+                        )?;
+                    }
+                    maps += &format!(
+                        r#"<style:map style:condition="{}" style:apply-style-name="Cond{s}x{}" style:base-cell-address="{base}"/>"#,
+                        esc(&condition),
+                        view.index
+                    );
+                }
+                entries.push(((col, top), (bottom, maps)));
             }
-            _ => return None,
-        };
-        let base = esc(ranges::address(book, s, b).split(':').next()?);
-        rule_xml(book, s, view.index, &view.cf_rule, &base, &mut named)?;
-        let (_, maps) = ranges
-            .0
-            .entry(key)
-            .or_insert_with(|| (b.bottom, String::new()));
-        *maps += &format!(
-            r#"<style:map style:condition="{}" style:apply-style-name="Cond{s}x{}" style:base-cell-address="{base}"/>"#,
-            esc(&condition),
-            view.index
-        );
+            Some(entries)
+        })();
+        match built {
+            Some(entries) => {
+                ranges.0.extend(entries);
+                named += &defs_for_group;
+            }
+            None if hybrid => continue,
+            None => return None,
+        }
     }
     if ranges.0.is_empty() {
         return None;
@@ -77,6 +153,7 @@ pub(in crate::ods) fn export(book: &Book, s: u32, defs: &mut String) -> Option<M
 #[derive(Default)]
 pub(in crate::ods) struct Import {
     styles: HashMap<String, Vec<Input>>,
+    signatures: HashMap<String, Vec<(String, String)>>,
     runs: Vec<(u32, Block, String)>,
     latest: HashMap<(u32, i32, i32), usize>,
     extended: HashMap<u32, Vec<(Block, Input)>>,
@@ -103,6 +180,19 @@ impl Import {
                 .filter_map(|n| decode(n, formats, fonts))
                 .collect();
             if !rules.is_empty() {
+                self.signatures.insert(
+                    attr(style, "name").into(),
+                    style
+                        .children()
+                        .filter(|n| n.has_tag_name("map"))
+                        .map(|n| {
+                            (
+                                attr(n, "base-cell-address").to_owned(),
+                                attr(n, "condition").to_owned(),
+                            )
+                        })
+                        .collect(),
+                );
                 self.styles.insert(attr(style, "name").into(), rules);
             }
         }
@@ -115,7 +205,9 @@ impl Import {
         let columns = (s, b.left, b.right);
         if let Some(&index) = self.latest.get(&columns)
             && let (_, prev, key) = &mut self.runs[index]
-            && key == name
+            && (key == name
+                || (self.signatures.get(key) == self.signatures.get(name)
+                    && self.styles.get(key) == self.styles.get(name)))
             && prev.bottom + 1 == b.top
         {
             prev.bottom = b.bottom;
@@ -195,6 +287,30 @@ fn numeric_maps_remain_live_and_scoped() {
     assert!(!red(&b, 2) && red(&b, 3));
 }
 
+fn frequency(top: i32, bottom: i32, c: i32, unique: bool) -> String {
+    let letter = crate::book::col(c);
+    let test = if unique { "=1" } else { ">1" };
+    format!(
+        "is-true-formula(SUMPRODUCT([.${letter}${top}:.${letter}${bottom}]=[.{letter}{top}]){test})"
+    )
+}
+pub(super) fn frequency_rule(n: Node) -> Option<&'static str> {
+    let (top, c) = parse(attr(n, "base-cell-address").rsplit_once('.')?.1)?;
+    let v = attr(n, "condition");
+    let end = v
+        .split_once(']')?
+        .0
+        .rsplit_once('$')?
+        .1
+        .parse::<i32>()
+        .ok()?;
+    if !(top..=crate::book::ROWS).contains(&end) {
+        return None;
+    }
+    [(true, "unique"), (false, "duplicate")]
+        .into_iter()
+        .find_map(|(flag, key)| (v == frequency(top, end, c, flag)).then_some(key))
+}
 fn contains(value: &str, cell: &str) -> String {
     format!(
         r#"is-true-formula(ISNUMBER(FIND(LOWER("{}");LOWER([.{cell}]))))"#,
@@ -265,5 +381,63 @@ fn distinct_targets_keep_their_own_maps() {
         assert_eq!(b.get_conditional_formatting_list(0).unwrap().len(), 3);
     }
     add(&mut b, "A3:A5", "4");
-    assert!(export(&b, 0, &mut String::new()).is_none());
+    assert!(export(&b, 0, &mut String::new(), false).is_none());
+}
+
+#[test]
+fn hybrid_intervals_and_unique_values_survive_repeated_saves() {
+    let mut b = orders().unwrap();
+    let red = Color::from_rgb("#CC0033").unwrap();
+    let format = Dxf {
+        font: Some(DxfFont {
+            color: red.clone(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    for r in 2..=4 {
+        for c in 1..=3 {
+            b.set_user_input(0, r, c, "3").unwrap();
+        }
+    }
+    b.add_conditional_formatting(
+        0,
+        "A2:B4",
+        Input::CellIs {
+            operator: Op::Between,
+            formula: "2".into(),
+            formula2: Some("4".into()),
+            format: format.clone(),
+            stop_if_true: false,
+        },
+    )
+    .unwrap();
+    b.add_conditional_formatting(
+        0,
+        "C2:C4",
+        Input::UniqueValues {
+            format,
+            stop_if_true: false,
+        },
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let bytes = crate::ods::hybrid(&b).unwrap();
+        b = read(&bytes, &|_| Ok(())).unwrap();
+        let active = |b: &Book, c| {
+            b.get_model()
+                .get_extended_style_for_cell(0, 2, c)
+                .unwrap()
+                .style
+                .font
+                .color
+                == red
+        };
+        for (v, inside) in [("3", true), ("5", false)] {
+            for c in 1..=3 {
+                b.set_user_input(0, 2, c, v).unwrap();
+                assert_eq!(active(&b, c), if c == 3 { !inside } else { inside });
+            }
+        }
+    }
 }

@@ -1280,9 +1280,8 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
     let mut pages = print::Output::default();
     for (index, sheet) in m.workbook.worksheets.iter().enumerate() {
         let s = index as u32;
-        let maps = conditional::maps::export(book, s, &mut defs);
-        let snapshot =
-            strict && maps.is_none() && !book.get_conditional_formatting_list(s)?.is_empty();
+        let maps = conditional::maps::export(book, s, &mut defs, strict);
+        let snapshot = strict && !book.get_conditional_formatting_list(s)?.is_empty();
         let extras = book
             .settings(s)
             .map(|st| &st.odf_extra)
@@ -1478,6 +1477,8 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
                     continue;
                 };
                 let id = cell.get_style();
+                let mapped = maps.as_ref().and_then(|rules| rules.at(c, r));
+                let snapshot = snapshot && mapped.is_none();
                 let style = if snapshot {
                     // Keep cell values and formulas. Freeze only the appearance of Calc rules
                     // which cannot be written as standard ODF style maps.
@@ -1508,7 +1509,7 @@ fn encode_mode(book: &Book, strict: bool) -> Res<Vec<u8>> {
                     .and_then(|map| map.get(&(r, c)))
                     .cloned()
                     .unwrap_or_default();
-                let mapped = maps.as_ref().and_then(|rules| rules.at(c, r));
+
                 if !snapshot
                     && mapped.is_none()
                     && extra.auto_formula.is_some_and(|(style, formula)| {

@@ -369,6 +369,37 @@ fn decode(
                         stop_if_true: false,
                     });
                 }
+                if let Some(rule) = maps::frequency_rule(n) {
+                    return Some(if rule == "unique" {
+                        Input::UniqueValues {
+                            format,
+                            stop_if_true: false,
+                        }
+                    } else {
+                        Input::DuplicateValues {
+                            format,
+                            stop_if_true: false,
+                        }
+                    });
+                }
+                for (key, operator) in [
+                    ("cell-content-is-between(", Op::Between),
+                    ("cell-content-is-not-between(", Op::NotBetween),
+                ] {
+                    if let Some(args) = attr(n, "condition")
+                        .strip_prefix(key)
+                        .and_then(|s| s.strip_suffix(')'))
+                    {
+                        let (a, b) = args.split_once(',')?;
+                        return Some(Input::CellIs {
+                            operator,
+                            formula: number(a)?.to_string().replace('.', ","),
+                            formula2: Some(number(b)?.to_string().replace('.', ",")),
+                            format,
+                            stop_if_true: false,
+                        });
+                    }
+                }
                 let test = attr(n, "condition").strip_prefix("cell-content()")?.trim();
                 let (op, _) = OPS.iter().find(|(op, _)| test.starts_with(op))?;
                 number(&test[op.len()..])?;
@@ -578,22 +609,23 @@ fn dynamic_styles() {
     let hybrid = super::hybrid(&b).unwrap();
     let xml = unpack(&hybrid, "spreadsheet").unwrap().1;
     assert!(!xml.contains("<calcext:") && xml.contains("table:formula="));
-    let frozen = read(&hybrid, &|_| Ok(())).unwrap();
-    assert!(
-        frozen
-            .get_conditional_formatting_list(0)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        frozen.get_cell_style(0, 2, 2).unwrap().fill.color,
-        b.get_model()
-            .get_extended_style_for_cell(0, 2, 2)
+    let mut mixed = read(&hybrid, &|_| Ok(())).unwrap();
+    assert_eq!(mixed.get_conditional_formatting_list(0).unwrap().len(), 2);
+    let marked = |m: &Book, c| {
+        m.get_model()
+            .get_extended_style_for_cell(0, 2, c)
             .unwrap()
             .style
             .fill
-            .color
-    );
+            != m.get_cell_style(0, 2, c).unwrap().fill
+    };
+    assert!(marked(&mixed, 2));
+    mixed.set_user_input(0, 2, 2, "unique-50").unwrap();
+    assert!(!marked(&mixed, 2));
+    for (v, yes) in [("51", true), ("50", false)] {
+        mixed.set_user_input(0, 2, 5, v).unwrap();
+        assert_eq!(marked(&mixed, 5), yes);
+    }
     let bytes = encode(&b).unwrap();
     assert!(
         unpack(&bytes, "spreadsheet")
