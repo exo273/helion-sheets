@@ -290,7 +290,12 @@ fn styles(
     for n in xml.descendants().filter(|n| {
         matches!(
             n.tag_name().name(),
-            "date-style" | "time-style" | "number-style" | "percentage-style" | "currency-style"
+            "text-style"
+                | "date-style"
+                | "time-style"
+                | "number-style"
+                | "percentage-style"
+                | "currency-style"
         )
     }) {
         let name = attr(n, "name");

@@ -2,6 +2,11 @@ use super::*;
 
 // Keep the display mask separate from the full precision of office:time-value.
 pub(super) fn read(n: Node) -> Option<String> {
+    if n.has_tag_name("text-style") {
+        let mut parts = n.children().filter(Node::is_element);
+        return (parts.next()?.has_tag_name("text-content") && parts.next().is_none())
+            .then(|| "@".into());
+    }
     if n.has_tag_name("number-style") || n.has_tag_name("percentage-style") {
         let mut parts = n.children().filter(Node::is_element);
         let data = parts.next()?;
@@ -91,6 +96,12 @@ pub(super) fn read(n: Node) -> Option<String> {
     write(&fmt).map(|_| fmt)
 }
 pub(super) fn write(fmt: &str) -> Option<String> {
+    if fmt == "@" {
+        return Some(
+            r#"<number:text-style style:name="MASK"><number:text-content/></number:text-style>"#
+                .into(),
+        );
+    }
     let field = |k: &str| format!(r#"<number:{k} number:style="long"/>"#);
     let special = match fmt {
         "mmm, yy" => Some(
@@ -259,6 +270,7 @@ fn display_masks() {
 #[test]
 fn number_masks_roundtrip() {
     for mask in [
+        "@",
         "0.00",
         "#,###",
         "0%",
