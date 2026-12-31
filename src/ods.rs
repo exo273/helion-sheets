@@ -717,6 +717,43 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 }
                 let blank =
                     ty.is_empty() && f.is_empty() && !cell.children().any(|n| n.has_tag_name("p"));
+                // Calc often stores a band of filled blank cells as a column default.
+                // Skip untouched padding runs without expanding an entire empty sheet.
+                if blank && name.is_empty() {
+                    if cell.has_tag_name("covered-table-cell") || (h > 1 && r + h - 1 == ROWS) {
+                        c += w;
+                        continue;
+                    }
+                    for x in c..c + w {
+                        let Some(key) = defaults.get(x as usize).copied() else {
+                            break;
+                        };
+                        if matches!(key, "" | "Default") {
+                            continue;
+                        }
+                        let Some(base) = formats.get(key) else {
+                            continue;
+                        };
+                        if base == &Style::default() {
+                            continue;
+                        }
+                        budget -= i64::from(h) * 64;
+                        if budget < 0 {
+                            return Err("ODS · sheet too large".into());
+                        }
+                        for y in r..r + h {
+                            model.set_cell_style(s, y, x, base)?;
+                            if let Some(extra) = extras.get(key)
+                                && *extra != CellExtra::default()
+                            {
+                                metadata.insert((s, y, x), extra.clone());
+                            }
+                        }
+                        populated = true;
+                    }
+                    c += w;
+                    continue;
+                }
                 if blank && (name == "Default" || style == Style::default()) {
                     c += w;
                     continue;
@@ -1874,13 +1911,19 @@ fn repeated_cells_use_column_then_row_then_cell_defaults() {
     <table:table-column table:default-cell-style-name="Blue"/><table:table-column table:default-cell-style-name="Bold"/>
     <table:table-row><table:table-cell table:number-columns-repeated="2" office:value-type="float" office:value="2"/></table:table-row>
     <table:table-row table:default-cell-style-name="Bold"><table:table-cell office:value-type="float" office:value="3"/><table:table-cell table:style-name="Blue" office:value-type="float" office:value="4"/></table:table-row>
+    <table:table-row table:number-rows-repeated="257"><table:table-cell table:number-columns-repeated="2"/></table:table-row>
+    <table:table-row><table:table-cell table:style-name="Default"/></table:table-row>
     </table:table>"#;
     let data = package("spreadsheet", content("spreadsheet", local, body), "", &[]).unwrap();
     let book = read(&data, &|_| Ok(())).unwrap();
     let copy = read(&encode(&book).unwrap(), &|_| Ok(())).unwrap();
     for b in [&book, &copy] {
         let m = b.get_model();
-        for (r, c) in [(1, 1), (2, 2)] {
+        assert_eq!(
+            m.get_style_for_cell(0, 260, 1).unwrap().fill,
+            Style::default().fill
+        );
+        for (r, c) in [(1, 1), (2, 2), (3, 1), (259, 1)] {
             let style = m.get_style_for_cell(0, r, c).unwrap();
             assert_eq!(style.fill.color, Color::from_rgb("#123456").unwrap());
             assert!(!style.font.b);
