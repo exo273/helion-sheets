@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC34
+
+Keep adjacent Calc conditions on the same range in priority order. Apply conditional font sizes in the grid and restore the base size when the rule stops matching. Retain the named Default typeface for printed headers and footers.
+
 ## Unreleased · Helion Suite RC33
 
 - Exchange Calc range comparisons, unique values, errors, averages, rankings and formula rules based at the start of the target range. Preserve explicit font overrides. Conditional font size survives export but the grid renders the base size.
