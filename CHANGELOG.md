@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.51
+
+Hybrid ODS now emits dynamic color bands for supported scales and restores the continuous scale when the corresponding maps and metadata survive.
+
 ## 1.0.0-rc.50
 
 Hybrid ODS keeps compatible conditional rules live alongside static color scales and bars. Added multi-column comparisons, intervals and single-column duplicate and unique checks.
