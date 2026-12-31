@@ -543,6 +543,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     let mut pages = print::Pages::default();
     let mut heights = HashMap::new();
     let mut formats = HashMap::new();
+    let mut rule_fonts = HashMap::new();
     let mut extras = HashMap::new();
     let mut dollars = std::collections::HashSet::new();
     let mut thai = std::collections::HashSet::new();
@@ -551,6 +552,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     if zip.index_for_name("styles.xml").is_some() {
         let xml = String::from_utf8(part(&mut zip, "styles.xml")?).map_err(err)?;
         let shared = Document::parse(&xml).map_err(err)?;
+        conditional::fonts(&shared, &mut rule_fonts);
         default_font = DefaultFont::read(&shared);
         pages.collect(&shared);
         heights.extend(layout::heights(&shared));
@@ -577,6 +579,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         &formats,
         &mut compact,
     ));
+    conditional::fonts(&doc, &mut rule_fonts);
     let root = doc
         .descendants()
         .find(|n| n.has_tag_name("spreadsheet"))
@@ -1085,7 +1088,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
         }
     }
     for (s, table) in sheets.iter().enumerate() {
-        conditional::load(&mut book, s as u32, *table, &formats)?;
+        conditional::load(&mut book, s as u32, *table, &formats, &rule_fonts)?;
     }
     book.refilter();
     book.loaded();

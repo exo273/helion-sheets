@@ -159,8 +159,27 @@ fn rule_xml(
                     esc(bg)
                 );
             }
-            if let Some(ink) = dxf.font.as_ref().and_then(|f| color(&f.color)) {
-                props += &format!(r#"<style:text-properties fo:color="{}"/>"#, esc(ink));
+            if let Some(f) = &dxf.font {
+                let mut attrs = String::new();
+                if let Some(ink) = color(&f.color) {
+                    attrs += &format!(r#" fo:color="{}""#, esc(ink));
+                }
+                if let Some(size) = f.sz {
+                    attrs += &format!(r#" fo:font-size="{size}pt""#);
+                }
+                for (flag, k, on, off) in [
+                    (f.b, "fo:font-weight", "bold", "normal"),
+                    (f.i, "fo:font-style", "italic", "normal"),
+                    (f.u, "style:text-underline-style", "solid", "none"),
+                    (f.strike, "style:text-line-through-style", "solid", "none"),
+                ] {
+                    if let Some(v) = flag {
+                        attrs += &format!(r#" {k}="{}""#, if v { on } else { off });
+                    }
+                }
+                if !attrs.is_empty() {
+                    props += &format!("<style:text-properties{attrs}/>");
+                }
             }
             if props.is_empty() {
                 return None;
@@ -239,7 +258,46 @@ fn threshold(n: Node) -> Option<Cfvo> {
         _ => return None,
     })
 }
-fn decode(n: Node, formats: &HashMap<String, Style>) -> Option<Input> {
+
+// A conditional style is a patch. An absent font property must not reset
+// an existing cell's size, weight or decorations to the workbook defaults.
+pub(super) fn fonts(doc: &Document, fonts: &mut HashMap<String, DxfFont>) {
+    for node in doc
+        .descendants()
+        .filter(|v| v.has_tag_name("style") && attr(*v, "family") == "table-cell")
+    {
+        let Some(t) = node.children().find(|x| x.has_tag_name("text-properties")) else {
+            continue;
+        };
+        let flag = |k: &str, positive: &str| match attr(t, k) {
+            "" => None,
+            "normal" | "none" => Some(false),
+            v if positive.is_empty() || v == positive => Some(true),
+            _ => None,
+        };
+        let font = DxfFont {
+            b: flag("font-weight", "bold"),
+            i: flag("font-style", "italic"),
+            u: flag("text-underline-style", ""),
+            strike: flag("text-line-through-style", ""),
+            sz: layout::points(attr(t, "font-size"))
+                .filter(|n| n.is_finite() && (1.0..=409.).contains(n))
+                .map(|v| v.round() as i32),
+            ..Default::default()
+        };
+        for key in ["name", "display-name"] {
+            let name = attr(node, key);
+            if !name.is_empty() {
+                fonts.insert(name.to_string(), font.clone());
+            }
+        }
+    }
+}
+fn decode(
+    n: Node,
+    formats: &HashMap<String, Style>,
+    fonts: &HashMap<String, DxfFont>,
+) -> Option<Input> {
     match n.tag_name().name() {
         "color-scale" => {
             let thresholds = n
@@ -279,10 +337,13 @@ fn decode(n: Node, formats: &HashMap<String, Style>) -> Option<Input> {
             let style = formats.get(attr(n, "apply-style-name"))?;
             let format = Dxf {
                 fill: color(&style.fill.color).map(|_| style.fill.clone()),
-                font: color(&style.font.color).map(|_| DxfFont {
-                    color: style.font.color.clone(),
-                    ..Default::default()
-                }),
+                font: {
+                    let mut patch = fonts.get(attr(n, "apply-style-name")).cloned();
+                    if color(&style.font.color).is_some() {
+                        patch.get_or_insert_with(Default::default).color = style.font.color.clone();
+                    }
+                    patch
+                },
                 ..Default::default()
             };
             let v = attr(n, "value");
@@ -404,6 +465,7 @@ pub(super) fn load(
     s: u32,
     table: Node,
     formats: &HashMap<String, Style>,
+    fonts: &HashMap<String, DxfFont>,
 ) -> Res<()> {
     let mut missing = false;
     for n in table
@@ -429,7 +491,7 @@ pub(super) fn load(
             .into_iter()
             .rev()
         {
-            if let Some(mut rule) = decode(entry, formats) {
+            if let Some(mut rule) = decode(entry, formats, fonts) {
                 let localize = |v: &mut Cfvo| {
                     if let Cfvo::Formula(raw) = v {
                         *raw = crate::formulas::translate(book, s, (1, 1), raw);
@@ -600,6 +662,9 @@ fn calc_conditions_roundtrip() {
     let fmt = || Dxf {
         font: Some(DxfFont {
             color: ink.clone(),
+            b: Some(true),
+            i: Some(false),
+            sz: Some(14),
             ..Default::default()
         }),
         ..Default::default()
@@ -683,6 +748,34 @@ fn calc_conditions_roundtrip() {
     for (value, between, formula) in [("1", false, false), ("3", true, true), ("6", false, true)] {
         copy.set_user_input(0, 2, 1, value).unwrap();
         assert_eq!(check(&copy, 1), between);
+        if between {
+            let font = copy
+                .get_model()
+                .get_extended_style_for_cell(0, 2, 1)
+                .unwrap()
+                .style
+                .font;
+            assert!(font.b && !font.i);
+            // IronCalc 0.9 applies emphasis but does not render DxfFont.sz.
+            let rules = copy.get_conditional_formatting_list(0).unwrap();
+            let rule = rules
+                .iter()
+                .find(|r| {
+                    matches!(
+                        r.cf_rule,
+                        Stored::CellIs {
+                            operator: Op::Between,
+                            ..
+                        }
+                    )
+                })
+                .unwrap();
+            let patch = copy
+                .get_dxf_for_conditional_formatting(0, rule.index as u32)
+                .unwrap()
+                .unwrap();
+            assert_eq!(patch.font.unwrap().sz, Some(14));
+        }
         assert_eq!(check(&copy, 10), formula);
     }
 }
