@@ -598,11 +598,31 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
     for (index, sheet) in sheets.iter().enumerate() {
         let s = index as u32;
         let defaults = layout::widths(&mut model, s, *sheet, &widths)?;
-        let mut r = 1;
-        for row in sheet.descendants().filter(|n| {
+        let rows = sheet.descendants().filter(|n| {
             n.has_tag_name("table-row")
                 && n.ancestors().find(|a| a.has_tag_name("table")).as_ref() == Some(sheet)
-        }) {
+        });
+        // Calc can split trailing blank padding across several runs, including
+        // a separate final row. Never materialize an entire column of defaults.
+        let mut total = 0;
+        let mut used = 0;
+        for row in rows.clone() {
+            total += repeats(row, "number-rows-repeated", ROWS)?;
+            if total > ROWS {
+                return Err("ODS · rows".into());
+            }
+            if row.children().any(|cell| {
+                cell.is_element()
+                    && (cell.children().any(|n| n.is_element())
+                        || ["value-type", "formula", "style-name"]
+                            .iter()
+                            .any(|key| !attr(cell, key).is_empty()))
+            }) {
+                used = total;
+            }
+        }
+        let mut r = 1;
+        for row in rows {
             if r % 1024 == 1 {
                 stage("Leyendo registros…")?;
             }
@@ -720,7 +740,7 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 // Calc often stores a band of filled blank cells as a column default.
                 // Skip untouched padding runs without expanding an entire empty sheet.
                 if blank && name.is_empty() {
-                    if cell.has_tag_name("covered-table-cell") || (h > 1 && r + h - 1 == ROWS) {
+                    if cell.has_tag_name("covered-table-cell") || (total == ROWS && r > used) {
                         c += w;
                         continue;
                     }
@@ -2194,4 +2214,17 @@ fn default_font_alias_round_trip() {
     assert_eq!(b.ods_font.as_ref().unwrap().family, "A & B");
     let copy = read(&encode(&b).unwrap(), &|_| Ok(())).unwrap();
     assert_eq!(b.ods_font, copy.ods_font);
+}
+
+#[test]
+fn split_trailing_rows_do_not_expand_column_defaults() {
+    let local = r#"<style:style style:name="Bold" style:family="table-cell"><style:text-properties fo:font-weight="bold"/></style:style>"#;
+    let body = r#"<table:table table:name="Data"><table:table-column table:default-cell-style-name="Bold"/>
+    <table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row>
+    <table:table-row table:number-rows-repeated="1048574"><table:table-cell/></table:table-row>
+    <table:table-row><table:table-cell/></table:table-row></table:table>"#;
+    let data = package("spreadsheet", content("spreadsheet", local, body), "", &[]).unwrap();
+    let b = read(&data, &|_| Ok(())).unwrap();
+    assert!(b.get_model().get_style_for_cell(0, 1, 1).unwrap().font.b);
+    assert!(encode(&b).unwrap().len() < 100_000);
 }
