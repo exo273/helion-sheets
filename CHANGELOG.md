@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · GTK ribbon and Helion CLI 1.0 RC1
+
+Use the Insert tab for PivotTables and charts. From the CLI, validate formulas, recalculate a workbook and read named columns from CSV or XLSX for mail merge.
+
+Edit cells and sheets in JSON batches, choose CSV encodings and separators, and navigate overflowing tabs with localized arrows.
+
+[Interface](docs/ribbon/sheets.en.png) · [CLI guide](https://github.com/exo273/helion-suite/blob/main/docs/CLI.md) · [Validation](https://github.com/exo273/helion-suite/blob/main/docs/VALIDATION.md)
+
 ## 1.0.0-rc.58
 
 Revalidated 42 ODS files. The print comparison matched 60 of 65 pages directly and 61 with synchronized dynamic fields. Continuous color scales and data bars remain open.
