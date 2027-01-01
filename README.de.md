@@ -1,12 +1,12 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>Native Tabellenkalkulation für Linux</strong><br>1.0 RC53 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><strong>Native Tabellenkalkulation für Linux</strong><br>1.0 RC58 · Linux · Rust · GTK 4 · libadwaita</p>
   <p><a href="README.es.md">Español</a> · <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <strong>Deutsch</strong> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installation</a> · <a href="#excel">Excel-Kompatibilität</a> · <a href="#bench">Leistung</a> · <a href="MANUAL.md">Handbuch (ES)</a></p>
 </div>
 
-**[Herunterladen · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Neuerungen](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Herunterladen · 1.0.0-rc.58](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.58)** · [Changelog](CHANGELOG.md) · [Neuerungen](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Vorabversion. Arbeiten Sie mit Kopien Ihrer Dateien.
 
@@ -93,7 +93,7 @@ Wähle unter **Ansicht → Sprache** eine von 14 Sprachen und starte Sheets neu.
 Laden Sie das Paket und die zugehörige Datei .sigstore.json in denselben Ordner. Prüfen Sie es vor dem Öffnen mit Cosign 3 und dem genauen Paketnamen. Fahren Sie nur fort bei der Meldung `Verified OK`.
 
 ```sh
-file='Helion-Sheets-1.0.0-rc.53-x86_64.AppImage'
+file='Helion-Sheets-1.0.0-rc.58-x86_64.AppImage'
 cosign verify-blob --bundle "$file.sigstore.json" \
   --certificate-identity 'https://github.com/exo273/helion-sheets/.github/workflows/sign.yml@refs/heads/main' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$file"

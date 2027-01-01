@@ -1,12 +1,12 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>Foglio di calcolo nativo per Linux</strong><br>1.0 RC53 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><strong>Foglio di calcolo nativo per Linux</strong><br>1.0 RC58 · Linux · Rust · GTK 4 · libadwaita</p>
   <p><a href="README.es.md">Español</a> · <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <strong>Italiano</strong> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installazione</a> · <a href="#excel">Compatibilità con Excel</a> · <a href="#bench">Prestazioni</a> · <a href="MANUAL.md">Manuale (ES)</a></p>
 </div>
 
-**[Scarica · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Novità](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Scarica · 1.0.0-rc.58](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.58)** · [Changelog](CHANGELOG.md) · [Novità](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Versione candidata. Lavora su copie dei tuoi file.
 
@@ -93,7 +93,7 @@ Scegli tra 14 lingue in **Visualizza → Lingua** e riavvia Sheets. La lingua pr
 Scarica il pacchetto e il relativo file .sigstore.json nella stessa cartella. Prima di aprirlo, usa Cosign 3 con il nome esatto del pacchetto. Procedi solo se compare `Verified OK`.
 
 ```sh
-file='Helion-Sheets-1.0.0-rc.53-x86_64.AppImage'
+file='Helion-Sheets-1.0.0-rc.58-x86_64.AppImage'
 cosign verify-blob --bundle "$file.sigstore.json" \
   --certificate-identity 'https://github.com/exo273/helion-sheets/.github/workflows/sign.yml@refs/heads/main' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$file"

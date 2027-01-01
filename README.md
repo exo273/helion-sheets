@@ -1,14 +1,14 @@
 <div align="center">
   <img src="helion-sheets.svg" width="88" alt="">
   <h1>Helion Sheets</h1>
-  <p><strong>A native spreadsheet for Linux</strong><br>1.0 RC53 · Linux · Rust · GTK 4 · libadwaita</p>
+  <p><strong>A native spreadsheet for Linux</strong><br>1.0 RC58 · Linux · Rust · GTK 4 · libadwaita</p>
   <p><a href="README.es.md">Español</a> · <strong>English</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
   <p><a href="#start">Installation</a> · <a href="#excel">Excel compatibility</a> · <a href="#bench">Performance</a> · <a href="MANUAL.md">User guide (ES)</a></p>
 </div>
 
-**[Download · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [What’s new](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Download · 1.0.0-rc.58](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.58)** · [Changelog](CHANGELOG.md) · [What’s new](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
-**On main · build from source**
+**RC58**
 
 Use the Insert tab for PivotTables and charts. From the CLI, validate formulas, recalculate a workbook and read named columns from CSV or XLSX for mail merge.
 
@@ -99,7 +99,7 @@ Choose one of 14 languages under **View → Language**, close all windows and re
 Download the package and its .sigstore.json file to the same folder. Before opening it, run Cosign 3 with the exact package name. Proceed only if you see `Verified OK`.
 
 ```sh
-file='Helion-Sheets-1.0.0-rc.53-x86_64.AppImage'
+file='Helion-Sheets-1.0.0-rc.58-x86_64.AppImage'
 cosign verify-blob --bundle "$file.sigstore.json" \
   --certificate-identity 'https://github.com/exo273/helion-sheets/.github/workflows/sign.yml@refs/heads/main' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$file"
