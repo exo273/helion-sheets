@@ -261,6 +261,9 @@ impl Plan {
         self.x.len() * self.y.len()
     }
     fn draw(&self, u: &Ui, c: &Context, n: usize) {
+        self.draw_book(&u.book.borrow(), u.sheet.get(), c, n)
+    }
+    fn draw_book(&self, m: &Book, s: u32, c: &Context, n: usize) {
         let x = &self.x[n / self.y.len()];
         let y = &self.y[n % self.y.len()];
         let _ = c.save();
@@ -285,7 +288,7 @@ impl Plan {
         let mut rows: Axis = self.header.into_iter().collect();
         rows.extend(y.cells.iter().map(|&(i, pos, h)| (i, pos + head, h)));
         if !rows.is_empty() && !x.cells.is_empty() {
-            u.paint_grid(c, x.cells.clone(), rows, Some(self.opt.lines));
+            Ui::draw_cells(None, m, s, c, x.cells.clone(), rows, Some(self.opt.lines));
         }
         let start = if n.is_multiple_of(self.y.len()) {
             0.
@@ -294,8 +297,7 @@ impl Plan {
         };
         c.rectangle(0., start, x.len, y.len + head - start);
         c.clip();
-        let m = u.book.borrow();
-        let s = u.sheet.get();
+
         if let Some(d) = m.settings(s) {
             for &(i, [left, top, right, bottom]) in &self.shapes {
                 if let Some(shape) = d.odf_shapes.get(i) {
@@ -916,4 +918,51 @@ fn audit_visual_sheet() {
     let data = plan.visual(&u).unwrap();
     assert!(!data.is_empty());
     std::io::Write::write_all(&mut std::fs::File::create_new(output).unwrap(), &data).unwrap();
+}
+
+pub(crate) fn headless(m: &Book, count: usize, j: &helion_core::cli::Job) -> Res<Vec<u8>> {
+    let mut plans = vec![];
+    let mut pages = vec![];
+    if j.index.is_some_and(|i| i >= count) {
+        return Err("Sheet not found".into());
+    }
+    for i in 0..count {
+        if j.index.is_some_and(|chosen| chosen != i) {
+            continue;
+        }
+        let s = i as u32;
+        let (h, w) = dim(m, s);
+        let print = defined(m, s);
+        let a = match &print {
+            Some(t) => {
+                parse_area(t, s).ok_or_else(|| tr("Área múltiple no compatible").to_string())?
+            }
+            None => area(s, 1, 1, h.max(1), w.max(1)),
+        };
+        let plan = Plan::new(
+            m,
+            &a,
+            print.is_none(),
+            Options {
+                charts: true,
+                fit: 0,
+                margin: 15. * MM,
+                ..Default::default()
+            },
+        )?;
+        pages.extend((0..plan.count()).map(|n| (plans.len(), n)));
+        plans.push((s, plan));
+    }
+    j.render(
+        pages.len(),
+        |i| {
+            let p = &plans[pages[i].0].1;
+            (p.w, p.h)
+        },
+        |c, i| {
+            let (k, n) = pages[i];
+            let (s, p) = &plans[k];
+            p.draw_book(m, *s, c, n)
+        },
+    )
 }

@@ -29,6 +29,9 @@ pub fn run(j: helion_core::cli::Job) -> helion_core::cli::Output {
             if ext == "csv" { b';' } else { b'\t' },
         );
     }
+    if j.visual() {
+        return printing::headless(&m, names.len(), &j);
+    }
     if j.index.is_some() {
         return Err("--index requires text, CSV or TSV".into());
     }
