@@ -85,7 +85,10 @@ pub(super) fn export(
     }
     xml += "?>";
     for (i, (test, bg)) in rules.iter().enumerate() {
-        let name = format!("Ramp{key}x{i}");
+        let mut name = format!("Ramp{key}x{i}");
+        if i == 0 {
+            name += &maps::named_hint(&xml);
+        }
         *defs += &format!(
             r#"<style:style style:name="{name}" style:family="table-cell"><style:table-cell-properties fo:background-color="{bg}"/></style:style>"#
         );
@@ -98,11 +101,7 @@ pub(super) fn export(
 }
 
 pub(super) fn read(style: Node, formats: &HashMap<String, Style>) -> Option<Input> {
-    let hint = style
-        .children()
-        .filter_map(|n| n.pi())
-        .find(|p| p.target == "helion-scale")?
-        .value?;
+    let hint = maps::hint(style, "helion-scale")?;
     if hint.len() > 512 {
         return None;
     }

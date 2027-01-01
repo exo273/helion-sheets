@@ -750,7 +750,17 @@ pub fn read(bytes: &[u8], stage: &Progress<'_>) -> Res<Book> {
                 if name.is_empty() {
                     name = attr(row, "default-cell-style-name");
                 }
-                maps.push(s, crate::records::Block::from(&area(s, r, c, h, w)), name)?;
+                // Calc can move the alternating row style to a column default.
+                let map_style = if name.is_empty() && w == 1 {
+                    defaults.get(c as usize).copied().unwrap_or("")
+                } else {
+                    name
+                };
+                maps.push(
+                    s,
+                    crate::records::Block::from(&area(s, r, c, h, w)),
+                    map_style,
+                )?;
                 let mut style = formats.get(name).cloned().unwrap_or_default();
                 if name.is_empty()
                     && w == 1

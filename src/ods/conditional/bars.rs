@@ -65,7 +65,10 @@ pub(super) fn export(
     let (pos, neg) = (color(positive_color)?, color(negative_color)?);
     let mut xml = format!("<?helion-bar {} {pos} {neg} {is_gradient}?>", b.bottom);
     for (i, (condition, bg, n)) in bands(b, pos, neg)?.into_iter().enumerate() {
-        let name = format!("Bar{key}x{i}");
+        let mut name = format!("Bar{key}x{i}");
+        if i == 0 {
+            name += &maps::named_hint(&xml);
+        }
         let mark = "█".repeat(n / 2) + if n % 2 == 1 { "▌" } else { "" };
         *defs += &format!(
             r#"<number:number-style xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" style:name="N{name}">{number}<number:text> {mark}</number:text></number:number-style><style:style style:name="{name}" style:family="table-cell" style:data-style-name="N{name}"><style:table-cell-properties fo:background-color="{bg}"/><style:text-properties fo:color="{}"/></style:style>"#,
@@ -79,11 +82,7 @@ pub(super) fn export(
     Some(xml)
 }
 pub(super) fn read(style: Node, formats: &HashMap<String, Style>) -> Option<Input> {
-    let hint = style
-        .children()
-        .filter_map(|n| n.pi())
-        .find(|p| p.target == "helion-bar")?
-        .value?;
+    let hint = maps::hint(style, "helion-bar")?;
     if hint.len() > 64 {
         return None;
     }

@@ -2,6 +2,8 @@
 
 ## 1.0.0-rc.58 · GTK ribbon and Helion CLI 1.0 RC1
 
+Reopen conditional formatting after a Calc save. Sheets checks the band formulas and colors before restoring editable data bars and color scales, including rules inherited from column defaults.
+
 Use the Insert tab for PivotTables and charts. From the CLI, validate formulas, recalculate a workbook and read named columns from CSV or XLSX for mail merge.
 
 Edit cells and sheets in JSON batches, choose CSV encodings and separators, and navigate overflowing tabs with localized arrows.

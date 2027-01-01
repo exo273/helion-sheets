@@ -212,10 +212,50 @@ pub(in crate::ods) fn export(
     Some(ranges)
 }
 
+// Calc drops processing instructions on save but retains named cell styles.
+// Encode the same bounded hint on the first band. Readers still verify every
+// threshold and color before combining the bands into one editable rule.
+pub(super) fn named_hint(xml: &str) -> String {
+    let payload = xml.split_once(' ').unwrap().1.strip_suffix("?>").unwrap();
+    let mut suffix = String::from("HelionV1");
+    for byte in payload.bytes() {
+        use std::fmt::Write;
+        write!(&mut suffix, "{byte:02x}").unwrap();
+    }
+    suffix
+}
+
+pub(super) fn hint(style: Node, target: &str) -> Option<String> {
+    if let Some(pi) = style
+        .children()
+        .filter_map(|n| n.pi())
+        .find(|p| p.target == target)
+    {
+        return pi.value.filter(|v| v.len() <= 512).map(str::to_owned);
+    }
+    let first = style.children().find(|n| n.has_tag_name("map"))?;
+    let name = attr(first, "apply-style-name");
+    let prefix = if target == "helion-scale" {
+        "Ramp"
+    } else {
+        "Bar"
+    };
+    let (_, hex) = name.strip_prefix(prefix)?.split_once("HelionV1")?;
+    if hex.len() > 1024 || hex.len() % 2 != 0 || !hex.is_ascii() {
+        return None;
+    }
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
 #[derive(Default)]
 pub(in crate::ods) struct Import {
     styles: HashMap<String, Vec<Input>>,
-    signatures: HashMap<String, Vec<(String, String)>>,
+    signatures: HashMap<String, Vec<(String, String, String)>>,
+    starts: HashMap<(u32, i32, i32), usize>,
     runs: Vec<(u32, Block, String)>,
     latest: HashMap<(u32, i32, i32), usize>,
     extended: HashMap<u32, Vec<(Block, Input)>>,
@@ -257,6 +297,7 @@ impl Import {
                             (
                                 attr(n, "base-cell-address").to_owned(),
                                 attr(n, "condition").to_owned(),
+                                attr(n, "apply-style-name").to_owned(),
                             )
                         })
                         .collect(),
@@ -283,11 +324,45 @@ impl Import {
             if self.runs.len() >= 65536 {
                 return Err("ODS · style maps".into());
             }
+            self.starts.insert((s, b.top, b.left), self.runs.len());
             self.latest.insert(columns, self.runs.len());
             self.runs.push((s, b, name.into()));
         }
         Ok(())
     }
+    // Calc mirrors ODF maps as range formulas. Prefer a reconstructed rule
+    // only when the whole range, order, bases, formulas and styles agree.
+    pub(super) fn mirrors_formulas(&self, s: u32, b: Block, group: Node) -> bool {
+        let Some(&index) = self.starts.get(&(s, b.top, b.left)) else {
+            return false;
+        };
+        let (_, area, key) = &self.runs[index];
+        if *area != b
+            || !matches!(
+                self.styles[key].as_slice(),
+                [Input::DataBar { .. }
+                    | Input::ColorScale { .. }
+                    | Input::DuplicateValues { .. }
+                    | Input::UniqueValues { .. }]
+            )
+        {
+            return false;
+        }
+        let mut entries = group.children().filter(Node::is_element);
+        self.signatures[key].iter().all(|(base, condition, name)| {
+            entries.next().is_some_and(|entry| {
+                entry.has_tag_name("condition")
+                    && attr(entry, "base-cell-address") == base
+                    && attr(entry, "apply-style-name") == name
+                    && attr(entry, "value")
+                        .strip_prefix("formula-is(")
+                        .is_some_and(|expr| {
+                            condition.strip_prefix("is-true-formula(") == Some(expr)
+                        })
+            })
+        }) && entries.next().is_none()
+    }
+
     pub(in crate::ods) fn apply(self, book: &mut Book) -> Res<()> {
         for (s, b, name) in self.runs {
             let span = crate::styles::range(&b.range(s));
@@ -570,5 +645,28 @@ fn ordinary_export_keeps_independent_maps_for_bars_scales_and_comparisons() {
                 .color,
             Color::from_rgb("#CC0033").unwrap()
         );
+    }
+}
+
+#[test]
+fn calc_style_names_preserve_checked_bands_without_processing_instructions() {
+    let bytes = encode(&overview().unwrap()).unwrap();
+    let mut xml = unpack(&bytes, "spreadsheet").unwrap().1;
+    for prefix in ["<?helion-bar ", "<?helion-scale "] {
+        assert!(xml.contains(prefix));
+        while let Some(i) = xml.find(prefix) {
+            let end = i + xml[i..].find("?>").unwrap() + 2;
+            xml.replace_range(i..end, "");
+        }
+    }
+    let doc = Document::parse(&xml).unwrap();
+    for (prefix, target) in [("Bar", "helion-bar"), ("Ramp", "helion-scale")] {
+        let style = doc
+            .descendants()
+            .find(|n| n.has_tag_name("map") && attr(*n, "apply-style-name").starts_with(prefix))
+            .unwrap()
+            .parent()
+            .unwrap();
+        assert!(hint(style, target).is_some());
     }
 }

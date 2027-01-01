@@ -557,6 +557,9 @@ pub(super) fn load(
             missing = true;
             continue;
         }
+        if maps.mirrors_formulas(s, b, n) {
+            continue;
+        }
         let span = crate::styles::range(&b.range(s));
         for entry in n
             .children()
