@@ -879,7 +879,7 @@ fn editor_smoke() {
     settle();
     u.choices(3, 6, 780., 110.);
     settle();
-    find_widget::<Entry>(root, |e| e.placeholder_text().as_deref() == Some("Buscar…"))
+    find_widget::<Entry>(root, |e| e.placeholder_text().as_deref() == Some(tr("Buscar…")))
         .unwrap()
         .set_text("lis");
     settle();

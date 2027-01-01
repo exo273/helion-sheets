@@ -557,7 +557,7 @@ impl Ui {
         if stored.is_some() {
             scope.set_selected(2)
         } else if saved.is_some() {
-            side.append(&Label::new(Some("Área múltiple no compatible")));
+            side.append(&Label::new(Some(tr("Área múltiple no compatible"))));
         }
         let paper = option("Papel", &PAPER.map(|(n, _, _)| n));
         let orient = option("Orientación", &["Vertical", "Horizontal"]);

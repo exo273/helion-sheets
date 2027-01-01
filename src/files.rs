@@ -201,7 +201,7 @@ impl Ui {
     pub fn alert(&self, msg: &str) {
         gtk::AlertDialog::builder()
             .message(tr("Helion Sheets"))
-            .detail(msg)
+            .detail(tr(msg))
             .build()
             .show(Some(&self.win))
     }
@@ -220,8 +220,8 @@ impl Ui {
         }
         let mut lines = Vec::new();
         match &book.macros{
-            Some(Ok(ms))=>lines.push(format!("VBA · {} módulos de solo lectura (Alt+F8). Las copias y la recuperación no incluyen macros.",ms.len())),
-            Some(Err(e))=>lines.push(format!("Proyecto VBA ilegible. Se omitirá en las copias.\n{e}")),
+            Some(Ok(ms))=>lines.push(format!("VBA · {} (Alt+F8)\n{}",ms.len(),tr("Las copias y la recuperación no incluyen macros."))),
+            Some(Err(e))=>lines.push(format!("VBA · {e}\n{}",tr("Las copias y la recuperación no incluyen macros."))),
             None=>()
         }
         if book
@@ -240,26 +240,24 @@ impl Ui {
                 })
                 .collect::<Vec<_>>();
             if !sheets.is_empty() {
-                lines.push(format!("Resúmenes actualizables en Sheets · {}\nUsa Datos → Actualizar resumen. La copia XLSX reconstruye las tablas dinámicas compatibles y sus cachés desde los datos locales.",sheets.join(", ")));
+                lines.push(format!("{} → {} · {}", tr("Datos"), tr("Actualizar resumen"), sheets.join(", ")));
             }
-            lines.push("Las demás tablas conservan solo sus celdas visibles. Usa encabezados únicos y completos para exportar tablas dinámicas.".into());
+            lines.push(tr("XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.").into());
         }
         if !book.compatibility.is_empty() {
-            lines.push(format!(
-                "Estos elementos del original pueden perderse al guardar\n\n• {}",
-                book.compatibility.join("\n• ")
-            ));
+            let features = book.compatibility.iter().map(|key| tr(key)).collect::<Vec<_>>();
+            lines.push(format!("{}\n\n• {}", tr("Puede perderse al guardar"), features.join("\n• ")));
         }
         if diagnostics::needs_review(&book) {
             lines.push(format!("{} → {}", tr("Fórmulas"), tr("Revisar cálculos")));
         }
         if lines.is_empty() {
             lines.push(
-                "No se detectaron elementos de riesgo conocidos. La comprobación es parcial."
+                tr("No se detectaron elementos de riesgo conocidos. La comprobación es parcial.")
                     .into(),
             )
         }
-        lines.push("Conserva el archivo original para usar todas las funciones de Excel.".into());
+        lines.push(tr("Conserva el archivo original para usar todas las funciones de Excel.").into());
         lines.join("\n\n")
     }
     pub fn compatibility_report(&self) {
@@ -371,7 +369,7 @@ impl Ui {
             }
             let confirm = gtk::AlertDialog::builder()
                 .message(if macros {
-                    "Guardar una copia sin macros"
+                    tr("Guardar una copia sin macros")
                 } else {
                     tr("Guardar como")
                 })
@@ -379,7 +377,7 @@ impl Ui {
                 .buttons([
                     tr("Cancelar"),
                     if macros {
-                        "Guardar sin macros"
+                        tr("Guardar sin macros")
                     } else {
                         tr("Guardar")
                     },

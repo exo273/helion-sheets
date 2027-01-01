@@ -207,7 +207,7 @@ pub fn show(u: &Ui) {
             left.buffer().set_text("");
             right.buffer().set_text("");
             status
-                .set_text("Este módulo supera el límite de vista previa de 256 KiB o 5000 líneas.");
+                .set_text(tr("Este módulo supera el límite de vista previa de 256 KiB o 5000 líneas."));
             return;
         }
         let guide = translate::guide(&module.source);
@@ -264,8 +264,8 @@ pub fn show(u: &Ui) {
                         refresh()
                     }
                     other => gtk::AlertDialog::builder()
-                        .message("No se pudo leer el código")
-                        .detail(other.err().unwrap_or_else(|| "No hay módulos".into()))
+                        .message(tr("No se pudo leer el código"))
+                        .detail(other.err().unwrap_or_else(|| tr("No hay módulos").into()))
                         .build()
                         .show(Some(&win)),
                 }

@@ -72,12 +72,12 @@ impl Ui {
                         .iter()
                         .any(|p| scheme.starts_with(p))
                         && !target.chars().any(char::is_control);
-                    let mut buttons = vec!["Cancelar", "Copiar enlace"];
+                    let mut buttons = vec![tr("Cancelar"), tr("Copiar enlace")];
                     if web {
-                        buttons.push("Abrir")
+                        buttons.push(tr("Abrir"))
                     }
                     let dialog = gtk::AlertDialog::builder()
-                        .message("Enlace externo")
+                        .message(tr("Enlace externo"))
                         .detail(&target)
                         .buttons(buttons)
                         .cancel_button(0)

@@ -492,7 +492,7 @@ impl Ui {
         options: Vec<String>,
         choose: impl Fn(&Rc<Self>, usize, &str) + 'static,
     ) {
-        let search = Entry::builder().placeholder_text("Buscar…").build();
+        let search = Entry::builder().placeholder_text(tr("Buscar…")).build();
         let body = Row::new(Vertical, 2);
         let viewport = scroll(&body);
         container.append(&search);

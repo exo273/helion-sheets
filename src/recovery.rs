@@ -185,7 +185,7 @@ pub fn show(u: &Rc<Ui>) {
     }
     let (dialog, panel) = tools::dialog(u, "Recuperar libros");
     panel.append(&Label::new(Some(
-        "Abre una copia y guárdala con otro nombre.",
+        tr("Abre una copia y guárdala con otro nombre."),
     )));
     let list = Row::new(Vertical, 6);
     for d in drafts {

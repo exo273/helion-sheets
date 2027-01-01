@@ -20,7 +20,7 @@ pub fn translate(m: &Book, s: u32, pos: Pos, formula: &str) -> String {
 }
 pub fn browser(u: &Rc<Ui>, d: &gtk::Window, area: &Row) {
     let search = Entry::builder()
-        .placeholder_text("Buscar en español o inglés, o pegar =SUM(A1:A5)")
+        .placeholder_text(tr("Buscar en español o inglés, o pegar =SUM(A1:A5)"))
         .margin_start(14)
         .margin_end(14)
         .margin_bottom(8)
