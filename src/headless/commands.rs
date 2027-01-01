@@ -1,3 +1,4 @@
+mod batch;
 use crate::{
     book::{self, Book, CellValue, Res, addr},
     diagnostics, files, formulas, ods,
@@ -13,7 +14,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const HELP: &str = r#"helion sheets get INPUT A1[:B2] [--raw | --formula]
+const HELP: &str = r#"helion sheets create OUTPUT.xlsx [PLAN.json|-]
+helion sheets tabs FILE [--json]
+helion sheets add FILE NAME | delete FILE NAME
+helion sheets rename FILE NAME NEW | duplicate FILE NAME NEW
+helion sheets style FILE RANGE bold=true fill=#235690 color=#FFFFFF [-o COPY]
+helion sheets batch FILE PLAN.json|- [-o COPY] [--dry-run] [--json]
+helion sheets get INPUT A1[:B2] [--raw | --formula]
 helion sheets set INPUT A1 VALUE [B2 VALUE ...] [--literal | --english] [-o COPY]
 helion sheets clear INPUT A1[:B2] [-o COPY]
 helion sheets recalc INPUT [-o COPY]
@@ -103,11 +110,18 @@ impl Args {
             }
         }
         a.input = input.ok_or("Expected input file")?;
-        let writing = matches!(a.action.as_str(), "set" | "clear" | "recalc");
+        let writing = !matches!(a.action.as_str(), "tabs" | "get" | "validate" | "formulas");
         let report = matches!(a.action.as_str(), "validate" | "formulas");
         let valid = match a.action.as_str() {
             "set" => !a.args.is_empty() && a.args.len() % 2 == 0,
-            "get" | "clear" => a.args.len() == 1,
+            "style" => a.args.len() >= 2,
+            "rename" | "duplicate" => a.args.len() == 2,
+            "create" => {
+                a.args.len() <= 1
+                    && a.output.is_none()
+                    && matches!(extension(&a.input).as_str(), "xlsx" | "ods")
+            }
+            "add" | "delete" | "batch" | "get" | "clear" => a.args.len() == 1,
             _ => a.args.is_empty(),
         };
         if !valid
@@ -115,7 +129,10 @@ impl Args {
             || a.range.is_some() && !report
             || a.dry_run && (!writing || a.output.is_some())
             || a.output.is_some() && !writing
-            || a.action == "recalc" && (a.sheet.is_some() || a.index.is_some())
+            || !matches!(
+                a.action.as_str(),
+                "get" | "set" | "clear" | "validate" | "formulas" | "style"
+            ) && (a.sheet.is_some() || a.index.is_some())
             || a.raw && a.formula
             || (a.raw || a.formula) && a.action != "get"
             || a.literal && a.english
@@ -128,6 +145,9 @@ impl Args {
         Ok(a)
     }
     fn destination(&self) -> Res<PathBuf> {
+        if self.action == "create" {
+            return Ok(self.input.clone());
+        }
         if let Some(p) = &self.output {
             return Ok(p.clone());
         }
@@ -162,7 +182,22 @@ pub fn dispatch() {
     }
     if !matches!(
         args[1].to_str(),
-        Some("get" | "set" | "clear" | "recalc" | "formulas" | "validate")
+        Some(
+            "tabs"
+                | "add"
+                | "duplicate"
+                | "delete"
+                | "rename"
+                | "style"
+                | "batch"
+                | "create"
+                | "get"
+                | "set"
+                | "clear"
+                | "recalc"
+                | "formulas"
+                | "validate"
+        )
     ) {
         return;
     }
@@ -175,6 +210,9 @@ pub fn dispatch() {
         std::process::exit(2)
     });
     let status = run(&a).unwrap_or_else(|e| {
+        if a.json {
+            println!("{}", json!({"ok":false,"error":e,"output":null}));
+        }
         eprintln!("helion sheets: {e}");
         1
     });
@@ -345,7 +383,7 @@ fn scan(m: &Book, selected: Option<u32>, range: Option<&book::Area>, list: bool)
                 _ => None,
             };
             if let Some((code, origin, message)) = error {
-                report.errors.insert((s, r, c, code.clone()));
+                report.errors.insert((ws.sheet_id, r, c, code.clone()));
                 report.issues.push(json!({"sheet":ws.name,"address":addr(r,c),"severity":"error","code":code,"origin":origin,"message":message,"formula":model.get_cell_formula(s,r,c)?}));
             }
             if let Some(f) = notice {
@@ -453,7 +491,21 @@ fn save(m: &Book, p: &Path) -> Res<()> {
     helion_core::cli::publish(p, &bytes)
 }
 fn run(a: &Args) -> Res<i32> {
-    let mut m = files::import(&a.input, &|_| Ok(()))?;
+    let mut m = if a.action == "create" {
+        book::empty()
+    } else {
+        files::import(&a.input, &|_| Ok(()))?
+    };
+    if a.action == "tabs" {
+        if a.json {
+            println!("{}", batch::tabs(&m))
+        } else {
+            for (i, w) in m.get_worksheets_properties().iter().enumerate() {
+                println!("{}\t{}\t{}", i + 1, w.name, w.state)
+            }
+        }
+        return Ok(0);
+    }
     let names = m.get_worksheets_properties();
     let selected = match (&a.sheet, a.index) {
         (Some(name), _) => Some(sheet(&m, name)?),
@@ -471,14 +523,19 @@ fn run(a: &Args) -> Res<i32> {
         .as_ref()
         .map(|r| bounds(&m, selected, r))
         .transpose()?;
-    let editing = matches!(a.action.as_str(), "set" | "clear");
+    let editing = !matches!(a.action.as_str(), "validate" | "formulas" | "recalc");
+    let mut reads = vec![];
     let mut before = HashSet::new();
     if editing {
         if !a.allow_errors {
             before = scan(&m, None, None, false)?.errors
         }
-        edit(a, &mut m, selected)?;
-        m.evaluate();
+        if matches!(a.action.as_str(), "set" | "clear") {
+            edit(a, &mut m, selected)?;
+            m.evaluate();
+        } else {
+            reads = batch::execute(a, &mut m, selected)?;
+        }
     }
     let mut report = scan(
         &m,
@@ -551,9 +608,12 @@ fn run(a: &Args) -> Res<i32> {
     if a.json {
         println!(
             "{}",
-            json!({"cells":changed,"dry_run":a.dry_run,"ok":!failed,"formulas":report.count,"errors":errors,"warnings":warnings,"issues":report.issues,"output":output,"compatibility":compatibility})
+            json!({"reads":reads,"sheets":batch::tabs(&m),"cells":changed,"dry_run":a.dry_run,"ok":!failed,"formulas":report.count,"errors":errors,"warnings":warnings,"issues":report.issues,"output":output,"compatibility":compatibility})
         )
     } else {
+        for read in reads {
+            println!("{read}")
+        }
         for item in report.issues {
             eprintln!(
                 "{}!{} {} {} {}",
