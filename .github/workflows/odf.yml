@@ -47,13 +47,15 @@ jobs:
                       assert name in entries, name
                       if name.endswith(".xml"):
                           doc = xml.fromstring(archive.read(name))
-                          # Validate Calc's extension separately from the ODF core.
                           if path == "conditional.ods" and name == "content.xml":
-                              ext = "{urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0}"
-                              groups = doc.findall(".//" + ext + "conditional-formats")
-                              assert len(groups) == 1
-                              assert len(groups[0].findall(ext + "conditional-format")) == 4
-                              groups[0].getparent().remove(groups[0])
+                              style = "{urn:oasis:names:tc:opendocument:xmlns:style:1.0}"
+                              maps = doc.findall(".//" + style + "map")
+                              conditions = [m.attrib[style + "condition"] for m in maps]
+                              assert any("SUMPRODUCT(" in c and ".B2" in c for c in conditions)
+                              assert any("MIN(" in c and ".D2" in c for c in conditions)
+                              assert "cell-content()>50.5" in conditions
+                              assert any("ABS([.F2])" in c for c in conditions)
+                          # Validate the complete XML, including all conditional rules.
                           schema.assertValid(doc)
           PY
 
