@@ -614,6 +614,7 @@ mod welcome;
 use welcome::welcome;
 mod headless;
 fn main() {
+    headless::commands::dispatch();
     helion_core::cli::dispatch("sheets", "XLSX, ODS, CSV, TSV. text and CSV/TSV use --index N (one-based, default 1).", headless::run);
     i18n::configure();
     helion_core::appearance::register(

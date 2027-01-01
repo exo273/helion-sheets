@@ -1,3 +1,4 @@
+pub mod commands;
 mod filters;
 use super::*;
 pub fn run(j: helion_core::cli::Job) -> helion_core::cli::Output {
