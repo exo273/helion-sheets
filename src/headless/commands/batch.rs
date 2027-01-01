@@ -282,3 +282,60 @@ pub(super) fn execute(a: &Args, m: &mut Book, selected: Option<u32>) -> Res<Vec<
     }
     Ok(reads)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn step(m: &mut Book, op: Value) -> Res<()> {
+        apply(m, None, serde_json::from_value(op).unwrap(), &mut vec![])?;
+        m.evaluate();
+        Ok(())
+    }
+    #[test]
+    fn typed_matrix() {
+        let mut m = book::empty();
+        step(&mut m,json!({"op":"write","at":"B2","rows":[[false,2.5,"001",{"formula":"=C2*2"}],["=1+1",true,null,1]]})).unwrap();
+        for (r, c, v) in [
+            (2, 2, json!(false)),
+            (2, 3, json!(2.5)),
+            (2, 4, json!("001")),
+            (2, 5, json!(5.0)),
+            (3, 2, json!("=1+1")),
+            (3, 3, json!(true)),
+            (3, 4, Value::Null),
+        ] {
+            assert_eq!(cell(&m, 0, r, c).unwrap()["value"], v);
+        }
+    }
+    #[test]
+    fn invalid_plans() {
+        let mut m = book::empty();
+        for op in [
+            json!({"op":"write","at":"B2","rows":[[1,2],[3]]}),
+            json!({"op":"write","at":"XFD1","rows":[[1,2]]}),
+            json!({"op":"fill","range":"B2","value":{"formula":"42"}}),
+            json!({"op":"style","range":"B2","properties":{"color":"#FFF"}}),
+            json!({"op":"delete","name":"Hoja1"}),
+            json!({"op":"add","name":"bad/name"}),
+        ] {
+            assert!(step(&mut m, op).is_err());
+        }
+        assert!(
+            serde_json::from_value::<Op>(json!({"op":"clear","range":"A1","typo":true})).is_err()
+        );
+    }
+    #[test]
+    fn rename_tracks_references() {
+        let mut m = book::empty();
+        step(&mut m, json!({"op":"add","name":"Data"})).unwrap();
+        step(&mut m, json!({"op":"fill","range":"Data!A1:A3","value":4})).unwrap();
+        step(
+            &mut m,
+            json!({"op":"fill","range":"A1","value":{"formula":"=SUM(Data!A1:A3)"}}),
+        )
+        .unwrap();
+        step(&mut m, json!({"op":"rename","name":"Data","to":"Infos"})).unwrap();
+        step(&mut m, json!({"op":"clear","range":"Infos!A1"})).unwrap();
+        assert_eq!(cell(&m, 0, 1, 1).unwrap()["value"], json!(8.0));
+    }
+}
