@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.54
+
+Standard ODS exports now use ODF style maps for independent comparisons alongside Calc-only features. Overlapping ranges keep their priority chains together.
+
 ## 1.0.0-rc.53
 
 Choose **LibreOffice · ODS** in print preview for continuous Calc data bars on independent ranges. Other columns can keep portable style maps. The portable hybrid option uses eight lengths per sign and supports dynamic color scales. Overlapping rules can fall back to static formatting. The Calc copy adjusts light text on dark backgrounds for legibility.
