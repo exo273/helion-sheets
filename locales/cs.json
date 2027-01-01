@@ -1,4 +1,6 @@
 {
+  "Anterior": "Předchozí",
+  "Siguiente": "Další",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX obnoví podporované tabulky a mezipaměti z místních dat. Ostatní zachovají jen viditelné buňky. Použijte jedinečná a úplná záhlaví.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Externí odkazy převedeny na místní listy s uloženými hodnotami bez externí aktualizace",
   "Firmas digitales": "Digitální podpisy",

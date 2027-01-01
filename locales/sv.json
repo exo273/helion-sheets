@@ -1,4 +1,6 @@
 {
+  "Anterior": "Föregående",
+  "Siguiente": "Nästa",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX återskapar stödda tabeller och cacheminnen från lokala data. Övriga behåller bara synliga celler. Använd unika, fullständiga rubriker.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Externa länkar har blivit lokala blad med sparade värden utan extern uppdatering",
   "Firmas digitales": "Digitala signaturer",

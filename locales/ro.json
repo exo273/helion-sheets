@@ -1,4 +1,6 @@
 {
+  "Anterior": "Anterior",
+  "Siguiente": "Următor",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX reface tabelele acceptate și memoria cache din date locale. Celelalte păstrează doar celulele vizibile. Folosiți antete unice și complete.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Legături externe convertite în foi locale cu valori salvate, fără actualizare externă",
   "Firmas digitales": "Semnături digitale",

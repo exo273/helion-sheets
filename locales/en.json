@@ -1,4 +1,6 @@
 {
+  "Anterior": "Previous",
+  "Siguiente": "Next",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX rebuilds supported PivotTables and caches from local data. Other tables keep only visible cells. Use unique, complete headers.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "External links converted to local sheets with saved values, without external refresh",
   "Firmas digitales": "Digital signatures",

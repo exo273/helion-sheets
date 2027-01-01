@@ -1,4 +1,6 @@
 {
+  "Anterior": "Precedente",
+  "Siguiente": "Successiva",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX ricrea le tabelle pivot supportate e le cache dai dati locali. Le altre mantengono solo le celle visibili. Usa intestazioni uniche e complete.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Collegamenti esterni convertiti in fogli locali con valori salvati, senza aggiornamento esterno",
   "Firmas digitales": "Firme digitali",

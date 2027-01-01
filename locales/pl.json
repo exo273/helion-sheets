@@ -1,4 +1,6 @@
 {
+  "Anterior": "Poprzedni",
+  "Siguiente": "Następny",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX odtwarza obsługiwane tabele i pamięci podręczne z danych lokalnych. Pozostałe zachowują tylko widoczne komórki. Użyj unikatowych, pełnych nagłówków.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Łącza zewnętrzne zamienione na arkusze lokalne z zapisanymi wartościami bez odświeżania zewnętrznego",
   "Firmas digitales": "Podpisy cyfrowe",

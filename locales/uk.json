@@ -1,4 +1,6 @@
 {
+  "Anterior": "Назад",
+  "Siguiente": "Далі",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX відновлює підтримувані таблиці та кеші з локальних даних. Інші зберігають лише видимі клітинки. Використовуйте унікальні повні заголовки.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Зовнішні посилання перетворено на локальні аркуші зі збереженими значеннями без зовнішнього оновлення",
   "Firmas digitales": "Цифрові підписи",

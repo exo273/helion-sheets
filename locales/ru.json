@@ -1,4 +1,6 @@
 {
+  "Anterior": "Назад",
+  "Siguiente": "Далее",
   "XLSX reconstruye las tablas compatibles y sus cachés con datos locales. Las demás solo conservan las celdas visibles. Usa encabezados únicos y completos.": "XLSX воссоздаёт поддерживаемые таблицы и кэши из локальных данных. Остальные сохраняют только видимые ячейки. Используйте уникальные полные заголовки.",
   "Vínculos externos convertidos a hojas locales con datos guardados, sin actualización externa": "Внешние ссылки преобразованы в локальные листы с сохранёнными значениями без внешнего обновления",
   "Firmas digitales": "Цифровые подписи",
