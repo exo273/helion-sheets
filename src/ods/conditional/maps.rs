@@ -41,7 +41,7 @@ pub(in crate::ods) fn export(
     }
     let ws = &book.get_model().workbook.worksheets[s as usize];
     let mut blocked = std::collections::BTreeSet::new();
-    if hybrid {
+    {
         // Bound the pairwise overlap check on hostile workbooks.
         if groups.len() > 1024 {
             return None;
@@ -58,6 +58,9 @@ pub(in crate::ods) fn export(
     for (key, rules) in groups {
         let (left, top, right, bottom) = key;
         if blocked.contains(&key) {
+            if !hybrid {
+                ranges.1.extend(rules.iter().map(|view| view.index));
+            }
             continue;
         }
         // Keep independent bars continuous without replacing unrelated
@@ -198,7 +201,9 @@ pub(in crate::ods) fn export(
                 named += &defs_for_group;
             }
             None if hybrid => continue,
-            None => return None,
+            // A range-only feature (e.g. continuous bars) should not
+            // force unrelated numeric comparisons into Calc extensions.
+            None => ranges.1.extend(rules.iter().map(|view| view.index)),
         }
     }
     if ranges.0.is_empty() {
@@ -445,7 +450,18 @@ fn distinct_targets_keep_their_own_maps() {
         assert_eq!(b.get_conditional_formatting_list(0).unwrap().len(), 3);
     }
     add(&mut b, "A3:A5", "4");
-    assert!(export(&b, 0, &mut String::new(), false, false).is_none());
+    let mixed = export(&b, 0, &mut String::new(), false, false).unwrap();
+    assert_eq!(mixed.1.len(), 3);
+    assert!(mixed.at(1, 2).is_none() && mixed.at(1, 5).is_none());
+    assert!(mixed.at(2, 2).unwrap().1.contains("cell-content()=3"));
+    for _ in 0..2 {
+        let bytes = encode(&b).unwrap();
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        assert_eq!(xml.matches("<calcext:condition ").count(), 3);
+        assert!(xml.contains("cell-content()=3"));
+        b = read(&bytes, &|_| Ok(())).unwrap();
+        assert_eq!(b.get_conditional_formatting_list(0).unwrap().len(), 4);
+    }
 }
 
 #[test]
@@ -503,5 +519,47 @@ fn hybrid_intervals_and_unique_values_survive_repeated_saves() {
                 assert_eq!(active(&b, c), if c == 3 { !inside } else { inside });
             }
         }
+    }
+}
+
+#[test]
+fn ordinary_export_keeps_independent_standard_maps_alongside_calc_rules() {
+    let mut book = overview().unwrap();
+    book.set_user_input(0, 2, 10, "1").unwrap();
+    book.add_conditional_formatting(
+        0,
+        "J2",
+        Input::CellIs {
+            operator: Op::Equal,
+            formula: "1".into(),
+            formula2: None,
+            format: Dxf {
+                font: Some(DxfFont {
+                    color: Color::from_rgb("#CC0033").unwrap(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            stop_if_true: true,
+        },
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let bytes = encode(&book).unwrap();
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        assert!(xml.contains("cell-content()=1"));
+        assert_eq!(xml.matches("<calcext:data-bar ").count(), 1);
+        assert_eq!(xml.matches("<calcext:color-scale>").count(), 1);
+        book = read(&bytes, &|_| Ok(())).unwrap();
+        assert_eq!(book.get_conditional_formatting_list(0).unwrap().len(), 3);
+        assert_eq!(
+            book.get_model()
+                .get_extended_style_for_cell(0, 2, 10)
+                .unwrap()
+                .style
+                .font
+                .color,
+            Color::from_rgb("#CC0033").unwrap()
+        );
     }
 }
