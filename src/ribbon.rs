@@ -250,16 +250,24 @@ impl Ui {
         let tabs = Row::new(Horizontal, 1);
         helion_core::styles::init();
         tabs.add_css_class("tabs");
-        root.append(&tabs);
+        let tab_scroll = gtk::ScrolledWindow::builder()
+            .child(&tabs)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .hexpand(true)
+            .propagate_natural_height(true)
+            .build();
+        root.append(&helion_core::styles::arrows(&tab_scroll));
         let strip = Row::new(Horizontal, 2);
         strip.add_css_class("ribbon");
         let frame = gtk::ScrolledWindow::builder()
             .child(&strip)
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .hexpand(true)
             .vscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .build();
-        root.append(&frame);
+        root.append(&helion_core::styles::arrows(&frame));
         let mut first = None;
         let mut shortcuts = Vec::new();
         for &(title, items) in TABS {
@@ -289,7 +297,7 @@ impl Ui {
                             continue;
                         }
                         let t = u.tool(key);
-                        helion_core::styles::command(&t, key);
+                        helion_core::styles::named(&t, key, tr(key));
                         row.append(&t);
                         u.active.borrow_mut().push((key, t));
                     }
