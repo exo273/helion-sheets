@@ -1,4 +1,5 @@
 mod batch;
+mod records;
 use crate::{
     book::{self, Book, CellValue, Res, addr},
     diagnostics, files, formulas, ods,
@@ -15,6 +16,7 @@ use std::{
 };
 
 const HELP: &str = r#"helion sheets create OUTPUT.xlsx [PLAN.json|-]
+helion sheets records FILE [--sheet NAME | --index N]
 helion sheets tabs FILE [--json]
 helion sheets add FILE NAME | delete FILE NAME
 helion sheets rename FILE NAME NEW | duplicate FILE NAME NEW
@@ -110,7 +112,10 @@ impl Args {
             }
         }
         a.input = input.ok_or("Expected input file")?;
-        let writing = !matches!(a.action.as_str(), "tabs" | "get" | "validate" | "formulas");
+        let writing = !matches!(
+            a.action.as_str(),
+            "records" | "tabs" | "get" | "validate" | "formulas"
+        );
         let report = matches!(a.action.as_str(), "validate" | "formulas");
         let valid = match a.action.as_str() {
             "set" => !a.args.is_empty() && a.args.len() % 2 == 0,
@@ -131,7 +136,7 @@ impl Args {
             || a.output.is_some() && !writing
             || !matches!(
                 a.action.as_str(),
-                "get" | "set" | "clear" | "validate" | "formulas" | "style"
+                "records" | "get" | "set" | "clear" | "validate" | "formulas" | "style"
             ) && (a.sheet.is_some() || a.index.is_some())
             || a.raw && a.formula
             || (a.raw || a.formula) && a.action != "get"
@@ -183,7 +188,8 @@ pub fn dispatch() {
     if !matches!(
         args[1].to_str(),
         Some(
-            "tabs"
+            "records"
+                | "tabs"
                 | "add"
                 | "duplicate"
                 | "delete"
@@ -491,6 +497,10 @@ fn save(m: &Book, p: &Path) -> Res<()> {
     helion_core::cli::publish(p, &bytes)
 }
 fn run(a: &Args) -> Res<i32> {
+    if a.action == "records" {
+        println!("{}", records::read(a)?);
+        return Ok(0);
+    }
     let mut m = if a.action == "create" {
         book::empty()
     } else {
