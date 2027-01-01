@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.57
+
+Retested ordinary and hybrid ODS through two save cycles. All 42 files passed the XML checks. The print comparison flags dynamic fields, stepped scales and text-based data bars.
+
 ## 1.0.0-rc.56
 
 Ordinary ODS saves now use dynamic style maps for eligible scales and bars. External readers may show stepped results. Use LibreOffice ODS for continuous bars in Calc.
