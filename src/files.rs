@@ -30,7 +30,7 @@ pub fn compatibility<'a>(
     }
     items.into_iter().collect()
 }
-fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
+pub(crate) fn import(path: &Path, stage: &Progress<'_>) -> Res<Book> {
     let ext = path
         .extension()
         .and_then(|v| v.to_str())
