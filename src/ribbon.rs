@@ -248,6 +248,7 @@ impl Ui {
         bar.pack_end(&save);
         bar.pack_end(&self.tool("Buscar"));
         let tabs = Row::new(Horizontal, 1);
+        helion_core::styles::init();
         tabs.add_css_class("tabs");
         root.append(&tabs);
         let strip = Row::new(Horizontal, 2);
@@ -288,6 +289,7 @@ impl Ui {
                             continue;
                         }
                         let t = u.tool(key);
+                        helion_core::styles::command(&t, key);
                         row.append(&t);
                         u.active.borrow_mut().push((key, t));
                     }
