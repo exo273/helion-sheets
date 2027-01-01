@@ -289,11 +289,29 @@ impl Ui {
         self.paint_grid(cr, cols, rows, None);
     }
     pub fn paint_grid(&self, cr: &Context, cols: Axis, rows: Axis, print_lines: Option<bool>) {
-        let screen = print_lines.is_none();
-        let m = self.book.borrow();
-        let s = self.sheet.get();
-        let z = if screen { self.zoom.get() } else { 1. };
-        let a = self.area();
+        Self::draw_cells(
+            Some(self),
+            &self.book.borrow(),
+            self.sheet.get(),
+            cr,
+            cols,
+            rows,
+            print_lines,
+        );
+    }
+    pub(crate) fn draw_cells(
+        ui: Option<&Ui>,
+        m: &Book,
+        s: u32,
+        cr: &Context,
+        cols: Axis,
+        rows: Axis,
+        print_lines: Option<bool>,
+    ) {
+        let screen = ui.is_some() && print_lines.is_none();
+        let z = ui.map_or(1., |u| u.zoom.get());
+        let a = ui.map_or_else(|| area(s, 1, 1, 1, 1), Ui::area);
+        let anchor = ui.map_or((0, 0), |u| u.anchor.get());
         let dark = screen && adw::StyleManager::default().is_dark();
         let (paper, fg, head, lines, sel, accent) = if dark {
             (
@@ -436,7 +454,7 @@ impl Ui {
                         start > end,
                     );
                 }
-                if print_lines.unwrap_or(self.gridlines.get()) {
+                if print_lines.unwrap_or(ui.is_some_and(|u| u.gridlines.get())) {
                     color(cr, lines);
                     rect(cr, x + width - 1., y, 1., height);
                     rect(cr, x, y + height - 1., width, 1.);
@@ -456,12 +474,12 @@ impl Ui {
                     && inrow
                     && col >= a.column
                     && col < a.column + a.width
-                    && self.anchor.get() != (row, col)
+                    && anchor != (row, col)
                 {
                     cr.set_source_rgba(0., 0.72, 0.5, 0.14);
                     rect(cr, x, y, width, height)
                 }
-                if self.anchor.get() == (r, c) {
+                if anchor == (r, c) {
                     selected = Some((x, y, width, height))
                 }
                 let filter = m
@@ -492,7 +510,7 @@ impl Ui {
                     );
                     width -= 20.;
                 }
-                let t = if screen && self.show_formulas.get() {
+                let t = if screen && ui.is_some_and(|u| u.show_formulas.get()) {
                     m.get_model()
                         .get_cell_formula(s, r, c)
                         .ok()
@@ -549,9 +567,9 @@ impl Ui {
                 );
             }
         }
-        if !screen {
+        let Some(ui) = ui.filter(|_| screen) else {
             return;
-        }
+        };
         for &(c, x, w) in &cols {
             let on = c >= a.column && c < a.column + a.width;
             color(cr, if on { sel } else { head });
@@ -577,8 +595,8 @@ impl Ui {
         color(cr, head);
         rect(cr, 0., 0., X, Y);
         color(cr, lines);
-        rect(cr, X - 1., 0., 1., self.grid.height() as f64);
-        rect(cr, 0., Y - 1., self.grid.width() as f64, 1.);
+        rect(cr, X - 1., 0., 1., ui.grid.height() as f64);
+        rect(cr, 0., Y - 1., ui.grid.width() as f64, 1.);
         color(cr, accent);
         cr.set_line_width(2.);
         if let Some((x, y, w, h)) = selected {
@@ -605,15 +623,15 @@ impl Ui {
             .iter()
             .find(|v| v.0 == m.get_frozen_columns_count(s).unwrap_or(0))
         {
-            rect(cr, x + w - 1., 0., 1., self.grid.height() as f64)
+            rect(cr, x + w - 1., 0., 1., ui.grid.height() as f64)
         }
         if let Some((_, y, h)) = rows
             .iter()
             .find(|v| v.0 == m.get_frozen_rows_count(s).unwrap_or(0))
         {
-            rect(cr, 0., y + h - 1., self.grid.width() as f64, 1.)
+            rect(cr, 0., y + h - 1., ui.grid.width() as f64, 1.)
         }
-        self.guides(cr, &cols, &rows, accent);
+        ui.guides(cr, &cols, &rows, accent);
         if let Some(d) = m.settings(s)
             && (!d.charts.is_empty() || !d.odf_shapes.is_empty())
         {
@@ -621,8 +639,8 @@ impl Ui {
             cr.rectangle(
                 X,
                 Y,
-                self.grid.width() as f64 - X,
-                self.grid.height() as f64 - Y,
+                ui.grid.width() as f64 - X,
+                ui.grid.height() as f64 - Y,
             );
             cr.clip();
             let pos = |axis: &Axis, n| axis.iter().find(|p| p.0 == n).map(|v| v.1);
@@ -643,8 +661,8 @@ impl Ui {
                     shape.paint(cr, x, y, pos(&cols, b.right), pos(&rows, b.bottom), z);
                 }
             }
-            for (i, mut x, mut y) in self.chart_rects(&cols, &rows) {
-                if let Gesture::Move { index, dx, dy, .. } = *self.gesture.borrow()
+            for (i, mut x, mut y) in ui.chart_rects(&cols, &rows) {
+                if let Gesture::Move { index, dx, dy, .. } = *ui.gesture.borrow()
                     && index == i
                 {
                     x += dx;
