@@ -182,8 +182,13 @@ fn hybrid_scale_reacts_to_new_maximum() {
     .collect();
     book.add_conditional_formatting(0, "A2:A4", Input::ColorScale { thresholds })
         .unwrap();
-    for _ in 0..2 {
-        let bytes = crate::ods::hybrid(&book).unwrap();
+    for hybrid in [false, false, true, true] {
+        let bytes = if hybrid {
+            crate::ods::hybrid(&book)
+        } else {
+            crate::ods::encode(&book)
+        }
+        .unwrap();
         let xml = unpack(&bytes, "spreadsheet").unwrap().1;
         assert!(xml.contains("MIN([.$A$2:.$A$4])") && !xml.contains("<calcext:"));
         book = crate::ods::read(&bytes, &|_| Ok(())).unwrap();

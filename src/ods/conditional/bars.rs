@@ -140,8 +140,13 @@ fn hybrid_signed_data_bars() {
     }
     book.add_conditional_formatting(0, "A2:A4", crate::styles::rule(0, 1, "").unwrap())
         .unwrap();
-    for _ in 0..2 {
-        let bytes = crate::ods::hybrid(&book).unwrap();
+    for hybrid in [false, false, true, true] {
+        let bytes = if hybrid {
+            crate::ods::hybrid(&book)
+        } else {
+            crate::ods::encode(&book)
+        }
+        .unwrap();
         let xml = unpack(&bytes, "spreadsheet").unwrap().1;
         assert!(xml.contains("MAX(0;[.$A$2:.$A$4])") && !xml.contains("<calcext:"));
         book = crate::ods::read(&bytes, &|_| Ok(())).unwrap();

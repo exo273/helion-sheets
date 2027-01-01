@@ -746,12 +746,8 @@ fn scale_formula_survives_localized_roundtrip() {
     b.add_conditional_formatting(0, "B2:B5", rule).unwrap();
     for _ in 0..2 {
         let bytes = encode(&b).unwrap();
-        assert!(
-            unpack(&bytes, "spreadsheet")
-                .unwrap()
-                .1
-                .contains("=2*[.A1]+3")
-        );
+        let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+        assert!(xml.contains("(2*[.$A$1]+3)") && !xml.contains("<calcext:"));
         b = read(&bytes, &|_| Ok(())).unwrap();
     }
 }

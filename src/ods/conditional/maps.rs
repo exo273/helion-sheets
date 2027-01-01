@@ -97,8 +97,7 @@ pub(in crate::ods) fn export(
                 }
                 let mut maps = String::new();
                 for view in &rules {
-                    if hybrid
-                        && rules.len() == 1
+                    if rules.len() == 1
                         && matches!(
                             view.cf_rule,
                             Stored::ColorScale { .. } | Stored::DataBar { .. }
@@ -533,7 +532,7 @@ fn hybrid_intervals_and_unique_values_survive_repeated_saves() {
 }
 
 #[test]
-fn ordinary_export_keeps_independent_standard_maps_alongside_calc_rules() {
+fn ordinary_export_keeps_independent_maps_for_bars_scales_and_comparisons() {
     let mut book = overview().unwrap();
     book.set_user_input(0, 2, 10, "1").unwrap();
     book.add_conditional_formatting(
@@ -558,8 +557,8 @@ fn ordinary_export_keeps_independent_standard_maps_alongside_calc_rules() {
         let bytes = encode(&book).unwrap();
         let xml = unpack(&bytes, "spreadsheet").unwrap().1;
         assert!(xml.contains("cell-content()=1"));
-        assert_eq!(xml.matches("<calcext:data-bar ").count(), 1);
-        assert_eq!(xml.matches("<calcext:color-scale>").count(), 1);
+        assert!(xml.contains("helion-bar") && !xml.contains("<calcext:"));
+        assert!(xml.contains("helion-scale"));
         book = read(&bytes, &|_| Ok(())).unwrap();
         assert_eq!(book.get_conditional_formatting_list(0).unwrap().len(), 3);
         assert_eq!(
