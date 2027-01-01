@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.55
+
+Use standard ODF style maps for additional numeric intervals, duplicate and unique values on eligible single-column ranges.
+
 ## 1.0.0-rc.54
 
 Standard ODS exports now use ODF style maps for independent comparisons alongside Calc-only features. Overlapping ranges keep their priority chains together.
