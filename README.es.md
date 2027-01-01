@@ -6,7 +6,13 @@
   <p><a href="#start">Instalación</a> · <a href="#excel">Compatibilidad con Excel</a> · <a href="#bench">Rendimiento</a> · <a href="MANUAL.md">Manual (ES)</a></p>
 </div>
 
-**[Descargar · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Descargar · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Novedades](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.es.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+
+**En main · compila desde el código fuente**
+
+Usa Insertar para añadir tablas dinámicas y gráficos. Desde la CLI puedes validar fórmulas, recalcular un libro y leer columnas de CSV o XLSX para combinar correspondencia.
+
+![Helion Sheets · Pedidos con formato condicional y tres gráficos](docs/ribbon/sheets.es.png)
 
 Versión candidata. Trabaja con copias de tus archivos.
 

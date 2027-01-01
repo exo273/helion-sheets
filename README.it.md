@@ -6,7 +6,7 @@
   <p><a href="#start">Installazione</a> · <a href="#excel">Compatibilità con Excel</a> · <a href="#bench">Prestazioni</a> · <a href="MANUAL.md">Manuale (ES)</a></p>
 </div>
 
-**[Scarica · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Scarica · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Novità](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Versione candidata. Lavora su copie dei tuoi file.
 

@@ -6,7 +6,7 @@
   <p><a href="#start">Instalace</a> · <a href="#excel">Kompatibilita s Excelem</a> · <a href="#bench">Výkon</a> · <a href="MANUAL.md">Příručka (ES)</a></p>
 </div>
 
-**[Stáhnout · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Stáhnout · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Novinky](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Kandidát na vydání. Pracujte s kopiemi souborů.
 

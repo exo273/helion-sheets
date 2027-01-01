@@ -6,7 +6,7 @@
   <p><a href="#start">Установка</a> · <a href="#excel">Совместимость с Excel</a> · <a href="#bench">Производительность</a> · <a href="MANUAL.md">Руководство (ES)</a></p>
 </div>
 
-**[Скачать · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Скачать · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Что нового](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Релиз-кандидат. Работайте с копиями файлов.
 

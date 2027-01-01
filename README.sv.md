@@ -6,7 +6,7 @@
   <p><a href="#start">Installation</a> · <a href="#excel">Excel-kompatibilitet</a> · <a href="#bench">Prestanda</a> · <a href="MANUAL.md">Handbok (ES)</a></p>
 </div>
 
-**[Hämta · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Hämta · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Nyheter](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Förhandsversion. Arbeta med kopior av dina filer.
 

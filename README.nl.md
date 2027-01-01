@@ -6,7 +6,7 @@
   <p><a href="#start">Installatie</a> · <a href="#excel">Compatibiliteit met Excel</a> · <a href="#bench">Prestaties</a> · <a href="MANUAL.md">Handleiding (ES)</a></p>
 </div>
 
-**[Downloaden · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Downloaden · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Wat is er nieuw?](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Testversie. Werk met kopieën van je bestanden.
 

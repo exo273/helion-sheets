@@ -6,7 +6,7 @@
   <p><a href="#start">Εγκατάσταση</a> · <a href="#excel">Συμβατότητα με το Excel</a> · <a href="#bench">Επιδόσεις</a> · <a href="MANUAL.md">Οδηγός (ES)</a></p>
 </div>
 
-**[Λήψη · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
+**[Λήψη · 1.0.0-rc.53](https://github.com/exo273/helion-sheets/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Τι νέο υπάρχει](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.md) · [Issues](https://github.com/exo273/helion-sheets/issues) · XLSX · ODS · CSV
 
 Υποψήφια έκδοση. Εργαστείτε με αντίγραφα των αρχείων σας.
 
