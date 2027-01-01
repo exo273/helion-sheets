@@ -137,7 +137,7 @@ pub(in crate::ods) fn export(
                             formula,
                             formula2: Some(last),
                             ..
-                        } if hybrid => {
+                        } => {
                             let prefix = if *op == Op::Between { "" } else { "not-" };
                             format!(
                                 "cell-content-is-{prefix}between({},{})",
@@ -146,7 +146,7 @@ pub(in crate::ods) fn export(
                             )
                         }
                         Stored::DuplicateValues { .. } | Stored::UniqueValues { .. }
-                            if hybrid && left == right =>
+                            if left == right =>
                         {
                             frequency(
                                 top,
@@ -501,22 +501,32 @@ fn hybrid_intervals_and_unique_values_survive_repeated_saves() {
         },
     )
     .unwrap();
-    for _ in 0..2 {
-        let bytes = crate::ods::hybrid(&b).unwrap();
-        b = read(&bytes, &|_| Ok(())).unwrap();
-        let active = |b: &Book, c| {
-            b.get_model()
-                .get_extended_style_for_cell(0, 2, c)
-                .unwrap()
-                .style
-                .font
-                .color
-                == red
-        };
-        for (v, inside) in [("3", true), ("5", false)] {
-            for c in 1..=3 {
-                b.set_user_input(0, 2, c, v).unwrap();
-                assert_eq!(active(&b, c), if c == 3 { !inside } else { inside });
+    for ordinary in [true, false] {
+        for _ in 0..2 {
+            let bytes = if ordinary {
+                encode(&b).unwrap()
+            } else {
+                crate::ods::hybrid(&b).unwrap()
+            };
+            let xml = unpack(&bytes, "spreadsheet").unwrap().1;
+            assert!(xml.contains("SUMPRODUCT("));
+            assert!(!xml.contains("calcext:value=\"unique\""));
+
+            b = read(&bytes, &|_| Ok(())).unwrap();
+            let active = |b: &Book, c| {
+                b.get_model()
+                    .get_extended_style_for_cell(0, 2, c)
+                    .unwrap()
+                    .style
+                    .font
+                    .color
+                    == red
+            };
+            for (v, inside) in [("3", true), ("5", false)] {
+                for c in 1..=3 {
+                    b.set_user_input(0, 2, c, v).unwrap();
+                    assert_eq!(active(&b, c), if c == 3 { !inside } else { inside });
+                }
             }
         }
     }
