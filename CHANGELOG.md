@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.56
+
+Ordinary ODS saves now use dynamic style maps for eligible scales and bars. External readers may show stepped results. Use LibreOffice ODS for continuous bars in Calc.
+
 ## 1.0.0-rc.55
 
 Use standard ODF style maps for additional numeric intervals, duplicate and unique values on eligible single-column ranges.
