@@ -166,14 +166,33 @@ pub fn csv_book(data: &[u8], tsv: bool, stage: &Progress<'_>) -> Res<Book> {
         .map_err(|_| "Convierte el CSV a UTF-8")?
         .trim_start_matches('\u{feff}');
     let (sep, src) = if tsv { (b'\t', src) } else { detect_csv(src) };
+    csv_records(src, sep, b'"', 0, false, stage)
+}
+pub fn csv_records(
+    src: &str,
+    sep: u8,
+    quote: u8,
+    skip: usize,
+    as_text: bool,
+    stage: &Progress<'_>,
+) -> Res<Book> {
+    if sep == quote {
+        return Err("CSV delimiter and quote must differ".into());
+    }
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
+        .quote(quote)
         .delimiter(sep)
         .from_reader(src.as_bytes());
     // This model is private until import succeeds. Avoid clipboard history and a second parse.
     let mut model = Model::new_empty("Libro", "es", "UTC", "es")?;
     let mut row = csv::StringRecord::new();
+    for _ in 0..skip {
+        if !reader.read_record(&mut row).map_err(|e| e.to_string())? {
+            return Err("No records after --skip-rows".into());
+        }
+    }
     let (mut height, mut width) = (0, 0);
     while reader.read_record(&mut row).map_err(|e| e.to_string())? {
         if height % 1024 == 0 {
@@ -184,7 +203,11 @@ pub fn csv_book(data: &[u8], tsv: bool, stage: &Progress<'_>) -> Res<Book> {
         check(&area(0, 1, 1, height, width))?;
         for (j, text) in row.iter().enumerate() {
             if !text.is_empty() {
-                model.set_user_input(0, height, j as i32 + 1, text.to_owned())?;
+                if as_text {
+                    model.update_cell_with_text(0, height, j as i32 + 1, text)?;
+                } else {
+                    model.set_user_input(0, height, j as i32 + 1, text.to_owned())?;
+                }
             }
         }
     }
@@ -197,6 +220,9 @@ pub fn csv_book(data: &[u8], tsv: bool, stage: &Progress<'_>) -> Res<Book> {
 }
 
 fn detect_csv(src: &str) -> (u8, &str) {
+    detect_with_quote(src, b'"', 0)
+}
+pub fn detect_with_quote(src: &str, quote: u8, mut skip: usize) -> (u8, &str) {
     if let Some((header, body)) = src.split_once('\n') {
         let h = header.trim_end_matches('\r').as_bytes();
         if h.len() == 5
@@ -207,12 +233,18 @@ fn detect_csv(src: &str) -> (u8, &str) {
         }
     }
     let mut quoted = false;
-    let mut counts = [0usize; 3];
-    let candidates = b",;\t";
+    let mut counts = [0usize; 4];
+    let candidates = b",;|\t";
     for ch in src.bytes() {
-        if ch == b'"' {
+        if ch == quote {
             quoted = !quoted
         } else if !quoted {
+            if skip > 0 {
+                if ch == b'\n' {
+                    skip -= 1;
+                }
+                continue;
+            }
             if matches!(ch, b'\r' | b'\n') {
                 break;
             }
@@ -221,7 +253,7 @@ fn detect_csv(src: &str) -> (u8, &str) {
             }
         }
     }
-    let i = (0..3).max_by_key(|&i| counts[i]).unwrap();
+    let i = (0..counts.len()).max_by_key(|&i| counts[i]).unwrap();
     (candidates[i], src)
 }
 
@@ -239,8 +271,32 @@ fn excel_csv() {
     assert_eq!(value(&m, 0, 2, 2), "3");
 }
 pub fn delimited(m: &Book, a: &Area, delimiter: u8) -> Res<Vec<u8>> {
+    write_records(m, a, delimiter, b'"', false, false)
+}
+pub fn write_records(
+    m: &Book,
+    a: &Area,
+    delimiter: u8,
+    quote: u8,
+    all: bool,
+    crlf: bool,
+) -> Res<Vec<u8>> {
     check(a)?;
+    if delimiter == quote {
+        return Err("CSV delimiter and quote must differ".into());
+    }
     let mut w = csv::WriterBuilder::new()
+        .quote(quote)
+        .quote_style(if all {
+            csv::QuoteStyle::Always
+        } else {
+            csv::QuoteStyle::Necessary
+        })
+        .terminator(if crlf {
+            csv::Terminator::CRLF
+        } else {
+            csv::Terminator::Any(b'\n')
+        })
         .delimiter(delimiter)
         .from_writer(vec![]);
     for r in a.row..a.row + a.height {
