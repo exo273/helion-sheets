@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.58
+
+Revalidated 42 ODS files. The print comparison matched 60 of 65 pages directly and 61 with synchronized dynamic fields. Continuous color scales and data bars remain open.
+
 ## 1.0.0-rc.57
 
 Retested ordinary and hybrid ODS through two save cycles. All 42 files passed the XML checks. The print comparison flags dynamic fields, stepped scales and text-based data bars.
