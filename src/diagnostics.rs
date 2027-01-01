@@ -14,7 +14,7 @@ pub fn provider(name: &str) -> bool {
             | "WEBSERVICE"
     ) || name.starts_with("CUBE")
 }
-fn reason(f: &Function) -> String {
+pub(crate) fn reason(f: &Function) -> String {
     let key = f.to_localized_name(ironcalc::base::language::get_default_language());
     let category = if provider(&key) {
         "Proveedor externo no conectado"
